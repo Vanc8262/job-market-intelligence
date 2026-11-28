@@ -3,3 +3,32 @@ version: 1
 # titles.yaml `families`; changing this list breaks trend continuity.
 technical_families: [software_engineering, data_science, machine_learning, data_engineering,
   data_analytics, security, infrastructure, product_management]
+profile_name: us-technical-market
+# Census sources list every posting on a board (no query); queried sources are searched
+# with the queries below. Each must be a family in sources.yaml; the lists are disjoint.
+census_sources: [greenhouse, lever, ashby]
+queried_sources: [workday, phenom, nextera]
+per_target_limit:
+  census: 2000
+  queried: 150
+# Empty means every enabled extractor target. Override with --target for staged runs.
+target_names: []
+queries:
+  - name: software
+    query: Software Engineer
+  - name: data
+    query: Data
+  - name: machine-learning
+    query: Machine Learning
+  - name: analyst
+    query: Analyst
+  - name: scientist
+    query: Scientist
+  - name: developer
+    query: Developer
+  - name: security
+    query: Security
+  - name: cloud
+    query: Cloud
+  - name: intern
+    query: Intern

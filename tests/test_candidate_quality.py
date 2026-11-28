@@ -80,7 +80,7 @@ def test_candidate_collection_round_robins_queries_and_deduplicates_fetches(
     runner = CandidateCollectionRunner(registry, gold_storage=gold)
 
     result = runner.run(
-        query_names=["data-engineering", "software-engineering"],
+        query_names=["data", "software"],
         target_names=["acme-lever"],
         per_target_limit=2,
         client=httpx.Client(transport=httpx.MockTransport(handler)),
@@ -100,7 +100,9 @@ def test_candidate_collection_round_robins_queries_and_deduplicates_fetches(
     assert list((tmp_path / "bronze" / "lever" / "acme" / "software-1").glob("*.json"))
     assert not (tmp_path / "bronze" / "lever" / "acme" / "data-2").exists()
     latest = gold.load("collection/latest")
-    assert latest["query_names"] == ["data-engineering", "software-engineering"]
+    assert latest["query_names"] == ["data", "software"]
+    assert latest["per_target_limit"] == 2
+    assert latest["per_target_limits"] == {"census": 2, "queried": 2}
     assert latest["targets"][0]["queries"][0]["new_references"] == 2
     assert latest["targets"][0]["discovered_references"] == [
         "data-1",
@@ -305,10 +307,10 @@ def rate_limit_runner(
 
 
 RATE_LIMIT_QUERIES = [
-    "data-science",
+    "software",
     "machine-learning",
-    "data-engineering",
-    "software-engineering",
+    "analyst",
+    "data",
 ]
 
 
@@ -349,7 +351,7 @@ def test_candidate_collection_keeps_searching_when_a_target_recovers(
 ) -> None:
     """A successful search resets the 429 streak, so a recovering target is not skipped."""
     responses = iter([429, 200, 429, 200])
-    job = lever_job("software-1", "Software Engineer I")
+    job = lever_job("data-1", "Data Engineer I")
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/acme"):
@@ -381,7 +383,7 @@ def detail_rate_limit_handler(
     Lever clears its search cache on every search, so jobs from the first two searches are
     fetched over the network; the last search returns nothing so no job stays cached.
     """
-    titles = ["Data Scientist", "Machine Learning Engineer", "Data Engineer"]
+    titles = ["Software Engineer", "Machine Learning Engineer", "Data Analyst"]
     searches = iter(
         [
             [lever_job(f"job-{index}", f"{title} {index}") for index in (2 * n + 1, 2 * n + 2)]

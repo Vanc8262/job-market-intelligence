@@ -430,7 +430,7 @@ class ResumeProfileConfig(BaseModel):
 
 
 class CandidateQueryConfig(BaseModel):
-    """One role-focused search in a candidate collection profile."""
+    """One role-focused search in the collection profile."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -439,27 +439,6 @@ class CandidateQueryConfig(BaseModel):
     location: str | None = Field(default=None, min_length=1)
     enabled: bool = True
     targets: list[str] = Field(default_factory=list)
-
-
-class CandidateCollectionConfig(BaseModel):
-    """Validated multi-query collection profile."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    profile_name: str = Field(..., min_length=1)
-    per_target_limit: int = Field(default=25, ge=1, le=500)
-    target_names: list[str] = Field(default_factory=list)
-    queries: list[CandidateQueryConfig] = Field(..., min_length=1)
-
-    @model_validator(mode="after")
-    def validate_unique_query_names(self) -> CandidateCollectionConfig:
-        """Require case-insensitively unique candidate query names."""
-        names = [query.name.casefold() for query in self.queries]
-        if len(names) != len(set(names)):
-            raise ValueError("candidate query names must be unique")
-        if not any(query.enabled for query in self.queries):
-            raise ValueError("candidate collection requires an enabled query")
-        return self
 
 
 class DataQualityThresholds(BaseModel):
@@ -974,6 +953,15 @@ class CanonicalTitleConfig(BaseModel):
     related_title_ids: list[str] = Field(default_factory=list)
 
 
+class PerTargetLimitConfig(BaseModel):
+    """Per-run reference caps by collection mode."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    census: int = Field(ge=1, le=5000)
+    queried: int = Field(ge=1, le=500)
+
+
 class CollectionConfig(BaseModel):
     """Collection and market-filter settings (`collection.yaml`)."""
 
@@ -981,13 +969,38 @@ class CollectionConfig(BaseModel):
 
     version: int
     technical_families: list[str] = Field(min_length=1)
+    profile_name: str = Field(min_length=1)
+    census_sources: list[str] = Field(default_factory=list)
+    queried_sources: list[str] = Field(default_factory=list)
+    per_target_limit: PerTargetLimitConfig
+    # Empty means every enabled extractor target. Override with --target for staged runs.
+    target_names: list[str] = Field(default_factory=list)
+    queries: list[CandidateQueryConfig] = Field(min_length=1)
 
     @model_validator(mode="after")
     def validate_collection(self) -> Self:
-        """Reject repeated technical families."""
+        """Reject repeated families or queries, no enabled query, or overlapping modes."""
         if len(self.technical_families) != len(set(self.technical_families)):
             raise ValueError("technical_families must be unique")
+        names = [query.name.casefold() for query in self.queries]
+        if len(names) != len(set(names)):
+            raise ValueError("collection query names must be unique")
+        if not any(query.enabled for query in self.queries):
+            raise ValueError("collection requires an enabled query")
+        overlap = set(self.census_sources) & set(self.queried_sources)
+        if overlap:
+            raise ValueError(
+                f"census_sources and queried_sources must be disjoint: {sorted(overlap)}"
+            )
         return self
+
+
+def validate_collection_sources(collection: CollectionConfig, sources: SourcesConfig) -> None:
+    """Raise ConfigError when a census or queried source is not a family in sources.yaml."""
+    listed = [*collection.census_sources, *collection.queried_sources]
+    unknown = [item for item in listed if item not in sources.sources]
+    if unknown:
+        raise ConfigError(f"collection.yaml sources are not families in sources.yaml: {unknown}")
 
 
 def validate_technical_families(collection: CollectionConfig, titles: TitleTaxonomyConfig) -> None:
@@ -1192,7 +1205,6 @@ class Config:
         self._sources: SourcesConfig | None = None
         self._skills: SkillsConfig | None = None
         self._resume_profile: ResumeProfileConfig | None = None
-        self._candidate_collection: CandidateCollectionConfig | None = None
         self._data_quality: DataQualityConfig | None = None
         self._bayesian: BayesianConfig | None = None
         self._comparison: ComparisonConfig | None = None
@@ -1265,17 +1277,6 @@ class Config:
         if ignore not in {"1", "true", "yes"} and local.is_file():
             return LOCAL_RESUME_PROFILE
         return "resume_profile.yaml"
-
-    @property
-    def candidate_collection(self) -> CandidateCollectionConfig:
-        """Return the configured role-focused candidate search profile."""
-        if self._candidate_collection is None:
-            self._candidate_collection = self._validate(
-                CandidateCollectionConfig,
-                self._read_yaml("candidate_queries.yaml"),
-                "candidate_queries.yaml",
-            )
-        return self._candidate_collection
 
     @property
     def comparison(self) -> ComparisonConfig:
@@ -1393,6 +1394,7 @@ class Config:
                 CollectionConfig, self._read_yaml("collection.yaml"), "collection.yaml"
             )
             validate_technical_families(collection, self.titles)
+            validate_collection_sources(collection, self.sources)
             self._collection = collection
         return self._collection
 
@@ -1422,7 +1424,6 @@ class Config:
         self._sources = None
         self._skills = None
         self._resume_profile = None
-        self._candidate_collection = None
         self._data_quality = None
         self._bayesian = None
         self._comparison = None

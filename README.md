@@ -207,7 +207,7 @@ any working directory.
 | --- | --- |
 | `config/extractors.yaml` | Company targets, identifiers, enablement, and order |
 | `config/sources.yaml` | Source endpoints, access policies, rate limits, and enablement |
-| `config/candidate_queries.yaml` | Named searches and default per-target limit |
+| `config/collection.yaml` | Technical families, census vs queried sources, named market queries, per-target caps |
 | `config/resume_profile.yaml` | Job-search preferences (roles, tiers, home bases, employment types), weights, bands, fallback skills |
 | `config/titles.yaml` | Title families, aliases, and seniority normalization |
 | `config/skills.yaml` | Skill taxonomy and aliases |
@@ -220,6 +220,11 @@ any working directory.
 | `config/ranking.yaml` | Priority sort: the share of 6.3 application fit blended with relevance (applied in the dashboard, never in Gold) |
 | `config/settings.yaml` | Paths, retries, and processing limits |
 | `config/logging.yaml` | Console and rotating file sinks |
+
+`collection.yaml` splits sources into two modes. Census sources (Greenhouse, Lever, Ashby)
+publish whole boards, so the market-wide census will list every posting on a board up to the
+census cap. Queried sources (Workday, Phenom, NextEra) only answer searches, so they are
+collected with the nine named market queries, round-robin, up to the queried cap.
 
 ### Job-search preferences
 

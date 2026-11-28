@@ -107,6 +107,7 @@ class CandidateCollectionResult:
     started_at: datetime
     finished_at: datetime
     per_target_limit: int
+    per_target_limits: dict[str, int]
     query_names: list[str]
     outcomes: list[CandidateTargetOutcome]
     output_paths: dict[str, Path] = field(default_factory=dict)
@@ -214,6 +215,7 @@ class CandidateCollectionResult:
             "started_at": self.started_at.isoformat(),
             "finished_at": self.finished_at.isoformat(),
             "per_target_limit": self.per_target_limit,
+            "per_target_limits": self.per_target_limits,
             "query_names": self.query_names,
             "targets_attempted": self.targets_attempted,
             "targets_succeeded": self.targets_attempted - self.targets_failed,
@@ -245,7 +247,7 @@ class CandidateCollectionRunner:
         """Initialize shared configuration, extractors, and operational storage."""
         self.registry = registry or ExtractorRegistry()
         self.config: Config = self.registry.config
-        self.profile = self.config.candidate_collection
+        self.profile = self.config.collection
         self.gold_storage = gold_storage or GoldStorage(self.config.settings.paths.gold_dir)
 
     def run(
@@ -262,7 +264,9 @@ class CandidateCollectionRunner:
         started_at = datetime.now(UTC)
         queries = self._selected_queries(query_names)
         targets = self._selected_targets(target_names)
-        limit = per_target_limit or self.profile.per_target_limit
+        queried_limit = per_target_limit or self.profile.per_target_limit.queried
+        census_limit = per_target_limit or self.profile.per_target_limit.census
+        limit = queried_limit
         if limit < 1:
             raise ValueError("per_target_limit must be greater than zero")
 
@@ -286,6 +290,7 @@ class CandidateCollectionRunner:
             started_at=started_at,
             finished_at=datetime.now(UTC),
             per_target_limit=limit,
+            per_target_limits={"census": census_limit, "queried": queried_limit},
             query_names=[query.name for query in queries],
             outcomes=outcomes,
         )
