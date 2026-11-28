@@ -15,9 +15,11 @@ import pytest
 from pydantic import ValidationError
 
 from comparison.labels import (
+    LabelAction,
     LabelSource,
     RequirementLabel,
     RequirementLabelStore,
+    RequirementVerdict,
     find_requirement,
     labels_path,
 )
@@ -411,3 +413,57 @@ def test_dashboard_accepts_not_a_requirement_from_the_drawer(tmp_path: Path) -> 
     assert labels["summary"]["not_requirement"] == 1
     assert labels["summary"]["disagree"] == 0
     assert labels["labels"][0]["not_requirement"] is True
+
+
+# The exact bytes a label and a withdrawal have on disk. Produced by the pre-lift
+# ``RequirementLabel`` at 24eb5d4 and by the current ``LabelRecord`` subclass alike, so the
+# log's field order (header, line fields, labeled_at last) cannot drift silently.
+PINNED_LABEL_LINE = (
+    '{"schema_version":2,"action":"label","source":"drawer","sampled":false,'
+    '"sample_seed":null,"note":"synthetic","job_id":"job-1",'
+    '"requirement":"3+ years of Python","predicted_status":"partial",'
+    '"corrected_status":"met","agrees":false,"kind":"skill","required":true,'
+    '"model_version":"6.3.0","settings_hash":"abc123","resume_version_id":"resume-v1",'
+    '"labeled_at":"2026-08-01T12:00:00Z"}'
+)
+PINNED_WITHDRAW_LINE = (
+    '{"schema_version":2,"action":"withdraw","source":"labels_tab","sampled":false,'
+    '"sample_seed":null,"note":null,"job_id":"job-1","requirement":"3+ years of Python",'
+    '"predicted_status":"partial","corrected_status":null,"agrees":null,"kind":null,'
+    '"required":null,"model_version":null,"settings_hash":null,"resume_version_id":null,'
+    '"labeled_at":"2026-08-02T00:00:00Z"}'
+)
+
+
+def test_label_log_lines_are_pinned_byte_for_byte(tmp_path: Path) -> None:
+    store = RequirementLabelStore(tmp_path / "labels.jsonl")
+    label = RequirementLabel(
+        job_id="job-1",
+        requirement="3+ years of Python",
+        predicted_status="partial",
+        corrected_status=RequirementVerdict.MET,
+        agrees=False,
+        kind="skill",
+        required=True,
+        model_version="6.3.0",
+        settings_hash="abc123",
+        resume_version_id="resume-v1",
+        note="synthetic",
+        labeled_at=datetime(2026, 8, 1, 12, 0, tzinfo=UTC),
+    )
+    withdrawal = RequirementLabel(
+        action=LabelAction.WITHDRAW,
+        source=LabelSource.LABELS_TAB,
+        job_id="job-1",
+        requirement="3+ years of Python",
+        predicted_status="partial",
+        labeled_at=datetime(2026, 8, 2, tzinfo=UTC),
+    )
+
+    store.append(label)
+    store.append(withdrawal)
+
+    assert store.path.read_text(encoding="utf-8") == (
+        PINNED_LABEL_LINE + "\n" + PINNED_WITHDRAW_LINE + "\n"
+    )
+    assert store.parse([PINNED_LABEL_LINE, PINNED_WITHDRAW_LINE]) == [label, withdrawal]

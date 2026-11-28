@@ -1,0 +1,187 @@
+# How JMIP finds the requirement lines in a posting and classifies each one
+# (processors/requirements.py): skill, concept, degree (incl. field of study), years,
+# graduation, trait, or text. This is posting-side only; matching lines against a resume
+# is the Phase 6.3 comparison (config/comparison.yaml), which uses these settings too.
+version: 1.0.0
+max_requirements: 40
+# Posting text that is never a requirement, beyond the built-in rules for diversity
+# statements, accommodation notices, and perks (processors/requirements.py). Each entry is
+# a case-insensitive regular expression. Add one when the Labels tab shows lines you marked
+# "not a requirement" (⊘), and add a regression test in tests/test_requirements.py.
+boilerplate:
+  # A line matching any of these is dropped wherever it appears.
+  phrases:
+    - "fair chance (law|ordinance|act)"
+    - "arrest (and|or) conviction records"
+    - "never ask (candidates|applicants|you) to pay"
+    - "recruiting fee"
+    - "employee referral"
+    - "being referred to one of our roles"
+    - "as far in advance as possible"
+    # Application-page furniture that wrapped lines used to split into fragments.
+    - "^primary location\\b"
+    - "^posting end date\\b"
+    - "\\bpay range\\b"
+    - "\\bclick here\\b"
+    - "privacy policy"
+    - "pay transparency statement"
+    - "application deadline for this role"
+  # A line matching any of these ends the requirements section, even when it does not look
+  # like a heading (Workday's "Our Approach to Flexible Work" paragraph and legal notices).
+  section_breaks:
+    - "^our approach to flexible work\\b"
+  # Join a line that starts in lowercase onto the line before it when that line stopped
+  # mid-sentence: sources wrap long bullets ("with a desire to go" / "above and beyond" /
+  # "to satisfy customer needs."). A continuation of a dropped line is dropped too.
+  join_continuations: true
+# Lines asking when you graduate ("Must be graduating in December 2027 or Spring 2028")
+# become `graduation` lines with month windows. The 6.3 comparison meets one when an
+# expected graduation on the resume falls in a named month or season
+# (`seasons`: [first month, last month]; winter runs from the December before). Two dates
+# joined by "to", "through", "-" or "between ... and" are one window. `later_phrases`
+# after a date leave the window open-ended ("December 2027 or later"); `earlier_phrases`
+# after it or `by_phrases` before it mean any earlier graduation counts; a date after one
+# of `start_phrases` is a start date, met by graduating before it. With no expected
+# graduation on the resume, they are left to self-assess.
+graduation:
+  enabled: true
+  seasons:
+    spring: [1, 5]
+    summer: [6, 8]
+    fall: [9, 12]
+    autumn: [9, 12]
+    winter: [12, 2]
+  later_phrases: [or later, or after, and later, and after, onward, onwards, or beyond]
+  earlier_phrases: [or earlier, or before, and earlier]
+  by_phrases: [by, no later than, before, prior to, by the end of, on or before]
+  start_phrases: [start, starting, begin, available, join]
+# Fields of study, grouped by how closely they relate. A degree requirement naming any
+# field in a group ("fields such as Computer Science, Mathematics") is met by a degree in
+# any field of the same group. Longer names are matched first, so "software engineering"
+# is not also read as "engineering".
+fields_of_study:
+  computing_and_data: [computer science, data science, software engineering, computer engineering, information technology, information systems, computer information systems, data analytics, analytics, informatics, computer programming, programming, computing]
+  mathematics_and_statistics: [mathematics, applied mathematics, math, statistics, applied statistics, data science, operations research, actuarial science, quantitative finance]
+  engineering_and_physical_sciences: [engineering, electrical engineering, mechanical engineering, industrial engineering, systems engineering, computer engineering, chemical engineering, civil engineering, aerospace engineering, environmental engineering, materials science, materials engineering, nuclear engineering, petroleum engineering, physics, chemistry]
+  business_and_economics: [economics, finance, business, business administration, accounting, management information systems]
+  life_sciences: [biology, bioinformatics, neuroscience, public health, biomedical engineering]
+  design_and_drafting: [drafting, drafting and design, drafting & design, CAD, engineering technology, architecture, industrial design]
+# Broad abilities postings name in plain words ("APIs, data pipelines, and cloud
+# infrastructure"). `posting` phrases find the concept in a line; `not_with` phrases in
+# the same line override it. Matching ignores case, except terms of one or two characters
+# ("R", "Go"). The resume evidence for each concept is in config/comparison.yaml.
+concepts:
+  apis_integrations:
+    label: APIs and integrations
+    posting: [APIs, API, REST, RESTful, integrations, integration, web services, webhooks]
+  data_pipelines:
+    label: Data pipelines
+    posting: [data pipelines, data pipeline, pipelines, ETL, ELT, data ingestion, data integration, data flows]
+  cloud_infrastructure:
+    label: Cloud infrastructure
+    posting: [cloud infrastructure, cloud platforms, cloud platform, cloud services, cloud computing, cloud environments, cloud]
+  customer_systems:
+    label: Customer systems
+    posting: [customer systems, customer data, customer-facing, client systems, CRM, customer environments]
+  data_structures_algorithms:
+    label: Data structures and algorithms
+    posting: [data structures, algorithms, algorithmic]
+  storage_databases:
+    label: Databases and storage
+    posting: [storage systems, data storage, storage, databases, database, data stores, datastores, data warehouses, data warehouse, relational databases]
+  frontend:
+    label: Front-end development
+    posting: [front-end frameworks, frontend frameworks, front-end, frontend, front end, UI frameworks, web frameworks, user interfaces]
+  backend:
+    label: Back-end development
+    posting: [backend, back-end, server-side, backend systems, backend services]
+  programming:
+    label: Programming
+    posting: [programming languages, programming language, scripting languages, scripting, programming, coding, software development, writing code]
+  software_engineering:
+    label: Software engineering practice
+    posting: [software engineering, software development lifecycle, SDLC, object-oriented, object oriented, OOP, design patterns, code review, code reviews]
+  machine_learning:
+    label: Machine learning
+    posting: [machine learning, ML models, ML, predictive models, predictive modeling, statistical models, statistical modeling, model development]
+  statistics:
+    label: Statistics
+    posting: [statistics, statistical analysis, statistical methods, hypothesis testing, experimentation, experimental design, inference]
+  experimentation:
+    label: A/B testing and experimentation
+    posting: [A/B testing, A/B tests, A/B test, A/B, multivariate testing, split testing]
+  data_analysis:
+    label: Data analysis
+    posting: [data analysis, analyzing data, analytical, analytics, data-driven, quantitative analysis]
+  visualization_reporting:
+    label: Visualization and reporting
+    posting: [data visualization, visualization, visualizations, dashboards, dashboarding, reporting, reports, BI tools, business intelligence]
+  version_control:
+    label: Version control
+    posting: [version control, source control, Git]
+  testing:
+    label: Testing
+    posting: [testing, unit tests, unit testing, automated testing, test automation, test coverage, QA, quality assurance]
+    not_with: [A/B, multivariate, split testing, hypothesis testing]
+  ci_cd_devops:
+    label: CI/CD and DevOps
+    posting: [CI/CD, continuous integration, continuous delivery, continuous deployment, deployment pipelines, DevOps, release engineering]
+  linux_shell:
+    label: Linux and the command line
+    posting: [Linux, Unix, command line, command-line, shell]
+  agile:
+    label: Agile delivery
+    posting: [Agile, Scrum, sprints, Kanban]
+  distributed_systems:
+    label: Distributed systems
+    posting: [distributed systems, microservices, high-scale, large-scale systems, scalability]
+  data_modeling:
+    label: Data modeling
+    posting: [data modeling, data models, data model, schema design, schemas]
+  ai_llm:
+    label: AI and LLM tools
+    posting: [LLMs, LLM, large language models, generative AI, AI agents, agentic, prompt engineering, AI tools, AI-assisted]
+  system_design:
+    label: System design
+    posting: [systems design, system design, software architecture, system architecture, architecture, designing systems, technical design]
+  automation:
+    label: Automation
+    posting: [automation, automate, automating, workflow automation, scripting]
+# Lines about disposition or logistics rather than experience ("You approach challenges
+# with curiosity", "Available to start in June") cannot be checked against a resume. They are shown as "self-assess" and
+# left out of the coverage score.
+traits: [curiosity, curious, passion, passionate, self-starter, self-motivated, motivated, eager, eagerness, growth mindset, ownership, ambiguity, ambiguous, detail-oriented, attention to detail, team player, collaborative, collaborate, collaboration, communication, communicate, communicator, interpersonal, empathy, empathetic, humble, humility, adaptable, adaptability, resilient, resilience, proactive, initiative, creative, creativity, integrity, enthusiasm, enthusiastic, thrive, fast-paced, you approach, you enjoy, you love, you care, you're excited, you are excited, user of what, users of what, impact the user, impact users, customer obsession, bias for action, sense of urgency, work ethic, problem solver, problem-solver, problem solving, problem-solving, critical thinking, learn quickly, quick learner, willingness to learn, high agency, low ego, judgment, judgement, mission, values, mindset, grit, accountability, accountable, autonomy, autonomous, independently, available to, availability, able to relocate, willing to relocate, relocation, commute, on-site, onsite, in the office, in-office, authorized to work, work authorization, sponsorship, security clearance, travel up to, willing to travel]
+# Words that count as the same thing when a requirement is judged by shared words. Each
+# group folds to its first word; plurals and -ing/-ed/-er/-ment forms are handled by
+# stemming, so list only words that stemming cannot connect.
+synonyms:
+  - [pipeline, ETL, ELT, dataflow, ingestion, ingest, workflow, workflows]
+  - [analysis, analyses, analyze, analyse, analytics, analytical, analyst, analyzing, analyzed]
+  - [model, modeling, modelling, models, modeled]
+  - [dashboard, reporting, report, reports, visualization, visualizations, visualize, charts, BI]
+  - [deploy, deployment, deployed, ship, shipped, shipping, release, released, launch, launched, productionize]
+  - [stakeholder, stakeholders, client, clients, customer, customers, partner, partners]
+  - [automate, automation, automated, automating, scripting, scripted, scripts]
+  - [optimize, optimise, optimization, optimized, tune, tuning, tuned]
+  - [debug, debugging, troubleshoot, troubleshooting, troubleshot, diagnose, diagnosed]
+  - [database, databases, datastore, datastores, warehouse, warehouses, SQL, PostgreSQL, MySQL]
+  - [cloud, AWS, Azure, GCP]
+  - [test, testing, tested, tests, QA, validate, validation, validated, verify, verification]
+  - [document, documentation, documented, docs]
+  - [dataset, datasets, data set, data sets]
+  - [API, APIs, endpoint, endpoints, REST, RESTful, integration, integrations, integrate, integrated]
+  - [monitor, monitoring, monitored, observability, alerting, logging]
+  - [clean, cleaning, cleaned, cleanse, cleansing, wrangle, wrangling, preprocess, preprocessing, transform, transformation, transformations]
+  - [query, queries, querying, SQL]
+  - [mentor, mentoring, mentored, coach, coaching, tutor, tutoring, teach, teaching]
+  - [lead, led, leading, spearhead, spearheaded, head, headed, own, owned]
+  - [research, researched, investigate, investigated, investigation, explore, explored, experiment, experiments, experimentation]
+  - [maintain, maintained, maintaining, maintenance, operate, operated, operating]
+  - [implement, implemented, implementing, implementation, build, built, develop, developed, create, created, engineer, engineered, construct, constructed]
+  - [improve, improved, improving, enhance, enhanced, enhancing]
+  - [infrastructure, platform, platforms]
+  - [machine learning, ML, predictive, prediction, predictions, forecasting, forecast]
+  - [statistics, statistical, stats]
+  - [schema, schemas, data model, data models, data modeling]
+  - [spreadsheet, spreadsheets, Excel]
+  - [large-scale, high-scale, scalable, scalability, scale]

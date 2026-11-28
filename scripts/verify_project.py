@@ -15,6 +15,7 @@ TYPED_PACKAGES = [
     "dashboard",
     "enrichment",
     "extractors",
+    "labeling",
     "models",
     "pipeline",
     "processors",

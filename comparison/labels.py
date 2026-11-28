@@ -15,24 +15,29 @@ set by the server, never taken from the browser. Schema v1 lines read as drawer 
 Besides ✓/◐/✗, the owner can say a line is ``not_requirement``: the parser picked up
 text that is not a requirement at all (benefits, a company blurb). That is a verdict on
 extraction, not on matching, so read models count it apart from agree/disagree, and it
-points at a boilerplate or heading rule to fix in ``config/comparison.yaml``.
+points at a boilerplate or heading rule to fix in ``config/requirements.yaml``.
 """
 
 from __future__ import annotations
 
-import os
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from threading import RLock
-from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import Field, model_validator
+
+from labeling.store import (
+    MAX_NOTE_CHARS,
+    LabelAction,
+    LabelRecord,
+    LabelSource,
+    LabelStore,
+    clean_note,
+)
 
 LABELS_FILE = Path("labels") / "requirement_labels.jsonl"
 MAX_REQUIREMENT_CHARS = 2000
-MAX_NOTE_CHARS = 500
 VERDICT_ERROR = "corrected_status must be met, partial, missing, or not_requirement"
 
 
@@ -45,37 +50,18 @@ class RequirementVerdict(StrEnum):
     NOT_REQUIREMENT = "not_requirement"
 
 
-class LabelAction(StrEnum):
-    """What one log entry does to its requirement line."""
-
-    LABEL = "label"
-    WITHDRAW = "withdraw"
-
-
-class LabelSource(StrEnum):
-    """Where a label was made."""
-
-    DRAWER = "drawer"
-    LABELS_TAB = "labels_tab"
-    QUEUE = "queue"
-
-
 # Sources a browser request may name. Queue labels are assigned by the server when it
 # serves a sampled line (slice 3), so a request can never claim to be one.
 CLIENT_SOURCES = frozenset({LabelSource.DRAWER, LabelSource.LABELS_TAB})
 
 
-class RequirementLabel(BaseModel):
-    """One owner judgment of one requirement line in one posting, or its withdrawal."""
+class RequirementLabel(LabelRecord):
+    """One owner judgment of one requirement line in one posting, or its withdrawal.
 
-    model_config = ConfigDict(extra="forbid")
+    The schema v2 header (action, source, sampled, sample seed, note, time) and its rules
+    come from ``LabelRecord``; the line's identity and verdict fields are declared here.
+    """
 
-    schema_version: Literal[1, 2] = 2
-    action: LabelAction = LabelAction.LABEL
-    source: LabelSource = LabelSource.DRAWER
-    sampled: bool = False
-    sample_seed: int | None = None
-    note: str | None = Field(default=None, max_length=MAX_NOTE_CHARS)
     job_id: str = Field(min_length=1, max_length=200)
     requirement: str = Field(min_length=1, max_length=MAX_REQUIREMENT_CHARS)
     predicted_status: str = Field(min_length=1, max_length=32)
@@ -86,7 +72,6 @@ class RequirementLabel(BaseModel):
     model_version: str | None = None
     settings_hash: str | None = None
     resume_version_id: str | None = None
-    labeled_at: datetime
 
     @model_validator(mode="after")
     def _consistent(self) -> RequirementLabel:
@@ -98,18 +83,15 @@ class RequirementLabel(BaseModel):
             self.corrected_status is not None or self.agrees is not None
         ):
             raise ValueError("a withdrawal carries no verdict")
-        if self.sampled and self.source is not LabelSource.QUEUE:
-            raise ValueError("only review-queue labels can be sampled")
-        if self.schema_version == 1 and (
-            self.action is not LabelAction.LABEL or self.source is not LabelSource.DRAWER
-        ):
-            raise ValueError("schema v1 labels are drawer labels")
         return self
 
-    @property
-    def withdrawn(self) -> bool:
-        """True when this entry takes the line's label back."""
-        return self.action is LabelAction.WITHDRAW
+    def key(self) -> tuple[str, str]:
+        """Return the labeled line: job id and requirement text."""
+        return (self.job_id, self.requirement)
+
+    def group(self) -> tuple[str, str]:
+        """Return the queue group: kind and the model's verdict when the line was labeled."""
+        return (self.kind or "unknown", self.predicted_status)
 
     @property
     def not_requirement(self) -> bool:
@@ -137,18 +119,12 @@ def find_requirement(
     return None
 
 
-class RequirementLabelStore:
+class RequirementLabelStore(LabelStore[RequirementLabel]):
     """Append owner labels to a private JSON Lines log and read the latest ones back."""
 
     def __init__(self, path: Path) -> None:
         """Configure the log location; the file is created on the first label."""
-        self.path = path
-        self._lock = RLock()
-
-    @property
-    def lock(self) -> RLock:
-        """Re-entrant lock held while appending; hold it to check-then-append atomically."""
-        return self._lock
+        super().__init__(path, RequirementLabel, name="requirement label")
 
     def record(
         self,
@@ -187,7 +163,7 @@ class RequirementLabelStore:
             source=source,
             sampled=sample_seed is not None,
             sample_seed=sample_seed,
-            note=_clean_note(note),
+            note=clean_note(note),
             job_id=job_id,
             requirement=requirement,
             predicted_status=predicted,
@@ -218,7 +194,7 @@ class RequirementLabelStore:
         reworded or postings that closed can be withdrawn too. The withdrawal repeats
         the label's prediction and model details so the history stays self-describing.
         """
-        with self._lock:
+        with self.lock:
             entries = self.history().get((job_id, requirement), [])
             if not entries or entries[-1].withdrawn:
                 raise LookupError("There is no active label on this requirement to withdraw")
@@ -226,7 +202,7 @@ class RequirementLabelStore:
             entry = RequirementLabel(
                 action=LabelAction.WITHDRAW,
                 source=source,
-                note=_clean_note(note),
+                note=clean_note(note),
                 job_id=job_id,
                 requirement=requirement,
                 predicted_status=previous.predicted_status,
@@ -240,44 +216,9 @@ class RequirementLabelStore:
             self.append(entry)
         return entry
 
-    def append(self, label: RequirementLabel) -> None:
-        """Write one label as a single durable JSON line."""
-        line = label.model_dump_json() + "\n"
-        with self._lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with self.path.open("a", encoding="utf-8", newline="\n") as stream:
-                stream.write(line)
-                stream.flush()
-                os.fsync(stream.fileno())
-
     def all(self) -> list[RequirementLabel]:
-        """Return every label in write order.
-
-        A torn final line (the process stopped mid-write) is skipped; any other invalid
-        line is an error, because silently dropping labels would bias Phase 7 estimates.
-        """
-        with self._lock:
-            if not self.path.exists():
-                return []
-            lines = self.path.read_text(encoding="utf-8").splitlines()
-        labels: list[RequirementLabel] = []
-        for number, line in enumerate(lines, start=1):
-            if not line.strip():
-                continue
-            try:
-                labels.append(RequirementLabel.model_validate_json(line))
-            except ValidationError as exc:
-                if number == len(lines):
-                    break
-                raise ValueError(f"Invalid requirement label on line {number}") from exc
-        return labels
-
-    def history(self) -> dict[tuple[str, str], list[RequirementLabel]]:
-        """Return every entry per (job id, requirement text), oldest first."""
-        grouped: dict[tuple[str, str], list[RequirementLabel]] = {}
-        for label in self.all():
-            grouped.setdefault((label.job_id, label.requirement), []).append(label)
-        return grouped
+        """Return every label in write order (``read``; a torn final line is skipped)."""
+        return self.read()
 
     def latest_for(self, job_id: str) -> dict[str, RequirementLabel]:
         """Return the newest active label per requirement text for one posting.
@@ -290,11 +231,6 @@ class RequirementLabelStore:
 
 def _optional_str(value: object) -> str | None:
     return value if isinstance(value, str) else None
-
-
-def _clean_note(note: str | None) -> str | None:
-    text = " ".join(note.split()) if note else ""
-    return text or None
 
 
 __all__ = [

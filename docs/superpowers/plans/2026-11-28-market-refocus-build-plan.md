@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12, Pydantic, httpx, NumPy/SciPy (B1), PyMC (later B2/B4/B5), vanilla JS dashboard, GitHub Actions, private jmip-data git repo.
 
-**Spec:** `docs/design/2026-11-28-market-refocus-design.md`, with the amendments in `docs/reviews/2026-11-28-market-refocus-design-review.md` (R1 to R9; Van approved R1 and R2 on 2026-11-28; R5 waits on Q2). Acceptance checks per part: `docs/testing-and-verification.md`, sections 6 to 9.
+**Spec:** `docs/design/2026-11-28-market-refocus-design.md`, with the amendments in `docs/reviews/2026-11-28-market-refocus-design-review.md` (R1 to R9; Van approved R1 and R2 on 2026-11-28, and on Q2 put the original 18 employers in the trend panel). Acceptance checks per part: `docs/testing-and-verification.md`, sections 6 to 9.
 
 ## Global Constraints
 

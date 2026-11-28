@@ -1,0 +1,897 @@
+{
+  "comparable_platforms": {
+    "plain": [
+      [
+        "2+ years of experience building data pipelines",
+        true,
+        "years"
+      ],
+      [
+        "Strong Python and SQL skills",
+        true,
+        "skill"
+      ],
+      [
+        "Hands-on experience with Foundry, Contour, or comparable analytics platforms",
+        true,
+        "text"
+      ],
+      [
+        "Bachelor's degree in Computer Science, Statistics, or a related field",
+        true,
+        "degree"
+      ],
+      [
+        "Excellent communication with clinical stakeholders",
+        true,
+        "text"
+      ],
+      [
+        "Experience with Snowflake",
+        false,
+        "skill"
+      ]
+    ],
+    "vocabulary": [
+      [
+        "2+ years of experience building data pipelines",
+        true,
+        "concept"
+      ],
+      [
+        "Strong Python and SQL skills",
+        true,
+        "skill"
+      ],
+      [
+        "Hands-on experience with Foundry, Contour, or comparable analytics platforms",
+        true,
+        "concept"
+      ],
+      [
+        "Bachelor's degree in Computer Science, Statistics, or a related field",
+        true,
+        "degree"
+      ],
+      [
+        "Excellent communication with clinical stakeholders",
+        true,
+        "trait"
+      ],
+      [
+        "Experience with Snowflake",
+        false,
+        "skill"
+      ]
+    ]
+  },
+  "comparison_posting": {
+    "plain": [
+      [
+        "2+ years of experience building data pipelines",
+        true,
+        "years"
+      ],
+      [
+        "Strong Python and SQL skills",
+        true,
+        "skill"
+      ],
+      [
+        "Experience with Spark or Kafka",
+        true,
+        "skill"
+      ],
+      [
+        "Bachelor's degree in Computer Science, Statistics, or a related field",
+        true,
+        "degree"
+      ],
+      [
+        "Excellent communication with clinical stakeholders",
+        true,
+        "text"
+      ],
+      [
+        "Experience with Snowflake",
+        false,
+        "skill"
+      ]
+    ],
+    "vocabulary": [
+      [
+        "2+ years of experience building data pipelines",
+        true,
+        "concept"
+      ],
+      [
+        "Strong Python and SQL skills",
+        true,
+        "skill"
+      ],
+      [
+        "Experience with Spark or Kafka",
+        true,
+        "skill"
+      ],
+      [
+        "Bachelor's degree in Computer Science, Statistics, or a related field",
+        true,
+        "degree"
+      ],
+      [
+        "Excellent communication with clinical stakeholders",
+        true,
+        "trait"
+      ],
+      [
+        "Experience with Snowflake",
+        false,
+        "skill"
+      ]
+    ]
+  },
+  "continuation": {
+    "plain": [
+      [
+        "experience with dbt and Airflow",
+        true,
+        "skill"
+      ],
+      [
+        "Strong SQL skills.",
+        true,
+        "skill"
+      ],
+      [
+        "familiarity with Looker or Tableau",
+        true,
+        "skill"
+      ]
+    ],
+    "vocabulary": [
+      [
+        "experience with dbt and Airflow",
+        true,
+        "skill"
+      ],
+      [
+        "Strong SQL skills.",
+        true,
+        "skill"
+      ],
+      [
+        "familiarity with Looker or Tableau",
+        true,
+        "skill"
+      ]
+    ]
+  },
+  "flat_boilerplate": {
+    "plain": [
+      [
+        "Candidates need 3+ years of experience with Python.",
+        true,
+        "skill"
+      ]
+    ],
+    "vocabulary": [
+      [
+        "Candidates need 3+ years of experience with Python.",
+        true,
+        "skill"
+      ]
+    ]
+  },
+  "flat_text": {
+    "plain": [
+      [
+        "Candidates need 3+ years of experience with Python.",
+        true,
+        "skill"
+      ]
+    ],
+    "vocabulary": [
+      [
+        "Candidates need 3+ years of experience with Python.",
+        true,
+        "skill"
+      ]
+    ]
+  },
+  "graduation_and_fields": {
+    "plain": [
+      [
+        "3+ years of experience with Python and SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Bachelor's degree in Computer Science, Statistics, or a related field",
+        true,
+        "degree"
+      ],
+      [
+        "Comfort with APIs, data pipelines, and cloud infrastructure",
+        true,
+        "text"
+      ],
+      [
+        "You approach problems with curiosity",
+        true,
+        "text"
+      ],
+      [
+        "Must be graduating in December 2027 or Spring 2028",
+        true,
+        "text"
+      ],
+      [
+        "A track record of owning projects from start to finish",
+        true,
+        "text"
+      ],
+      [
+        "Experience with Airflow or dbt is a plus",
+        false,
+        "skill"
+      ]
+    ],
+    "vocabulary": [
+      [
+        "3+ years of experience with Python and SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Bachelor's degree in Computer Science, Statistics, or a related field",
+        true,
+        "degree"
+      ],
+      [
+        "Comfort with APIs, data pipelines, and cloud infrastructure",
+        true,
+        "concept"
+      ],
+      [
+        "You approach problems with curiosity",
+        true,
+        "trait"
+      ],
+      [
+        "Must be graduating in December 2027 or Spring 2028",
+        true,
+        "graduation"
+      ],
+      [
+        "A track record of owning projects from start to finish",
+        true,
+        "text"
+      ],
+      [
+        "Experience with Airflow or dbt is a plus",
+        false,
+        "skill"
+      ]
+    ]
+  },
+  "keyword_only": {
+    "plain": [],
+    "vocabulary": []
+  },
+  "lever_boilerplate": {
+    "plain": [
+      [
+        "Python and SQL",
+        true,
+        "skill"
+      ],
+      [
+        "We will never ask applicants to pay a recruiting fee",
+        true,
+        "text"
+      ]
+    ],
+    "vocabulary": [
+      [
+        "Python and SQL",
+        true,
+        "skill"
+      ]
+    ]
+  },
+  "lever_qualifications": {
+    "plain": [
+      [
+        "Python and SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Kubernetes is a plus",
+        false,
+        "skill"
+      ]
+    ],
+    "vocabulary": [
+      [
+        "Python and SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Kubernetes is a plus",
+        false,
+        "skill"
+      ]
+    ]
+  },
+  "no_requirements": {
+    "plain": [],
+    "vocabulary": []
+  },
+  "repeated_qualifications": {
+    "plain": [
+      [
+        "Python and SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 0 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 1 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 2 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 3 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 4 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 5 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 6 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 7 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 8 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 9 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 10 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 11 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 12 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 13 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 14 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 15 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 16 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 17 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 18 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 19 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 20 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 21 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 22 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 23 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 24 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 25 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 26 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 27 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 28 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 29 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 30 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 31 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 32 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 33 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 34 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 35 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 36 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 37 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 38 with SQL",
+        true,
+        "skill"
+      ]
+    ],
+    "vocabulary": [
+      [
+        "Python and SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 0 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 1 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 2 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 3 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 4 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 5 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 6 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 7 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 8 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 9 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 10 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 11 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 12 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 13 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 14 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 15 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 16 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 17 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 18 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 19 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 20 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 21 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 22 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 23 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 24 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 25 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 26 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 27 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 28 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 29 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 30 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 31 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 32 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 33 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 34 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 35 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 36 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 37 with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Skill line 38 with SQL",
+        true,
+        "skill"
+      ]
+    ]
+  },
+  "trait_understanding": {
+    "plain": [
+      [
+        "2+ years of experience building data pipelines",
+        true,
+        "years"
+      ],
+      [
+        "Strong Python and SQL skills",
+        true,
+        "skill"
+      ],
+      [
+        "Experience with Spark or Kafka",
+        true,
+        "skill"
+      ],
+      [
+        "Bachelor's degree in Computer Science, Statistics, or a related field",
+        true,
+        "degree"
+      ],
+      [
+        "Understanding of how technical decisions impact the user of what you're building",
+        true,
+        "text"
+      ],
+      [
+        "Experience with Snowflake",
+        false,
+        "skill"
+      ]
+    ],
+    "vocabulary": [
+      [
+        "2+ years of experience building data pipelines",
+        true,
+        "concept"
+      ],
+      [
+        "Strong Python and SQL skills",
+        true,
+        "skill"
+      ],
+      [
+        "Experience with Spark or Kafka",
+        true,
+        "skill"
+      ],
+      [
+        "Bachelor's degree in Computer Science, Statistics, or a related field",
+        true,
+        "degree"
+      ],
+      [
+        "Understanding of how technical decisions impact the user of what you're building",
+        true,
+        "trait"
+      ],
+      [
+        "Experience with Snowflake",
+        false,
+        "skill"
+      ]
+    ]
+  },
+  "workday_tail": {
+    "plain": [
+      [
+        "3+ years of experience with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Primary Location Base Pay Range: $100,000 USD - $150,000 USD",
+        true,
+        "text"
+      ],
+      [
+        "Customer service obsession, with a desire to go",
+        true,
+        "text"
+      ],
+      [
+        "above and beyond",
+        true,
+        "text"
+      ],
+      [
+        "to satisfy customer needs.",
+        true,
+        "text"
+      ],
+      [
+        "as far in advance as possible.",
+        true,
+        "text"
+      ],
+      [
+        "Our Approach to Flexible Work",
+        true,
+        "text"
+      ],
+      [
+        "With Flex Work, we spend at least half of our time each quarter in the office",
+        true,
+        "text"
+      ],
+      [
+        "with our customers, prospects, and partners (depending on role).",
+        true,
+        "text"
+      ],
+      [
+        "Pursuant to applicable Fair Chance law, we consider applicants with arrest and conviction records.",
+        true,
+        "text"
+      ],
+      [
+        "Are you being referred to one of our roles? Ask about our Employee Referral process!",
+        true,
+        "text"
+      ],
+      [
+        "In addition, Example Health will never ask candidates to pay a recruiting fee.",
+        true,
+        "text"
+      ]
+    ],
+    "vocabulary": [
+      [
+        "3+ years of experience with SQL",
+        true,
+        "skill"
+      ],
+      [
+        "Customer service obsession, with a desire to go above and beyond to satisfy customer needs.",
+        true,
+        "text"
+      ]
+    ]
+  },
+  "years_on_skills": {
+    "plain": [
+      [
+        "8+ years of Python experience",
+        true,
+        "skill"
+      ]
+    ],
+    "vocabulary": [
+      [
+        "8+ years of Python experience",
+        true,
+        "skill"
+      ]
+    ]
+  }
+}

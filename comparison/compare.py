@@ -21,16 +21,16 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from comparison.requirements import (
+from comparison.vocabulary import STOPWORDS, TOKEN, RequirementVocabulary, phrase_pattern, stem
+from models.candidate import EducationFact, ExperienceFact, ExtractedFacts, SkillFact
+from models.job_posting import JobPosting
+from processors.requirements import (
     OPEN_END,
     OPEN_START,
     Requirement,
     content_text,
     extract_requirements,
 )
-from comparison.vocabulary import STOPWORDS, TOKEN, RequirementVocabulary, phrase_pattern, stem
-from models.candidate import EducationFact, ExperienceFact, ExtractedFacts, SkillFact
-from models.job_posting import JobPosting
 from profiles.profile_source import experience_years
 from utils.config import ComparisonConfig
 
@@ -746,7 +746,10 @@ def compare_posting(
     """Return the full comparison for one posting."""
     vocabulary = vocabulary or RequirementVocabulary(settings)
     requirements = extract_requirements(
-        posting, skills_in_text, limit=settings.max_requirements, vocabulary=vocabulary
+        posting,
+        skills_in_text,
+        limit=vocabulary.requirements.max_requirements,
+        vocabulary=vocabulary,
     )
     assessed = [assess_requirement(item, resume, settings, vocabulary) for item in requirements]
     weight_total = sum(float(str(item["weight"])) for item in assessed)

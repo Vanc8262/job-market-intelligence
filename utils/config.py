@@ -192,6 +192,11 @@ class SourceDefinition(BaseModel):
     base_url: str
     api_base_url: str | None = None
     rate_limit_per_minute: int = Field(ge=1)
+    # Payload fields that change on nearly every fetch (page HTML, "Posted 3 Days Ago",
+    # similar-jobs lists). They are kept in the Bronze file but left out of the version
+    # hash, so a new Bronze version means the posting itself changed. Dotted paths reach
+    # nested fields.
+    volatile_fields: list[str] = Field(default_factory=list)
 
 
 class SourcesConfig(BaseModel):
@@ -610,19 +615,26 @@ class ComparisonWeights(BaseModel):
     domain: float = Field(default=0.10, ge=0)
 
 
-class ComparisonConcept(BaseModel):
+class RequirementsConcept(BaseModel):
     """A broad ability postings name in plain words ("cloud infrastructure")."""
 
     model_config = ConfigDict(extra="forbid")
 
     label: str = Field(min_length=1)
     posting: list[str] = Field(min_length=1)
-    resume: list[str] = Field(default_factory=list)
-    fields: list[str] = Field(default_factory=list)
     not_with: list[str] = Field(default_factory=list)
 
 
-class ComparisonGraduationConfig(BaseModel):
+class ComparisonConcept(BaseModel):
+    """Resume evidence for a concept defined in requirements.yaml."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    resume: list[str] = Field(default_factory=list)
+    fields: list[str] = Field(default_factory=list)
+
+
+class RequirementsGraduationConfig(BaseModel):
     """Graduation-window lines: season names and the months each covers."""
 
     model_config = ConfigDict(extra="forbid")
@@ -639,7 +651,7 @@ class ComparisonGraduationConfig(BaseModel):
     start_phrases: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def _seasons_are_month_pairs(self) -> ComparisonGraduationConfig:
+    def _seasons_are_month_pairs(self) -> RequirementsGraduationConfig:
         for name, months in self.seasons.items():
             if len(months) != 2 or not all(1 <= month <= 12 for month in months):
                 raise ValueError(f"season {name!r} needs [first_month, last_month] in 1-12")
@@ -650,7 +662,7 @@ class ComparisonGraduationConfig(BaseModel):
         return {name.casefold(): (months[0], months[1]) for name, months in self.seasons.items()}
 
 
-class ComparisonBoilerplateConfig(BaseModel):
+class RequirementsBoilerplateConfig(BaseModel):
     """Posting text that is never a requirement, beyond the built-in legal and perk rules."""
 
     model_config = ConfigDict(extra="forbid")
@@ -660,7 +672,7 @@ class ComparisonBoilerplateConfig(BaseModel):
     join_continuations: bool = False
 
     @model_validator(mode="after")
-    def _patterns_compile(self) -> ComparisonBoilerplateConfig:
+    def _patterns_compile(self) -> RequirementsBoilerplateConfig:
         for pattern in [*self.phrases, *self.section_breaks]:
             try:
                 re.compile(pattern)
@@ -748,7 +760,6 @@ class ComparisonConfig(BaseModel):
     text_requirement_weight: float = Field(default=0.5, ge=0, le=1)
     text_match_threshold: float = Field(default=0.6, gt=0, le=1)
     evidence_prior_weight: float = Field(default=2.0, ge=0)
-    max_requirements: int = Field(default=40, ge=1)
     strong_threshold: float = Field(default=75, ge=0, le=100)
     moderate_threshold: float = Field(default=55, ge=0, le=100)
     seniority_scores: dict[str, float] = Field(
@@ -766,28 +777,44 @@ class ComparisonConfig(BaseModel):
     domains: dict[str, list[str]] = Field(default_factory=dict)
     domain_minimum_hits: int = Field(default=2, ge=1)
     concepts: dict[str, ComparisonConcept] = Field(default_factory=dict)
-    fields_of_study: dict[str, list[str]] = Field(default_factory=dict)
-    traits: list[str] = Field(default_factory=list)
-    synonyms: list[list[str]] = Field(default_factory=list)
     comparable_credit: float = Field(default=0.6, ge=0, le=1)
-    boilerplate: ComparisonBoilerplateConfig = Field(default_factory=ComparisonBoilerplateConfig)
     years_subject: ComparisonYearsSubjectConfig = Field(
         default_factory=ComparisonYearsSubjectConfig
     )
     line_years: ComparisonLineYearsConfig = Field(default_factory=ComparisonLineYearsConfig)
     leadership: ComparisonLeadershipConfig = Field(default_factory=ComparisonLeadershipConfig)
-    graduation: ComparisonGraduationConfig = Field(default_factory=ComparisonGraduationConfig)
     degree_fields: ComparisonDegreeFieldsConfig = Field(
         default_factory=ComparisonDegreeFieldsConfig
     )
 
-    @model_validator(mode="after")
-    def _concept_fields_exist(self) -> ComparisonConfig:
+    def check_against(self, requirements: RequirementsConfig) -> None:
+        """Raise when resume evidence names a concept or field group requirements lack."""
+        unknown_concepts = set(self.concepts) - set(requirements.concepts)
+        if unknown_concepts:
+            raise ValueError(
+                f"comparison concepts not in requirements.yaml: {sorted(unknown_concepts)}"
+            )
         for name, concept in self.concepts.items():
-            unknown = set(concept.fields) - set(self.fields_of_study)
+            unknown = set(concept.fields) - set(requirements.fields_of_study)
             if unknown:
                 raise ValueError(f"concept {name!r} names unknown field groups: {sorted(unknown)}")
-        return self
+
+
+class RequirementsConfig(BaseModel):
+    """Validated contents of requirements.yaml: finding and classifying requirement lines."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: str = Field(default="1.0.0", min_length=1)
+    max_requirements: int = Field(default=40, ge=1)
+    boilerplate: RequirementsBoilerplateConfig = Field(
+        default_factory=RequirementsBoilerplateConfig
+    )
+    graduation: RequirementsGraduationConfig = Field(default_factory=RequirementsGraduationConfig)
+    fields_of_study: dict[str, list[str]] = Field(default_factory=dict)
+    concepts: dict[str, RequirementsConcept] = Field(default_factory=dict)
+    traits: list[str] = Field(default_factory=list)
+    synonyms: list[list[str]] = Field(default_factory=list)
 
 
 class LabelOrphanAlertConfig(BaseModel):
@@ -1144,6 +1171,7 @@ class Config:
         self._data_quality: DataQualityConfig | None = None
         self._bayesian: BayesianConfig | None = None
         self._comparison: ComparisonConfig | None = None
+        self._requirements: RequirementsConfig | None = None
         self._labels: LabelsConfig | None = None
         self._ranking: RankingConfig | None = None
         self._lifecycle: LifecycleConfig | None = None
@@ -1229,8 +1257,22 @@ class Config:
         if self._comparison is None:
             path = self._config_dir / "comparison.yaml"
             data = self._read_yaml("comparison.yaml") if path.exists() else {}
-            self._comparison = self._validate(ComparisonConfig, data, "comparison.yaml")
+            comparison = self._validate(ComparisonConfig, data, "comparison.yaml")
+            try:
+                comparison.check_against(self.requirements)
+            except ValueError as exc:
+                raise ConfigError(f"Invalid configuration in comparison.yaml: {exc}") from exc
+            self._comparison = comparison
         return self._comparison
+
+    @property
+    def requirements(self) -> RequirementsConfig:
+        """Return requirement-line settings (defaults when the file is absent)."""
+        if self._requirements is None:
+            path = self._config_dir / "requirements.yaml"
+            data = self._read_yaml("requirements.yaml") if path.exists() else {}
+            self._requirements = self._validate(RequirementsConfig, data, "requirements.yaml")
+        return self._requirements
 
     @property
     def labels(self) -> LabelsConfig:
@@ -1347,6 +1389,7 @@ class Config:
         self._data_quality = None
         self._bayesian = None
         self._comparison = None
+        self._requirements = None
         self._labels = None
         self._ranking = None
         self._lifecycle = None

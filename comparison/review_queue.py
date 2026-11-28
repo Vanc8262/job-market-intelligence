@@ -18,16 +18,20 @@ non-requirements in that group.
 
 Phase 7 should weight each group by its ``population`` when combining group accuracies
 into one number, because groups are sampled to equal size, not in proportion.
+
+The sampling and head check are ``labeling.queue``; this module only says which lines
+are candidates and how a requirement line is described.
 """
 
 from __future__ import annotations
 
-import hashlib
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from comparison.labels import LabelAction, RequirementLabel
+from comparison.labels import RequirementLabel
+from labeling import queue as label_queue
+from labeling.queue import public_queue
+from labeling.sampling import sample_rank
 from utils.config import LabelsConfig
 
 QUEUE_VERDICTS = ("met", "partial", "missing")
@@ -44,10 +48,13 @@ class QueueCandidate:
     rank: str
     item: Mapping[str, object]
 
+    def key(self) -> tuple[str, str]:
+        """Return the line's identity: job id and requirement text."""
+        return (self.job_id, self.requirement)
 
-def sample_rank(seed: int, job_id: str, requirement: str) -> str:
-    """Return the line's fixed random position key within its group."""
-    return hashlib.sha256(f"{seed}\0{job_id}\0{requirement}".encode()).hexdigest()
+    def group(self) -> tuple[str, str]:
+        """Return the queue group: kind and the model's verdict."""
+        return (self.kind, self.status)
 
 
 def queue_candidates(
@@ -88,13 +95,9 @@ def queue_candidates(
 
 def sampled_lines(labels: Sequence[RequirementLabel]) -> dict[tuple[str, str], RequirementLabel]:
     """Return the lines whose newest entry is an active, sampled queue label."""
-    newest: dict[tuple[str, str], RequirementLabel] = {}
-    for label in labels:
-        newest[(label.job_id, label.requirement)] = label
     return {
-        key: label
-        for key, label in newest.items()
-        if label.action is LabelAction.LABEL and label.sampled
+        (label.job_id, label.requirement): label
+        for label in label_queue.sampled_labels(labels).values()
     }
 
 
@@ -110,56 +113,31 @@ def build_queue(
     drawn at random and stay valid. A group's target is capped at the lines it can offer.
     """
     rules = settings.queue
-    candidates = queue_candidates(comparisons, settings)
-    sampled = sampled_lines(labels)
-    labeled = Counter(
-        (label.kind or "unknown", label.predicted_status) for label in sampled.values()
+    candidates = [
+        candidate
+        for group in queue_candidates(comparisons, settings).values()
+        for candidate in group
+    ]
+    queue = label_queue.build_queue(
+        candidates,
+        labels,
+        seed=rules.seed,
+        target_per_group=rules.target_per_group,
+        group_fields=("kind", "status"),
+        describe=lambda candidate: _describe(candidate, postings),
     )
-    groups: list[dict[str, object]] = []
-    heads: dict[tuple[str, str], QueueCandidate] = {}
-    for key in sorted(set(candidates) | set(labeled)):
-        pool = candidates.get(key, [])
-        unlabeled = [c for c in pool if (c.job_id, c.requirement) not in sampled]
-        done = labeled.get(key, 0)
-        target = min(rules.target_per_group, done + len(unlabeled))
-        if done < target:
-            heads[key] = unlabeled[0]
-        groups.append(
-            {
-                "kind": key[0],
-                "status": key[1],
-                "labeled": done,
-                "target": target,
-                "population": len(pool),
-            }
-        )
-    open_groups = sorted(
-        heads,
-        key=lambda key: (labeled.get(key, 0) / max(1, rules.target_per_group), key),
-    )
-    head = heads[open_groups[0]] if open_groups else None
+    # Same keys and order as before the lift: the queue settings, then progress.
     return {
         "seed": rules.seed,
         "target_per_group": rules.target_per_group,
         "exclude_kinds": list(rules.exclude_kinds),
-        "labeled": sum(int(str(group["labeled"])) for group in groups),
-        "target": sum(int(str(group["target"])) for group in groups),
-        "groups": groups,
-        "heads": {(c.job_id, c.requirement) for c in heads.values()},
-        "next": _describe(head, postings) if head else None,
-        "complete": head is None,
+        **queue,
     }
 
 
 def is_queue_head(queue: Mapping[str, object], job_id: str, requirement: str) -> bool:
     """Return whether the line is currently first in an open group (so it may be sampled)."""
-    heads = queue.get("heads")
-    return isinstance(heads, set) and (job_id, requirement) in heads
-
-
-def public_queue(queue: Mapping[str, object]) -> dict[str, object]:
-    """Return the queue without the internal head set, ready for JSON."""
-    return {key: value for key, value in queue.items() if key != "heads"}
+    return label_queue.is_queue_head(queue, (job_id, requirement))
 
 
 def _describe(

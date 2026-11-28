@@ -17,7 +17,6 @@ from models.job_posting import EmploymentType, PayPeriod, WorkplaceType
 from storage.base import BaseStorage
 from utils.checkpoint import CheckpointManager
 from utils.config import Config
-from utils.hashing import stable_json_hash
 from utils.logger import log_event
 
 
@@ -90,18 +89,11 @@ class PublicATSExtractor(BaseExtractor):
         external_id = self._raw_external_id(raw_job)
         if external_id is None:
             raise ATSResponseError(f"{self.source_name} payload has no external identifier")
-        return f"{self.source_name}/{self.storage_scope}/{external_id}/{stable_json_hash(raw_job)}"
+        return f"{self.source_name}/{self.storage_scope}/{external_id}/{self.version_hash(raw_job)}"
 
     def save_raw(self, raw_job: dict[str, Any]) -> Path | None:
         """Persist a new raw version while keeping identical snapshots idempotent."""
-        if self.bronze_storage is None:
-            raise RuntimeError("bronze_storage is required to preserve raw extractor payloads")
-        key = self.raw_storage_key(raw_job)
-        if self.bronze_storage.exists(key):
-            if self.bronze_storage.load(key) != raw_job:
-                raise ATSResponseError(f"Bronze hash collision for {key}")
-            return None
-        return self.bronze_storage.save(key, raw_job)
+        return self.save_raw_version(raw_job, ATSResponseError)
 
     def _request_json(
         self,

@@ -28,7 +28,6 @@ from models.job_posting import (
 from storage.base import BaseStorage
 from utils.checkpoint import CheckpointManager
 from utils.config import Config
-from utils.hashing import stable_json_hash
 
 _DDO_MARKER = "phApp.ddo"
 _SLUG_PATTERN = re.compile(r"[^a-z0-9]+")
@@ -251,7 +250,7 @@ class PhenomExtractor(PublicATSExtractor):
         if external_id is None:
             raise ATSResponseError("Phenom detail payload has no stable identifier")
         safe_id = external_id.replace("/", "_").replace("\\", "_")
-        return f"{self.source_name}/{self.site}/{safe_id}/{stable_json_hash(raw_job)}"
+        return f"{self.source_name}/{self.site}/{safe_id}/{self.version_hash(raw_job)}"
 
     @staticmethod
     def _parse_ddo(raw_html: str) -> dict[str, Any]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,10 +12,12 @@ import httpx
 
 from models.job_posting import JobPosting
 from storage.base import BaseStorage
+from storage.current_version import mark_current_version
 from utils.checkpoint import Checkpoint, CheckpointManager
 from utils.config import Config, SourceDefinition
 from utils.hashing import stable_json_hash
 from utils.logger import logger
+from utils.volatile import same_version, version_hash
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,82 @@ class BaseExtractor(ABC):
     def source_definition(self) -> SourceDefinition | None:
         """Return this extractor's configured source definition, if present."""
         return self.config.sources.sources.get(self.source_name)
+
+    @property
+    def volatile_fields(self) -> list[str]:
+        """Payload fields left out of the Bronze version hash (``sources.yaml``)."""
+        definition = self.source_definition
+        return list(definition.volatile_fields) if definition is not None else []
+
+    def version_hash(self, raw_job: dict[str, Any]) -> str:
+        """Hash a raw payload for Bronze versioning, ignoring this source's volatile fields."""
+        return version_hash(raw_job, self.volatile_fields)
+
+    def is_same_version(self, stored: object, raw_job: dict[str, Any]) -> bool:
+        """Return whether a stored Bronze payload is the same version as ``raw_job``."""
+        return same_version(stored, raw_job, self.volatile_fields)
+
+    def legacy_version_key(self, key: str, raw_job: dict[str, Any]) -> str | None:
+        """Return the key of a file saved under the old full-payload hash holding this version.
+
+        Before volatile fields were left out of the hash, a version's file name was the hash
+        of the whole payload. Such a file (its name is not its own version hash) still
+        counts as this version, so the first run after the change does not store every
+        posting again. A file in the folder that is not valid JSON is skipped.
+        """
+        if self.bronze_storage is None:
+            return None
+        folder = self.bronze_storage.path_for(key, ".json").parent
+        if not folder.is_dir():
+            return None
+        parent_key = key.rsplit("/", 1)[0]
+        # Cheap first check: an unchanged posting's legacy file is named after the hash of
+        # this very payload, so it is found without reading the folder.
+        full_hash = stable_json_hash(raw_job)
+        if full_hash != key.rsplit("/", 1)[-1] and (folder / f"{full_hash}.json").is_file():
+            return f"{parent_key}/{full_hash}"
+        # Otherwise (only volatile fields moved since the legacy save) re-hash each file.
+        # The scan costs reads only, never writes, and shrinks as legacy postings close.
+        for path in sorted(folder.glob("*.json")):
+            try:
+                stored = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if (
+                isinstance(stored, dict)
+                and path.stem != self.version_hash(stored)
+                and self.is_same_version(stored, raw_job)
+            ):
+                return f"{parent_key}/{path.stem}"
+        return None
+
+    def save_raw_version(
+        self, raw_job: dict[str, Any], collision_error: type[Exception]
+    ) -> Path | None:
+        """Store ``raw_job`` as a new Bronze version unless that version is already stored.
+
+        Either way the posting folder's current-version pointer
+        (``storage.current_version``) ends up naming the version just fetched; it is
+        written only when it changes, so an unchanged rerun writes no file at all.
+        Returns the new version's path, or ``None`` when no new version was stored.
+        """
+        if self.bronze_storage is None:
+            raise RuntimeError("bronze_storage is required to preserve raw extractor payloads")
+        key = self.raw_storage_key(raw_job)
+        saved: Path | None = None
+        if self.bronze_storage.exists(key):
+            if not self.is_same_version(self.bronze_storage.load(key), raw_job):
+                raise collision_error(f"Bronze hash collision for {key}")
+        else:
+            legacy = self.legacy_version_key(key, raw_job)
+            if legacy is not None:
+                key = legacy
+            else:
+                saved = self.bronze_storage.save(key, raw_job)
+        # A crash between the save and the pointer write self-heals: the next fetch finds
+        # the version already stored and writes the pointer then.
+        mark_current_version(self.bronze_storage, key)
+        return saved
 
     @property
     def checkpoint_name(self) -> str:

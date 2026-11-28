@@ -88,24 +88,30 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | `extractors/` | One adapter per ATS family → canonical `JobPosting` (`models/job_posting.py`). Lever joins `descriptionPlain` + `lists` + `additionalPlain` and fills qualifications. |
 | `processors/normalizer.py` | Silver normalization: skills (`config/skills.yaml`, with `ambiguous` rules for R, C, Go, Excel…), titles and role families (`config/titles.yaml` `family_rules`), locations, salary. `skills_in_text()` is the shared skill matcher. |
 | `pipeline/` | Collection, processing, lifecycle, data-quality gateway. |
+| `utils/volatile.py`, `storage/current_version.py` | Bronze churn control: per-source `volatile_fields` (`config/sources.yaml`) are left out of the version hash; each Bronze posting folder in jmip-data holds a `_current.txt` pointer naming the version last fetched, which processing replays last. |
 | `analytics/` | Gold summaries, current-opportunities mart, relevance scoring, cadence monitoring, B3 training labels (`tracking_labels.py`), Priority blend of relevance + 6.3 fit (`priority.py`, `config/ranking.yaml`, applied at dashboard read time only because fit is private). |
 | `bayesian/` | Phase 8: diagnostics (ArviZ-equivalent R-hat/ESS), Beta-Binomial posteriors, quality-gate verdicts, skill-share shrinkage, model cards (B0–B1); B3 relevance weights (`relevance.py`) and Phase 7 LOO checks (`evaluation.py`). |
 | `profiles/` | Phase 6.1–6.2 resume workflow: safe PDF/DOCX reading (clip-aware PDF text), quality scoring, parser, SQLite repository, review/approve/revise/supersede, active version. `profile_source.py` resolves the approved resume for scoring. |
 | `comparison/` | Phase 6.3 application comparison (below). |
+| `labeling/` | Item-agnostic Phase 7 machinery: `store.py` (`LabelItem` protocol with `key()`/`group()`, schema v2 `LabelRecord` header, append-only JSONL `LabelStore`), `sampling.py` (`sample_rank`, `stratified_heads`), `queue.py` (`build_queue`, `is_queue_head`), `agreement.py` (Beta-Binomial and population-weighted rates), `snapshots.py` (`create_snapshot`, SHA-256 prefix checks). `comparison/labels.py`, `review_queue.py`, `label_changes.py` are thin requirement-line adapters; posting labels (refocus Part E) will add their own item and record types. |
 | `dashboard/` | `ThreadingHTTPServer` JSON API + vanilla JS (`static/`). Reads `configured_gold_root()`; comparisons from `data/private/comparisons/latest.json`. |
 | `scripts/` | CLI entry points (JSON output, non-zero exit on failure). |
 | `utils/config.py` | Typed config loader for every YAML file. |
 
 ## Phase 6.3 application comparison (`comparison/`)
 
-- `requirements.py`: finds requirement lines (Lever qualifications → heading sections →
-  cue-sentence fallback), tags required/preferred, filters boilerplate (EEO,
-  accommodation, perks, scam warnings, plus `boilerplate` phrases/section breaks in
-  `comparison.yaml`), rejoins wrapped continuation lines, and classifies each line: `skill`, `concept`,
-  `degree` (incl. field-of-study lines), `years`, `graduation`, `trait` (self-assess, not scored),
-  `text`. `named_items()` extracts products before "or comparable / or another …".
-- `vocabulary.py`: compiles `config/comparison.yaml` concepts, fields of study (grouped
-  for "related field"), traits, synonym groups; light stemmer `stem()`.
+- `processors/requirements.py` (posting side, kept after the refocus): finds requirement
+  lines (Lever qualifications → heading sections → cue-sentence fallback), tags
+  required/preferred, filters boilerplate (EEO, accommodation, perks, scam warnings, plus
+  `boilerplate` phrases/section breaks in `config/requirements.yaml`), rejoins wrapped
+  continuation lines, and classifies each line: `skill`, `concept`, `degree` (incl.
+  field-of-study lines), `years`, `graduation`, `trait` (self-assess, not scored), `text`.
+  `named_items()` extracts products before "or comparable / or another …".
+- `processors/requirement_vocabulary.py`: `RequirementsVocabulary` compiles
+  `config/requirements.yaml` concepts (posting phrases), fields of study (grouped for
+  "related field"), traits, synonym groups, boilerplate; light stemmer `stem()`.
+- `comparison/vocabulary.py`: `RequirementVocabulary` adds each concept's resume evidence
+  (`concepts` in `comparison.yaml`: `resume` terms, degree `fields`).
 - `compare.py`: `assess_requirement()` (met/partial/missing with resume evidence),
   IDF-weighted keyword overlap, seniority, domain; `compare_posting()` combines them
   (requirements 0.45, keywords 0.30, seniority 0.15, domain 0.10, rescaled over present
@@ -132,11 +138,12 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
   stored comparison. Schema v2 adds `action` (label/withdraw), `source`, `sampled`, `note`;
   v1 lines read as drawer labels. `sampled` and the `queue` source are server-assigned only.
   Verdict `not_requirement` (⊘) marks a line the parser should not have picked up; read
-  models count it apart from agree/disagree, and it points at a `comparison.yaml` fix.
+  models count it apart from agree/disagree, and it points at a `requirements.yaml` fix.
   This is the Phase 7 labeled set.
 - `label_review.py`: Labels tab read model (`GET /api/labels`): newest label per line joined
   to `latest.json` as current/stale/orphaned/closed, plus the orphan alert from
-  `config/labels.yaml` (kept out of `comparison.yaml` so its settings hash is unaffected).
+  `config/labels.yaml` (kept out of `comparison.yaml` and `requirements.yaml` so the
+  comparison settings hash is unaffected).
   Drawer and queue labels are always counted separately.
 - `review_queue.py`: seeded, stratified (kind × verdict) random sample of comparison lines
   for unbiased labels (`GET/POST /api/labels/queue`). A queue label is accepted only for the
@@ -164,7 +171,8 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
   needs PyMC; tests inject stand-in samplers and run the real one when the `bayes` extra is
   installed (CI installs it).
 - When the owner reports a wrong ✓/◐/✗, fix it in the vocabulary/config first, add a
-  regression test in `tests/test_comparison.py` with the synthetic resume, and sanity
+  regression test in `tests/test_comparison.py` (or `tests/test_requirements.py` for a
+  line-finding fix) with the synthetic resume, and sanity
   check on real postings (counts by kind/status) before committing.
 
 ## Roadmap

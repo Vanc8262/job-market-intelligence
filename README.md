@@ -64,6 +64,12 @@ state and is excluded from version control.
 | 8. Bayesian analytics | Bayesian quality gate, salary, relevance, survival, and trend models (stages B0–B5) | B0–B1 and B3 complete; B2, B4, B5 as data accumulates |
 | 9. Deep learning | Title and skill embeddings (for example JobBERT or ModernBERT) as inputs to the Bayesian models | Future |
 
+The resume and application workflow (Phase 6, Priority, and Phase 8 B3) is preserved at
+tag `v1.0-candidate-workflow`; the market refocus
+([design](docs/design/2026-11-28-market-refocus-design.md),
+[build plan](docs/superpowers/plans/2026-11-28-market-refocus-build-plan.md)) retires it from
+`master` once job-search-agent reads JMIP's feed.
+
 Application comparison (6.3) scores each posting against your approved resume on
 **requirement coverage with evidence** and **taxonomy-weighted ATS keyword overlap**,
 plus seniority fit and domain alignment (see [Application Comparison](#application-comparison-phase-63));
@@ -464,7 +470,7 @@ each shown with the evidence behind it:
 | Domain alignment | 10% | Industry vocabulary (healthcare, finance, energy, …) in the posting, outside benefits sections, that also appears on your resume. |
 
 Benefits, legal notices, diversity statements, and company blurbs are never requirement
-lines. Beyond the built-in rules, `boilerplate` in `config/comparison.yaml` lists phrases
+lines. Beyond the built-in rules, `boilerplate` in `config/requirements.yaml` lists phrases
 that are never requirements (Fair Chance notices, recruiting-fee warnings, referral
 blurbs, pay-range and location lines), lines that end a requirements section ("Our
 Approach to Flexible Work"), and `join_continuations`, which rejoins long bullets the
@@ -510,9 +516,10 @@ Coverage and keyword scores are pulled toward 50% when a posting has only one or
 assessable lines, so thin postings cannot score 0 or 100 by accident. A posting without a
 requirements section is scored on the other dimensions and capped at a "moderate" band;
 one with neither requirements nor skills is "unknown". Bands: strong ≥ 75, moderate ≥ 55.
-Weights, thresholds, and the domain, concept, field-of-study, trait, and synonym vocabularies live
-in `config/comparison.yaml`; add a resume term to a concept there when a line you meet is
-marked missing.
+How requirement lines are found and classified (boilerplate, concepts as postings phrase them,
+fields of study, traits, synonyms) lives in `config/requirements.yaml`; weights, thresholds,
+domains, and each concept's resume evidence live in `config/comparison.yaml`. Add a resume
+term to a concept there when a line you meet is marked missing.
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\compare_applications.py   # also run by sync_data.py
@@ -556,7 +563,7 @@ When the parser picked up a line that is not a requirement at all (benefits, a c
 blurb, an application instruction), mark it **⊘ Not a requirement** in the drawer, the review
 queue, or the table. That is a verdict on extraction rather than on matching: the line gets
 its own tile and filter, is never counted as an agreement or a disagreement, and stays in the
-log as evidence for a boilerplate or heading fix in `config/comparison.yaml`. It does not
+log as evidence for a boilerplate or heading fix in `config/requirements.yaml`. It does not
 change the posting's fit score until that config fix lands. In the review queue it still
 counts as a sampled label, so Phase 7 can estimate how often each group holds such lines.
 Withdraw the mark to make the line unlabeled again.

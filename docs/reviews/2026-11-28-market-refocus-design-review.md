@@ -142,5 +142,5 @@ run; failing loudly on an unknown version) matches section 9.
 | # | Question | Recommendation |
 | --- | --- | --- |
 | Q1 | Adopt R1 and R2 (no per-run fields in Silver posting files or feed lines)? | **Decided by Van, 2026-11-28: yes, fixed in Milestone 1** |
-| Q2 | Original 18 employers in the trend panel? (R5) | In the panel if they pass selection, plus a with/without comparison for the first window |
+| Q2 | Original 18 employers in the trend panel? (R5) | **Decided by Van, 2026-11-28: yes, they join the panel** (the first window still reports a with/without comparison as a check) |
 | Q3 | Adopt R3, R4, R6 to R9 as builder notes? | Yes |

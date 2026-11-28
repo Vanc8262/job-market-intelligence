@@ -14,16 +14,20 @@ Manifests hold counts and hashes only, never requirement text or resume text.
 
 from __future__ import annotations
 
-import hashlib
-import json
-import os
-import tempfile
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from comparison.labels import LabelAction, RequirementLabel, RequirementLabelStore
+from labeling import snapshots
+from labeling.snapshots import (
+    complete_lines,
+    prefix_hash,
+    read_manifests,
+    write_json_atomic,
+)
+from labeling.store import active, newest
 from utils.config import LabelsConfig
 
 SNAPSHOT_DIR = "snapshots"
@@ -122,23 +126,6 @@ def snapshot_dir(store: RequirementLabelStore) -> Path:
     return store.path.parent / SNAPSHOT_DIR
 
 
-def complete_lines(path: Path) -> list[bytes]:
-    """Return a log's complete lines (a torn final line is not part of any snapshot)."""
-    if not path.exists():
-        return []
-    data = path.read_bytes()
-    end = data.rfind(b"\n")
-    return data[: end + 1].splitlines(keepends=True) if end >= 0 else []
-
-
-def prefix_hash(lines: Sequence[bytes], count: int) -> str:
-    """Return the SHA-256 of a log's first ``count`` lines."""
-    digest = hashlib.sha256()
-    for line in lines[:count]:
-        digest.update(line)
-    return digest.hexdigest()
-
-
 def create_snapshot(
     store: RequirementLabelStore,
     settings: LabelsConfig,
@@ -148,74 +135,40 @@ def create_snapshot(
 ) -> tuple[dict[str, object], bool]:
     """Freeze the current log as a snapshot; return its manifest and whether it is new.
 
-    Saving twice without new labels returns the existing snapshot instead of a copy.
+    Saving twice without new labels returns the existing snapshot instead of a copy. The
+    manifest is ``labeling.snapshots.create_snapshot``'s, with requirement-label counts.
     """
+    folder = snapshot_dir(store)
     with store.lock:
-        lines = complete_lines(store.path)
-        labels = store.all()
-        digest = prefix_hash(lines, len(lines))
-        existing = next(
-            (item for item in list_snapshots(store) if item["log_sha256"] == digest), None
-        )
+        existing = snapshots.matching_snapshot(store.path, folder)
         if existing is not None:
             return existing, False
-        created = now or datetime.now(UTC)
-        newest: dict[tuple[str, str], RequirementLabel] = {}
-        for label in labels:
-            newest[(label.job_id, label.requirement)] = label
-        active = [label for label in newest.values() if label.action is LabelAction.LABEL]
-        manifest: dict[str, object] = {
-            "snapshot_id": f"{created:%Y%m%d-%H%M%S}-{digest[:12]}",
-            "created_at": created.isoformat(),
-            "log_lines": len(lines),
-            "log_sha256": digest,
-            "active_labels": len(active),
-            "withdrawn_lines": len(newest) - len(active),
-            "sampled_labels": sum(label.sampled for label in active),
-            "agree": sum(label.agrees is True for label in active),
-            "by_source": dict(Counter(label.source.value for label in active)),
-            "by_kind": dict(Counter(label.kind or "unknown" for label in active)),
+        labels = store.all()
+        current = list(active(labels).values())
+        details: dict[str, object] = {
+            "active_labels": len(current),
+            "withdrawn_lines": len(newest(labels)) - len(current),
+            "sampled_labels": sum(label.sampled for label in current),
+            "agree": sum(label.agrees is True for label in current),
+            "by_source": dict(Counter(label.source.value for label in current)),
+            "by_kind": dict(Counter(label.kind or "unknown" for label in current)),
             "by_corrected_status": dict(
-                Counter(label.corrected_status.value for label in active if label.corrected_status)
+                Counter(label.corrected_status.value for label in current if label.corrected_status)
             ),
             "label_model_versions": sorted(
-                {label.model_version for label in active if label.model_version}
+                {label.model_version for label in current if label.model_version}
             ),
             "comparison_model_version": (comparison_model or {}).get("version"),
             "labels_config_version": settings.version,
             "queue_seed": settings.queue.seed,
         }
-        folder = snapshot_dir(store)
-        folder.mkdir(parents=True, exist_ok=True)
-        write_json_atomic(folder / f"{manifest['snapshot_id']}.json", manifest)
+        manifest = snapshots.create_snapshot(store.path, folder, details=details, now=now)
     return manifest, True
 
 
 def list_snapshots(store: RequirementLabelStore) -> list[dict[str, object]]:
     """Return saved snapshot manifests, newest first, each checked against the log."""
     return read_manifests(snapshot_dir(store), complete_lines(store.path))
-
-
-def read_manifests(folder: Path, lines: Sequence[bytes]) -> list[dict[str, object]]:
-    """Return the snapshot manifests in ``folder``, newest first, checked against ``lines``."""
-    if not folder.is_dir():
-        return []
-    manifests: list[dict[str, object]] = []
-    for path in sorted(folder.glob("*.json"), reverse=True):
-        try:
-            manifest = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(manifest, dict):
-            continue
-        count = manifest.get("log_lines")
-        manifest["verified"] = (
-            isinstance(count, int)
-            and count <= len(lines)
-            and prefix_hash(lines, count) == manifest.get("log_sha256")
-        )
-        manifests.append(manifest)
-    return manifests
 
 
 def current_snapshot(store: RequirementLabelStore) -> dict[str, object] | None:
@@ -238,11 +191,8 @@ def snapshot_labels(
     store: RequirementLabelStore, manifest: Mapping[str, object]
 ) -> list[RequirementLabel]:
     """Return the labels a verified snapshot froze, for reproducing a Phase 7 number."""
-    count = manifest.get("log_lines")
-    lines = complete_lines(store.path)
-    if not isinstance(count, int) or prefix_hash(lines, count) != manifest.get("log_sha256"):
-        raise ValueError("The label log no longer matches this snapshot")
-    return [RequirementLabel.model_validate_json(line) for line in lines[:count] if line.strip()]
+    lines = snapshots.snapshot_lines(store.path, manifest)
+    return [RequirementLabel.model_validate_json(line) for line in lines if line.strip()]
 
 
 def build_changes(
@@ -259,18 +209,6 @@ def build_changes(
         "snapshots": list_snapshots(store),
         "tracking": tracking_progress(tracking_statuses, settings),
     }
-
-
-def write_json_atomic(path: Path, payload: Mapping[str, object]) -> None:
-    """Write a JSON document by replacing the file, so readers never see half of it."""
-    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            json.dump(payload, stream, indent=2, sort_keys=True)
-        os.replace(temporary, path)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
 
 
 __all__ = [

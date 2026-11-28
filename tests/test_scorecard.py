@@ -221,7 +221,7 @@ def test_replay_judge_matches_the_full_comparison() -> None:
     items = result["dimensions"]["requirements"]["items"]  # type: ignore[index]
 
     from comparison.compare import assess_requirement
-    from comparison.requirements import classify
+    from processors.requirements import classify
 
     for item in items:
         line = classify(item["text"], item["required"], normalizer.skills_in_text, vocabulary)

@@ -12,7 +12,6 @@ import pytest
 
 from comparison import RequirementVocabulary, ResumeView, compare_posting, extract_requirements
 from comparison.compare import DEGREE_NAMES, assess_requirement
-from comparison.requirements import classify, content_text, requirement_lines
 from comparison.runner import ApplicationComparisonRunner, load_results
 from comparison.vocabulary import stem
 from dashboard.app import attach_application_fit, create_server
@@ -29,11 +28,12 @@ from models.job_posting import (
     SourceType,
 )
 from processors import JobPostingNormalizer
+from processors.requirements import classify, content_text, requirement_lines
 from profiles import ResumeIngestionService
 from profiles.parser import ResumeParser, SkillVocabulary
 from storage import SilverStorage
 from tests.support.resumes import SAMPLE_RESUME, make_pdf
-from utils.config import ComparisonBoilerplateConfig, Config
+from utils.config import Config
 
 POSTING_TEXT = """About the Role
 We build data products for healthcare clinics and patients.
@@ -314,11 +314,6 @@ def test_a_continuation_starts_only_after_an_unfinished_line() -> None:
         "Strong SQL skills.",
         "familiarity with Looker or Tableau",
     ]
-
-
-def test_boilerplate_patterns_are_validated() -> None:
-    with pytest.raises(ValueError, match="invalid boilerplate pattern"):
-        ComparisonBoilerplateConfig(phrases=["(unclosed"])
 
 
 def test_years_on_skills_boilerplate_and_keyword_only_postings(resume: ResumeView) -> None:

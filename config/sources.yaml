@@ -53,6 +53,8 @@ sources:
     base_url: https://boards.greenhouse.io
     api_base_url: https://boards-api.greenhouse.io/v1
     rate_limit_per_minute: 60
+    # updated_at moves on edits that leave the posting text unchanged.
+    volatile_fields: [updated_at]
   lever:
     enabled: true
     type: ats
@@ -73,15 +75,21 @@ sources:
     access_policy: public_feed
     base_url: https://wd1.myworkdaysite.com
     rate_limit_per_minute: 30
+    # "Posted 3 Days Ago" text and the similar-jobs list change daily.
+    volatile_fields: [jobPostingInfo.postedOn, similarJobs]
   nextera:
     enabled: true
     type: ats
     access_policy: public_feed
     base_url: https://jobs.nexteraenergy.com
     rate_limit_per_minute: 30
+    # The full page HTML; parsing uses the structured fields beside it.
+    volatile_fields: [raw_html]
   phenom:
     enabled: true
     type: ats
     access_policy: public_feed
     base_url: https://careers.chewy.com
     rate_limit_per_minute: 30
+    # The full page HTML; parsing uses the posting object taken from it.
+    volatile_fields: [raw_html]
