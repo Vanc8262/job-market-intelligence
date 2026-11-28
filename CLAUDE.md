@@ -92,6 +92,7 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | `bayesian/` | Phase 8: diagnostics (ArviZ-equivalent R-hat/ESS), Beta-Binomial posteriors, quality-gate verdicts, skill-share shrinkage, model cards (B0–B1); B3 relevance weights (`relevance.py`) and Phase 7 LOO checks (`evaluation.py`). |
 | `profiles/` | Phase 6.1–6.2 resume workflow: safe PDF/DOCX reading (clip-aware PDF text), quality scoring, parser, SQLite repository, review/approve/revise/supersede, active version. `profile_source.py` resolves the approved resume for scoring. |
 | `comparison/` | Phase 6.3 application comparison (below). |
+| `labeling/` | Item-agnostic Phase 7 machinery: seeded stratified sampling (`sample_rank`, `stratified_heads`), Beta-Binomial and population-weighted rates, append-only log snapshots. The requirement queue, Scorecard and snapshots use it; posting labels (refocus Part E) will too. |
 | `dashboard/` | `ThreadingHTTPServer` JSON API + vanilla JS (`static/`). Reads `configured_gold_root()`; comparisons from `data/private/comparisons/latest.json`. |
 | `scripts/` | CLI entry points (JSON output, non-zero exit on failure). |
 | `utils/config.py` | Typed config loader for every YAML file. |

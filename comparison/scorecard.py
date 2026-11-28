@@ -29,13 +29,12 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-import numpy as np
-
-from bayesian.beta import posterior
 from comparison.compare import ResumeView, assess_requirement
 from comparison.labels import LabelAction, RequirementLabel, RequirementVerdict
 from comparison.review_queue import QUEUE_VERDICTS, build_queue
 from comparison.vocabulary import RequirementVocabulary
+from labeling.agreement import GroupCount, weighted_rate
+from labeling.agreement import rate as labeling_rate
 from processors import JobPostingNormalizer
 from processors.requirements import classify
 from profiles.profile_source import approved_resume_extraction
@@ -88,11 +87,7 @@ def rate(
     agree: int, total: int, settings: LabelsConfig, *, key: str = "agree"
 ) -> dict[str, object]:
     """Return counts and, once there are enough labels, the posterior summary."""
-    rules = settings.scorecard
-    result: dict[str, object] = {key: agree, "total": total}
-    if total >= rules.minimum_labels:
-        result.update(posterior(agree, total, rules.prior).summary(rules.credible_level))
-    return result
+    return labeling_rate(agree, total, settings.scorecard, key=key)
 
 
 def _agreement(items: Sequence[ScoredLabel], settings: LabelsConfig) -> dict[str, object]:
@@ -117,31 +112,17 @@ def weighted_agreement(
     Groups without a judged label cannot be estimated; ``coverage`` is the share of the
     population the estimate stands for, so a high rate over a small coverage is visible.
     """
-    rules = settings.scorecard
-    usable = [g for g in groups if int(str(g["total"])) > 0 and int(str(g["population"])) > 0]
-    population = sum(int(str(g["population"])) for g in groups)
-    covered = sum(int(str(g["population"])) for g in usable)
-    result: dict[str, object] = {
-        "groups_used": len(usable),
-        "groups": len(groups),
-        "coverage": round(covered / population, 4) if population else 0.0,
-        "agree": sum(int(str(g["agree"])) for g in usable),
-        "total": sum(int(str(g["total"])) for g in usable),
-    }
-    if not usable or int(str(result["total"])) < rules.minimum_labels:
-        return result
-    rng = np.random.default_rng(rules.seed)
-    alpha0, beta0 = rules.prior
-    draws = np.zeros(rules.draws)
-    for group in usable:
-        agree, total = int(str(group["agree"])), int(str(group["total"]))
-        weight = int(str(group["population"])) / covered
-        draws += weight * rng.beta(alpha0 + agree, beta0 + total - agree, rules.draws)
-    tail = (1.0 - rules.credible_level) / 2.0
-    low, high = np.quantile(draws, [tail, 1.0 - tail])
-    result.update(mean=round(float(draws.mean()), 4), low=round(float(low), 4))
-    result["high"] = round(float(high), 4)
-    return result
+    return weighted_rate(
+        [
+            GroupCount(
+                agree=int(str(group["agree"])),
+                total=int(str(group["total"])),
+                population=int(str(group["population"])),
+            )
+            for group in groups
+        ],
+        settings.scorecard,
+    )
 
 
 def sampled_section(

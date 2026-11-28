@@ -22,12 +22,12 @@ into one number, because groups are sampled to equal size, not in proportion.
 
 from __future__ import annotations
 
-import hashlib
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from comparison.labels import LabelAction, RequirementLabel
+from labeling.sampling import sample_rank, stratified_heads
 from utils.config import LabelsConfig
 
 QUEUE_VERDICTS = ("met", "partial", "missing")
@@ -43,11 +43,6 @@ class QueueCandidate:
     status: str
     rank: str
     item: Mapping[str, object]
-
-
-def sample_rank(seed: int, job_id: str, requirement: str) -> str:
-    """Return the line's fixed random position key within its group."""
-    return hashlib.sha256(f"{seed}\0{job_id}\0{requirement}".encode()).hexdigest()
 
 
 def queue_candidates(
@@ -115,24 +110,22 @@ def build_queue(
     labeled = Counter(
         (label.kind or "unknown", label.predicted_status) for label in sampled.values()
     )
-    groups: list[dict[str, object]] = []
-    heads: dict[tuple[str, str], QueueCandidate] = {}
-    for key in sorted(set(candidates) | set(labeled)):
-        pool = candidates.get(key, [])
-        unlabeled = [c for c in pool if (c.job_id, c.requirement) not in sampled]
-        done = labeled.get(key, 0)
-        target = min(rules.target_per_group, done + len(unlabeled))
-        if done < target:
-            heads[key] = unlabeled[0]
-        groups.append(
-            {
-                "kind": key[0],
-                "status": key[1],
-                "labeled": done,
-                "target": target,
-                "population": len(pool),
-            }
-        )
+    progress, heads = stratified_heads(
+        candidates,
+        labeled,
+        lambda candidate: (candidate.job_id, candidate.requirement) in sampled,
+        rules.target_per_group,
+    )
+    groups: list[dict[str, object]] = [
+        {
+            "kind": key[0],
+            "status": key[1],
+            "labeled": stratum.labeled,
+            "target": stratum.target,
+            "population": stratum.population,
+        }
+        for key, stratum in progress.items()
+    ]
     open_groups = sorted(
         heads,
         key=lambda key: (labeled.get(key, 0) / max(1, rules.target_per_group), key),

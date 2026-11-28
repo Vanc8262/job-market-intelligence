@@ -14,16 +14,19 @@ Manifests hold counts and hashes only, never requirement text or resume text.
 
 from __future__ import annotations
 
-import hashlib
-import json
-import os
-import tempfile
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
 from comparison.labels import LabelAction, RequirementLabel, RequirementLabelStore
+from labeling.snapshots import (
+    complete_lines,
+    prefix_hash,
+    prefix_matches,
+    read_manifests,
+    write_json_atomic,
+)
 from utils.config import LabelsConfig
 
 SNAPSHOT_DIR = "snapshots"
@@ -122,23 +125,6 @@ def snapshot_dir(store: RequirementLabelStore) -> Path:
     return store.path.parent / SNAPSHOT_DIR
 
 
-def complete_lines(path: Path) -> list[bytes]:
-    """Return a log's complete lines (a torn final line is not part of any snapshot)."""
-    if not path.exists():
-        return []
-    data = path.read_bytes()
-    end = data.rfind(b"\n")
-    return data[: end + 1].splitlines(keepends=True) if end >= 0 else []
-
-
-def prefix_hash(lines: Sequence[bytes], count: int) -> str:
-    """Return the SHA-256 of a log's first ``count`` lines."""
-    digest = hashlib.sha256()
-    for line in lines[:count]:
-        digest.update(line)
-    return digest.hexdigest()
-
-
 def create_snapshot(
     store: RequirementLabelStore,
     settings: LabelsConfig,
@@ -196,28 +182,6 @@ def list_snapshots(store: RequirementLabelStore) -> list[dict[str, object]]:
     return read_manifests(snapshot_dir(store), complete_lines(store.path))
 
 
-def read_manifests(folder: Path, lines: Sequence[bytes]) -> list[dict[str, object]]:
-    """Return the snapshot manifests in ``folder``, newest first, checked against ``lines``."""
-    if not folder.is_dir():
-        return []
-    manifests: list[dict[str, object]] = []
-    for path in sorted(folder.glob("*.json"), reverse=True):
-        try:
-            manifest = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(manifest, dict):
-            continue
-        count = manifest.get("log_lines")
-        manifest["verified"] = (
-            isinstance(count, int)
-            and count <= len(lines)
-            and prefix_hash(lines, count) == manifest.get("log_sha256")
-        )
-        manifests.append(manifest)
-    return manifests
-
-
 def current_snapshot(store: RequirementLabelStore) -> dict[str, object] | None:
     """Return the verified snapshot that covers the whole log as it is now, if any.
 
@@ -238,10 +202,10 @@ def snapshot_labels(
     store: RequirementLabelStore, manifest: Mapping[str, object]
 ) -> list[RequirementLabel]:
     """Return the labels a verified snapshot froze, for reproducing a Phase 7 number."""
-    count = manifest.get("log_lines")
     lines = complete_lines(store.path)
-    if not isinstance(count, int) or prefix_hash(lines, count) != manifest.get("log_sha256"):
+    if not prefix_matches(lines, manifest):
         raise ValueError("The label log no longer matches this snapshot")
+    count = int(str(manifest["log_lines"]))
     return [RequirementLabel.model_validate_json(line) for line in lines[:count] if line.strip()]
 
 
@@ -259,18 +223,6 @@ def build_changes(
         "snapshots": list_snapshots(store),
         "tracking": tracking_progress(tracking_statuses, settings),
     }
-
-
-def write_json_atomic(path: Path, payload: Mapping[str, object]) -> None:
-    """Write a JSON document by replacing the file, so readers never see half of it."""
-    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            json.dump(payload, stream, indent=2, sort_keys=True)
-        os.replace(temporary, path)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
 
 
 __all__ = [

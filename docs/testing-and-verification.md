@@ -146,7 +146,8 @@ stored with `sampled=True`, Beta-Binomial agreement per group, a population-weig
 interval, and a replay of the current classifier over every labeled line. Snapshots freeze the
 log with a SHA-256 so a reported number can be reproduced.
 
-**Planned (refocus Part E):** the same machinery in a generic `labeling/` package, pointed at
+**In place:** the item-agnostic parts (seeded strata, weighted rates, snapshots) live in the
+`labeling/` package (`tests/test_labeling.py`). **Planned (refocus Part E):** pointing it at
 postings instead of requirement lines.
 
 | Question per sampled posting | Metric | First target |
