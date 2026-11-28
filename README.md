@@ -64,6 +64,12 @@ state and is excluded from version control.
 | 8. Bayesian analytics | Bayesian quality gate, salary, relevance, survival, and trend models (stages B0–B5) | B0–B1 and B3 complete; B2, B4, B5 as data accumulates |
 | 9. Deep learning | Title and skill embeddings (for example JobBERT or ModernBERT) as inputs to the Bayesian models | Future |
 
+The resume and application workflow (Phase 6, Priority, and Phase 8 B3) is preserved at
+tag `v1.0-candidate-workflow`; the market refocus
+([design](docs/design/2026-11-28-market-refocus-design.md),
+[build plan](docs/superpowers/plans/2026-11-28-market-refocus-build-plan.md)) retires it from
+`master` once job-search-agent reads JMIP's feed.
+
 Application comparison (6.3) scores each posting against your approved resume on
 **requirement coverage with evidence** and **taxonomy-weighted ATS keyword overlap**,
 plus seniority fit and domain alignment (see [Application Comparison](#application-comparison-phase-63));
