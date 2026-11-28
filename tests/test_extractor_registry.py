@@ -391,7 +391,9 @@ def test_watchlist_targets_obey_source_access_policy(
     source_config = Config().sources.model_copy(deep=True)
     source_config.sources["lever"].access_policy = SourceAccessPolicy.MANUAL_IMPORT
 
-    with pytest.raises(ExtractorRegistryError, match="watch-lever.*access policy"):
+    with pytest.raises(
+        ExtractorRegistryError, match="watchlist#[0-9a-f]{8} cannot use access policy"
+    ):
         ExtractorRegistry(
             targets=ExtractorTargetsConfig(),
             source_config=source_config,
@@ -472,3 +474,77 @@ def test_no_watchlist_cohort_in_repo_config() -> None:
     ]
     assert offenders == []
     assert not (config_dir / "watchlist.yaml").exists()
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        # Unknown field, bad page size, unknown industry: each error must not quote values.
+        {
+            "name": "example-watch-co",
+            "source": "greenhouse",
+            "board_token": "examplewatchtoken",
+            "nickname": "examplewatchnick",
+        },
+        {
+            "name": "example-watch-co",
+            "source": "workday",
+            "host": "https://examplewatchtoken.example",
+            "tenant": "examplewatchtoken",
+            "site": "examplewatchtoken",
+            "page_size": 99,
+        },
+        {
+            "name": "example-watch-co",
+            "source": "greenhouse",
+            "board_token": "examplewatchtoken",
+            "industry": "examplewatchindustry",
+        },
+    ],
+)
+def test_watchlist_config_errors_never_quote_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: dict[str, object]
+) -> None:
+    data_dir = tmp_path / "jmip-data"
+    write_yaml(data_dir / "config" / "watchlist.yaml", {"targets": [entry]})
+    monkeypatch.setenv("JMIP_PIPELINE_DATA_DIR", str(data_dir))
+
+    with pytest.raises(ConfigError) as caught:
+        _ = Config().watchlist_targets
+
+    message = str(caught.value)
+    assert "targets.0" in message
+    assert "example-watch-co" not in message
+    assert "examplewatch" not in message
+    # No chained Pydantic error (which quotes input values) rides along in a traceback.
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None or caught.value.__suppress_context__
+
+
+def test_watchlist_name_clash_and_yaml_errors_never_quote_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from utils.config import parse_watchlist
+
+    clash = parse_watchlist(
+        {"targets": [{"name": "acme-lever", "source": "lever", "site": "examplewatchboard"}]}
+    )
+    with pytest.raises(ExtractorRegistryError) as caught:
+        ExtractorRegistry(
+            targets=configured_targets(),
+            watchlist=clash,
+            bronze_storage=BronzeStorage(tmp_path / "bronze"),
+            checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+        )
+    assert "acme-lever" not in str(caught.value)
+    assert "examplewatch" not in str(caught.value)
+
+    data_dir = tmp_path / "jmip-data"
+    path = data_dir / "config" / "watchlist.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text("targets: [{name: example-watch-co, board_token: examplewatch", "utf-8")
+    monkeypatch.setenv("JMIP_PIPELINE_DATA_DIR", str(data_dir))
+    with pytest.raises(ConfigError) as yaml_error:
+        _ = Config().watchlist_targets
+    assert "examplewatch" not in str(yaml_error.value)
+    assert "example-watch-co" not in str(yaml_error.value)

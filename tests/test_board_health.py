@@ -181,3 +181,51 @@ def test_not_found_walks_the_exception_chain() -> None:
 def test_board_health_rejects_a_zero_threshold(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="at least 1"):
         BoardHealth(GoldStorage(tmp_path / "gold"), disable_after_404s=0)
+
+
+def test_watchlist_target_is_never_named_in_logs(tmp_path: Path) -> None:
+    from loguru import logger
+
+    from pipeline import BronzeToSilverRunner
+    from storage import SilverStorage
+    from utils.config import parse_watchlist, watchlist_label
+
+    secret_name, secret_board = "example-watch-co", "examplewatchboard"
+    bronze = BronzeStorage(tmp_path / "bronze")
+    registry = ExtractorRegistry(
+        targets=ExtractorTargetsConfig.model_validate(
+            {"targets": [{**COHORT_FIELDS, "name": "public-lever", "source": "lever", "site": "p"}]}
+        ),
+        watchlist=parse_watchlist(
+            {"targets": [{"name": secret_name, "source": "lever", "site": secret_board}]}
+        ),
+        bronze_storage=bronze,
+        checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+    )
+    runner = CandidateCollectionRunner(registry, gold_storage=GoldStorage(tmp_path / "gold"))
+    lines: list[str] = []
+    sink = logger.add(lambda message: lines.append(f"{message} {message.record['extra']}"))
+    try:
+        for index in range(4):  # three 404 runs disable it, the fourth skips it
+            runner.run(
+                query_names=["data"],
+                client=httpx.Client(transport=httpx.MockTransport(lambda _r: httpx.Response(404))),
+                run_id=f"watch-{index}",
+            )
+        # A malformed Bronze record on the watchlist board fails processing (and is logged).
+        bronze.save(f"lever/{secret_board}/job-1/version-1", {"id": "job-1"})
+        BronzeToSilverRunner(registry, silver_storage=SilverStorage(tmp_path / "silver")).run()
+    finally:
+        logger.remove(sink)
+
+    log = "\n".join(lines)
+    label = watchlist_label(secret_name)
+    assert label in log  # the label is logged, so the failures are still visible
+    assert "public-lever" in log  # public targets keep their names
+    assert secret_name not in log
+    assert secret_board not in log.casefold()
+    # The private run summary and board health keep the real name.
+    assert health(tmp_path)[secret_name]["disabled_since"] is not None
+    latest = GoldStorage(tmp_path / "gold").load("collection/latest")
+    assert isinstance(latest, dict)
+    assert secret_name in latest["disabled_targets"]

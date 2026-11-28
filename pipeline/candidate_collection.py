@@ -331,7 +331,7 @@ class CandidateCollectionRunner:
                     component="candidate_collection",
                     event="candidate_target_disabled",
                     run_id=active_run_id,
-                    target=target,
+                    target=self.registry.log_name(target),
                     count=entry.consecutive_404s,
                 )
             outcomes.append(outcome)
@@ -377,7 +377,7 @@ class CandidateCollectionRunner:
             event="candidate_target_skipped_disabled",
             source=target.source,
             run_id=run_id,
-            target=target_name,
+            target=self.registry.log_name(target_name),
         )
         return CandidateTargetOutcome(
             target_name=target_name,
@@ -475,8 +475,8 @@ class CandidateCollectionRunner:
                         source=source_name,
                         run_id=run_id,
                         query=query.name,
-                        target=target_name,
-                        error=exc,
+                        target=self.registry.log_name(target_name),
+                        error=self.registry.log_error(target_name, exc),
                     )
             if applicable and all(not outcome.succeeded for outcome in query_outcomes):
                 raise RuntimeError("All applicable candidate searches failed")

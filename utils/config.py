@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from datetime import date
@@ -1214,27 +1215,59 @@ class ExtractorTargetsConfig(BaseModel):
         return self
 
 
+def watchlist_label(name: str) -> str:
+    """Return a stable public stand-in for a watchlist target name (logs, errors).
+
+    The CI console log is public, so a watchlist-only target is never named there; the label
+    is the same on every run, so one board's failures can still be followed.
+    """
+    digest = hashlib.sha256(name.casefold().encode("utf-8")).hexdigest()[:8]
+    return f"{WATCHLIST_COHORT}#{digest}"
+
+
+class WatchlistError(ValueError):
+    """A watchlist file is invalid; the message names entry indexes and fields, never values."""
+
+
 def parse_watchlist(data: dict[str, Any]) -> ExtractorTargetsConfig:
-    """Validate a watchlist mapping (``targets:``), forcing ``cohort: watchlist`` on each entry."""
+    """Validate a watchlist mapping (``targets:``), forcing ``cohort: watchlist`` on each entry.
+
+    Errors name only the entry index, the field and the problem: Pydantic's own message quotes
+    input values (target names, board tokens), which must not reach a public log.
+    """
     entries = data.get("targets") or []
     if not isinstance(entries, list):
-        raise ValueError("watchlist targets must be a list")
+        raise WatchlistError("watchlist targets must be a list")
     forced = [
         {**entry, "cohort": WATCHLIST_COHORT} if isinstance(entry, dict) else entry
         for entry in entries
     ]
-    return ExtractorTargetsConfig.model_validate({**data, "targets": forced})
+    try:
+        return ExtractorTargetsConfig.model_validate({**data, "targets": forced})
+    except ValidationError as exc:
+        problems = [
+            "{}: {}".format(".".join(str(part) for part in error["loc"]) or "file", error["type"])
+            for error in exc.errors(include_url=False, include_input=False, include_context=False)
+        ]
+        raise WatchlistError(f"invalid watchlist entries: {problems}") from None
 
 
 def validate_target_industries(
-    targets: ExtractorTargetsConfig, collection: CollectionConfig, filename: str
+    targets: ExtractorTargetsConfig,
+    collection: CollectionConfig,
+    filename: str,
+    *,
+    redact: bool = False,
 ) -> None:
-    """Raise ConfigError when a target names an industry not listed in collection.yaml."""
+    """Raise ConfigError when a target names an industry not listed in collection.yaml.
+
+    With ``redact`` (the watchlist) the message names entry indexes instead of targets.
+    """
     allowed = set(collection.industries)
     unknown = sorted(
         {
-            f"{target.name}: {target.industry}"
-            for target in targets.targets
+            f"targets.{index}.industry" if redact else f"{target.name}: {target.industry}"
+            for index, target in enumerate(targets.targets)
             if target.industry is not None and target.industry not in allowed
         }
     )
@@ -1518,13 +1551,16 @@ class Config:
         path = self.watchlist_path
         if path is None or not path.is_file():
             return ExtractorTargetsConfig()
+        # Errors from this private file never quote it (no YAML snippet, no chained cause).
         try:
-            targets = parse_watchlist(self._read_yaml_path(path))
-        except ValidationError as exc:
-            raise ConfigError(f"Configuration validation failed for {path.name}: {exc}") from exc
-        except ValueError as exc:
-            raise ConfigError(f"Invalid configuration in {path.name}: {exc}") from exc
-        validate_target_industries(targets, self.collection, path.name)
+            data = self._read_yaml_path(path)
+        except ConfigError:
+            raise ConfigError(f"{path.name} is not a readable YAML mapping") from None
+        try:
+            targets = parse_watchlist(data)
+        except WatchlistError as exc:
+            raise ConfigError(f"Invalid configuration in {path.name}: {exc}") from None
+        validate_target_industries(targets, self.collection, path.name, redact=True)
         return targets
 
     def _anchor(self, path: Path) -> Path:

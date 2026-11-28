@@ -270,9 +270,9 @@ class BronzeToSilverRunner:
                         event="bronze_record_failed",
                         source=snapshot.source_name,
                         run_id=active_run_id,
-                        target=snapshot.target_name,
-                        record=snapshot.relative_path,
-                        error=exc,
+                        target=self.registry.log_name(snapshot.target_name),
+                        record=self._log_record(snapshot),
+                        error=self.registry.log_error(snapshot.target_name, exc),
                     )
             written = self._write_changed(pending, on_disk)
         finally:
@@ -491,6 +491,13 @@ class BronzeToSilverRunner:
         if not isinstance(payload, dict):
             raise TypeError("Bronze job payload must be a JSON object")
         return payload
+
+    def _log_record(self, snapshot: _BronzeSnapshot) -> str:
+        """Return the Bronze path to log; a watchlist-only board's path names its token."""
+        label = self.registry.log_name(snapshot.target_name)
+        if label == snapshot.target_name:
+            return snapshot.relative_path
+        return f"{snapshot.source_name}/{label}/{Path(snapshot.relative_path).name}"
 
     def _stamp_target(self, posting: JobPosting, target_name: str) -> JobPosting:
         """Copy the routed target's cohort and watchlist flag onto the posting metadata.
