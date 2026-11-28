@@ -21,6 +21,9 @@ from storage import GoldStorage
 from utils.config import CandidateQueryConfig, Config
 from utils.logger import log_event
 
+# Per-reference target fields kept in ``collection/latest`` but not in archived runs.
+_REFERENCE_LISTS = frozenset({"discovered_references", "observations"})
+
 
 @dataclass(frozen=True)
 class CandidateQueryOutcome:
@@ -361,7 +364,11 @@ class CandidateCollectionRunner:
             disabled_targets=health.disabled_targets(targets),
         )
         summary = result.summary()
-        run_path = self.gold_storage.save(f"collection/runs/{active_run_id}", summary)
+        # ``latest`` keeps the per-reference evidence lifecycle reads; the archived run keeps
+        # counts only, so storage grows with runs rather than with postings.
+        run_path = self.gold_storage.save(
+            f"collection/runs/{active_run_id}", self._without_references(summary)
+        )
         latest_path = self.gold_storage.save("collection/latest", summary)
         if run_path is None or latest_path is None:
             raise RuntimeError("Gold storage did not return candidate collection paths")
@@ -399,6 +406,16 @@ class CandidateCollectionRunner:
             references_selected=0,
             disabled=True,
         )
+
+    @staticmethod
+    def _without_references(summary: dict[str, object]) -> dict[str, object]:
+        """Return a summary copy whose targets drop the per-reference lists."""
+        targets = summary.get("targets")
+        slim = [
+            {key: value for key, value in target.items() if key not in _REFERENCE_LISTS}
+            for target in targets  # type: ignore[attr-defined]
+        ]
+        return {**summary, "targets": slim}
 
     def _is_census(self, target_name: str) -> bool:
         """Return whether a target's source lists its whole board instead of answering queries."""

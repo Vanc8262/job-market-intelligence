@@ -49,6 +49,8 @@ def collection_summary(
     *,
     discovered: bool = True,
     observed: bool = True,
+    query_name: str = "data-engineering",
+    census: bool = False,
 ) -> dict[str, object]:
     """Return complete target evidence for one profile run."""
     return {
@@ -60,7 +62,8 @@ def collection_summary(
                 "target": "example-lever",
                 "source": "lever",
                 "succeeded": True,
-                "queries": [{"query_name": "data-engineering", "succeeded": True}],
+                "collection_mode": "census" if census else "queried",
+                "queries": [{"query_name": query_name, "succeeded": True}],
                 "discovered_references": ["external-1"] if discovered else [],
                 "observations": (
                     [
@@ -157,3 +160,50 @@ def test_failed_target_search_does_not_age_lifecycle_state(tmp_path: Path) -> No
     assert result.events == []
     assert result.current_counts["active"] == 1
     assert silver.load("lever/job-1").metadata.status == PostingStatus.ACTIVE
+
+
+def test_census_evidence_ages_entries_recorded_under_a_queried_scope(tmp_path: Path) -> None:
+    times = [datetime(2026, 8, day, tzinfo=UTC) for day in range(1, 6)]
+    silver = SilverStorage(tmp_path / "silver")
+    gold = GoldStorage(tmp_path / "gold")
+    silver.save("lever/job-1", posting(times[0]))
+    runner = PostingLifecycleRunner(
+        silver_storage=silver,
+        gold_storage=gold,
+        lifecycle_config=LifecycleConfig(missing_runs_before_removed=2),
+    )
+    runner.run(collection_summary=collection_summary("run-1", times[0], query_name="data"))
+    entry = next(iter(gold.load("lifecycle/state")["entries"].values()))
+    assert entry["query_names"] == ["data"]
+
+    # Seen again by a census run: the entry moves to the census scope.
+    runner.run(
+        collection_summary=collection_summary("run-2", times[1], query_name="census", census=True)
+    )
+    entry = next(iter(gold.load("lifecycle/state")["entries"].values()))
+    assert entry["query_names"] == ["census"]
+
+
+def test_census_runs_without_the_reference_remove_a_queried_era_entry(tmp_path: Path) -> None:
+    times = [datetime(2026, 8, day, tzinfo=UTC) for day in range(1, 4)]
+    silver = SilverStorage(tmp_path / "silver")
+    gold = GoldStorage(tmp_path / "gold")
+    silver.save("lever/job-1", posting(times[0]))
+    runner = PostingLifecycleRunner(
+        silver_storage=silver,
+        gold_storage=gold,
+        lifecycle_config=LifecycleConfig(missing_runs_before_removed=2),
+    )
+    runner.run(collection_summary=collection_summary("run-1", times[0], query_name="data"))
+
+    def census_run(run_id: str, at: datetime) -> object:
+        return runner.run(
+            collection_summary=collection_summary(
+                run_id, at, discovered=False, observed=False, query_name="census", census=True
+            )
+        )
+
+    assert census_run("run-2", times[1]).event_counts["missing"] == 1  # type: ignore[attr-defined]
+    removed = census_run("run-3", times[2])
+    assert removed.event_counts["removed"] == 1  # type: ignore[attr-defined]
+    assert silver.load("lever/job-1").metadata.status == PostingStatus.REMOVED

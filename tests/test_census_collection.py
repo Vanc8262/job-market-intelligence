@@ -206,3 +206,22 @@ def test_collection_mode_follows_the_routed_source(
     runner.run(run_id="first")
     stored = json.loads(next(silver.root.rglob("*.json")).read_text(encoding="utf-8"))
     assert stored["metadata"]["collection_mode"] == "queried"
+
+
+def test_archived_run_summary_drops_per_reference_lists_but_latest_keeps_them(
+    tmp_path: Path,
+) -> None:
+    board = Board(["a", "b"])
+    run(build(tmp_path), board)
+
+    gold = GoldStorage(tmp_path / "gold")
+    latest = gold.load("collection/latest")["targets"][0]
+    archived_summary = gold.load("collection/runs/census-test")
+    archived = archived_summary["targets"][0]
+    assert latest["discovered_references"] == ["a", "b"]
+    assert len(latest["observations"]) == 2
+    assert "discovered_references" not in archived
+    assert "observations" not in archived
+    assert archived["references_discovered"] == 2
+    assert archived["queries"][0]["query_name"] == "census"
+    assert archived_summary["capped_targets"] == []
