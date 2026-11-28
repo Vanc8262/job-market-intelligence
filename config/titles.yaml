@@ -236,41 +236,34 @@ canonical_titles:
 # names (for example Lever's "Dev" or Greenhouse's "Leadership") are never used as
 # families, so every posting lands in one of the governed families above.
 fallback_family: other
-# Order matters: specific rules sit before generic ones (for example `sales engineer`
-# before the generic `engineer`, `security guard` before security engineering).
+# Order matters. Tier 1: specific non-technical phrases (they must beat the generic
+# `engineer`/`architect`/`manager` words). Tier 2: technical families. Tier 3: broad
+# non-technical keywords, which only apply when no technical rule matched, so a title such
+# as "Machine Learning, Growth and Marketing" stays technical.
 family_rules:
   - family: it_support
     keywords: [help desk, helpdesk, service desk, it support, desktop support, it helpdesk]
+  - family: healthcare
+    keywords:
+      [nurse, veterinarian, veterinary, pharmacist, pharmacy, physician, dental, therapist,
+       medical assistant]
   - family: physical_engineering
     keywords:
       [field engineer, field service, power generation, turbine, combustion, nuclear, solar,
        wind technician, battery, substation, transmission, electrical engineer,
-       mechanical engineer, civil engineer, controls engineer, control systems,
-       controls systems, safety engineer, maintenance, construction, pipeline engineering,
-       technician, machinist]
+       electrical engineering, mechanical engineer, civil engineer, controls engineer,
+       control systems, controls systems, safety engineer, maintenance, construction,
+       pipeline engineering, process engineer, technician, machinist]
   - family: sales
     keywords:
       [account executive, sales engineer, solutions engineer, solutions architect,
-       solutions consultant, customer engineer, sales, business development, account manager]
+       solutions consultant, customer engineer]
   - family: finance
     keywords:
       [accountant, accounting, financial analyst, finance manager, FP&A, payroll, treasury,
-       auditor, controller]
-  - family: people
-    keywords:
-      [recruiter, recruiting, talent acquisition, HR, human resources, people operations,
-       people partner, HRBP]
-  - family: marketing
-    keywords:
-      [marketing, SEO, brand manager, communications manager, public relations, copywriter]
-  - family: legal
-    keywords: [paralegal, counsel, attorney, legal]
-  - family: healthcare
-    keywords:
-      [nurse, veterinarian, pharmacist, pharmacy, physician, dental, therapist, medical assistant]
-  - family: design
-    keywords:
-      [designer, ux researcher, user researcher, user experience, product design, visual design]
+       auditor, financial controller, corporate controller]
+  - family: operations
+    keywords: [security guard, security officer, physical security]
   - family: product_management
     keywords:
       [product manager, product management, product owner, program manager,
@@ -278,8 +271,7 @@ family_rules:
   - family: operations
     keywords:
       [customer success, customer support, customer service, office manager,
-       administrative assistant, warehouse associate, warehouse worker, logistics,
-       security guard, security officer, physical security]
+       administrative assistant, warehouse associate, warehouse worker, logistics]
   - family: machine_learning
     keywords:
       [machine learning, ML, AI engineer, AI research, AI/ML, artificial intelligence,
@@ -313,6 +305,22 @@ family_rules:
     keywords:
       [data science, data scientist, decision science, quantitative, statistician,
        research scientist]
+  - family: sales
+    keywords: [sales, business development, account manager]
+  - family: people
+    keywords:
+      [recruiter, recruiting, talent acquisition, HR, human resources, people operations,
+       people partner, HRBP]
+  - family: marketing
+    keywords:
+      [marketing, SEO, brand manager, communications manager, public relations, copywriter]
+  - family: legal
+    keywords: [paralegal, counsel, attorney, legal]
+  - family: design
+    keywords:
+      [designer, ux researcher, user researcher, user experience, product design, visual design]
+  - family: finance
+    keywords: [finance, controller]
 
 seniority_keywords:
   entry: [junior, jr, associate, new grad, new graduate, intern]

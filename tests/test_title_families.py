@@ -87,6 +87,18 @@ FAMILY_CASES = [
     ("Customer Success Manager", "operations"),
     ("Office Manager", "operations"),
     ("Warehouse Associate", "operations"),
+    # technical titles with non-technical words in them
+    ("Tech Lead Manager, Machine Learning, Growth and Marketing", "machine_learning"),
+    ("Technical Program Manager (HR Service Delivery Optimization)", "product_management"),
+    (
+        "E&I Process Engineer | Recruiting in El Dorado, AR, La Porte, TX & Surrounding Areas",
+        "physical_engineering",
+    ),
+    ("Electrical Engineering Designer", "physical_engineering"),
+    ("Embedded Controller Firmware Engineer", "software_engineering"),
+    ("Marketing Analytics Manager", "data_analytics"),
+    ("Compounding Pharmacy Technician", "healthcare"),
+    ("Financial Controller", "finance"),
     # nothing matches
     ("Category Specialist", "other"),
 ]
