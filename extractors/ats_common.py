@@ -93,16 +93,7 @@ class PublicATSExtractor(BaseExtractor):
 
     def save_raw(self, raw_job: dict[str, Any]) -> Path | None:
         """Persist a new raw version while keeping identical snapshots idempotent."""
-        if self.bronze_storage is None:
-            raise RuntimeError("bronze_storage is required to preserve raw extractor payloads")
-        key = self.raw_storage_key(raw_job)
-        if self.bronze_storage.exists(key):
-            if not self.is_same_version(self.bronze_storage.load(key), raw_job):
-                raise ATSResponseError(f"Bronze hash collision for {key}")
-            return None
-        if self.matches_legacy_version(key, raw_job):
-            return None
-        return self.bronze_storage.save(key, raw_job)
+        return self.save_raw_version(raw_job, ATSResponseError)
 
     def _request_json(
         self,

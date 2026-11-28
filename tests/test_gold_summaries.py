@@ -253,6 +253,57 @@ def test_gold_runner_builds_all_summaries_and_resume_ranking(tmp_path: Path) -> 
     assert opportunity["url"] == "https://jobs.example.com/data-engineer"
 
 
+def test_gold_reports_last_seen_from_lifecycle(tmp_path: Path) -> None:
+    """Silver's last_seen_at is when its version was written; lifecycle state is current."""
+    runner, silver, gold = build_runner(tmp_path)
+    record = posting(
+        "data-engineer",
+        title="Data Engineer",
+        normalized_title="Data Engineer",
+        family="data_engineering",
+        employer="Example Data",
+        location="Remote - United States",
+        region="United States",
+        workplace=WorkplaceType.REMOTE,
+        skills=["Python", "SQL"],
+    )
+    record.metadata.first_seen_at = datetime(2026, 8, 1, tzinfo=UTC)
+    record.metadata.last_seen_at = datetime(2026, 8, 3, tzinfo=UTC)
+    silver.save("fixture/data-engineer", record)
+    gold.save(
+        "lifecycle/state",
+        LifecycleState(
+            updated_at=datetime(2026, 8, 25, tzinfo=UTC),
+            last_collection_run_id="collection-test",
+            entries={
+                "data-engineer": LifecycleEntry(
+                    target_name="example-data",
+                    source_name="fixture",
+                    source_reference="data-engineer",
+                    job_id="data-engineer",
+                    external_id="data-engineer",
+                    title="Data Engineer",
+                    employer="Example Data",
+                    profile_name="fixture-profile",
+                    query_names=["data-engineering"],
+                    status=LifecycleStatus.ACTIVE,
+                    first_seen_at=datetime(2026, 8, 1, tzinfo=UTC),
+                    last_seen_at=datetime(2026, 8, 24, tzinfo=UTC),
+                    last_changed_at=datetime(2026, 8, 3, tzinfo=UTC),
+                    content_hash="fixture-hash",
+                    observation_count=20,
+                )
+            },
+        ).model_dump(mode="json"),
+    )
+
+    runner.run(run_id="gold-test", generated_at=datetime(2026, 8, 25, tzinfo=UTC))
+
+    (row,) = gold.load("current_opportunities/mart")["opportunities"]
+    assert row["last_seen_at"] == "2026-08-24T00:00:00+00:00"
+    assert row["days_since_last_seen"] == 1
+
+
 def test_gold_runner_isolates_invalid_silver_and_has_stable_fingerprint(
     tmp_path: Path,
 ) -> None:

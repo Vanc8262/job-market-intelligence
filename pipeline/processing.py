@@ -13,6 +13,7 @@ from extractors.registry import ExtractorRegistry
 from models.job_posting import JobPosting, PostingStatus
 from processors import JobPostingNormalizer, JobPostingValidator
 from storage import SilverStorage
+from storage.current_version import is_current_version_file, read_current_version
 from utils.config import (
     AshbyTarget,
     GreenhouseTarget,
@@ -22,13 +23,17 @@ from utils.config import (
     WorkdayTarget,
 )
 from utils.logger import log_event
+from utils.volatile import without_volatile
 
-# Fields that change with every run without the posting changing: the run id, when it
-# was seen, and when the Bronze record was parsed (``fetched_at`` is set at parse time).
-PER_RUN_FIELDS: dict[str, tuple[str, ...]] = {
-    "metadata": ("last_seen_at", "ingestion_batch_id"),
-    "source": ("fetched_at",),
-}
+# Fields that change with every run without the posting changing (dotted paths into the
+# stored JSON): when the record was replayed (``updated_at``), the run id, when it was
+# seen, and when the Bronze record was parsed (``fetched_at`` is set at parse time).
+PER_RUN_FIELDS: tuple[str, ...] = (
+    "updated_at",
+    "metadata.last_seen_at",
+    "metadata.ingestion_batch_id",
+    "source.fetched_at",
+)
 
 
 @dataclass(frozen=True)
@@ -310,8 +315,8 @@ class BronzeToSilverRunner:
     def _write_changed(self, pending: dict[str, JobPosting], on_disk: dict[str, JobPosting]) -> int:
         """Save each processed record whose stored view differs from its Silver file.
 
-        Every Bronze version is replayed each run, so the per-run fields (``PER_RUN_FIELDS``
-        and ``updated_at``) differ even when nothing else did. Those are left out of the
+        Every Bronze version is replayed each run, so the per-run fields (``PER_RUN_FIELDS``)
+        differ even when nothing else did. Those are left out of the
         comparison; current last-seen lives in the lifecycle state.
         """
         written = 0
@@ -325,13 +330,7 @@ class BronzeToSilverRunner:
 
     @staticmethod
     def _stored_view(posting: JobPosting) -> dict[str, object]:
-        view = posting.model_dump(mode="json", exclude={"updated_at"})
-        for section, names in PER_RUN_FIELDS.items():
-            part = view.get(section)
-            if isinstance(part, dict):
-                for name in names:
-                    part.pop(name, None)
-        return view
+        return without_volatile(posting.model_dump(mode="json"), PER_RUN_FIELDS)
 
     def _selected_target_names(self, requested: list[str] | None) -> list[str]:
         configured = {name.casefold(): name for name in self.registry.configured_names}
@@ -356,6 +355,8 @@ class BronzeToSilverRunner:
         failures: list[ProcessingFailure] = []
 
         for path in self.registry.bronze_storage.root.rglob("*.json"):
+            if is_current_version_file(path):
+                continue  # a version pointer, not a snapshot (it is .txt; guard anyway)
             relative = path.relative_to(self.registry.bronze_storage.root)
             try:
                 route, source_name = self._route_from_path(relative)
@@ -393,7 +394,37 @@ class BronzeToSilverRunner:
                 item.relative_path.casefold(),
             )
         )
-        return snapshots, failures
+        return self._current_versions_last(snapshots), failures
+
+    @staticmethod
+    def _current_versions_last(snapshots: list[_BronzeSnapshot]) -> list[_BronzeSnapshot]:
+        """Within each posting folder, replay the version its pointer names last.
+
+        The last version replayed is the one Silver keeps. File times cannot say which
+        version is current: a fetch that matches a stored version writes nothing (a revert
+        A -> B -> A leaves A older than B), and a fresh checkout stamps every file alike.
+        Folders without a pointer (``storage.current_version``) keep mtime-then-path order.
+        The folder's snapshots keep their positions in the overall order; only the pointed
+        one moves into the folder's last slot.
+        """
+        slots: dict[Path, list[int]] = {}
+        for index, snapshot in enumerate(snapshots):
+            slots.setdefault(snapshot.path.parent, []).append(index)
+        ordered = list(snapshots)
+        for folder, indices in slots.items():
+            if len(indices) < 2:
+                continue
+            current = read_current_version(folder)
+            if current is None:
+                continue
+            members = [snapshots[index] for index in indices]
+            pointed = [item for item in members if item.path.stem == current]
+            if not pointed:
+                continue
+            rest = [item for item in members if item.path.stem != current]
+            for index, item in zip(indices, [*rest, *pointed], strict=True):
+                ordered[index] = item
+        return ordered
 
     def _configured_routes(self) -> dict[tuple[str, ...], str]:
         routes: dict[tuple[str, ...], str] = {}

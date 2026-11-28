@@ -340,9 +340,12 @@ class PostingLifecycleRunner:
         reactivate: bool,
     ) -> JobPosting:
         status = posting.metadata.status
-        if reactivate and status != PostingStatus.DUPLICATE:
-            status = PostingStatus.ACTIVE
-        if not reactivate:
+        if status == PostingStatus.REMOVED:
+            # Silver keeps a removal across reprocessing (processing never flips it back),
+            # so an observed posting whose Silver file says REMOVED is reactivated even
+            # when its lifecycle entry is new (renamed target, rebuilt state).
+            reactivate = True
+        if not reactivate or status == PostingStatus.DUPLICATE:
             # Seeing a posting again is recorded in the lifecycle state (last_seen_at);
             # rewriting its Silver file every run only churns jmip-data.
             return posting
@@ -350,13 +353,14 @@ class PostingLifecycleRunner:
             update={
                 "last_seen_at": max(posting.metadata.last_seen_at, observed_at),
                 "ingestion_batch_id": collection_run_id,
-                "status": status,
+                "status": PostingStatus.ACTIVE,
+                "is_active": True,
             }
         )
         updated = posting.model_copy(
             update={
                 "metadata": metadata,
-                "updated_at": observed_at if reactivate else posting.updated_at,
+                "updated_at": observed_at,
             },
             deep=True,
         )
