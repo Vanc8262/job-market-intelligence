@@ -1,0 +1,262 @@
+# Testing and verification
+
+How JMIP shows that its code is correct and its data is complete and clean, today and through
+the market refocus (`docs/design/2026-11-28-market-refocus-design.md`).
+
+Status: 2026-11-28. Each check below is marked **In place** (runs today) or **Planned** (part of
+the refocus build; it ships in the same PR as the feature it checks). A planned check is an
+acceptance criterion: the feature is not done until its check exists and passes.
+
+## 1. What we promise and how each promise is checked
+
+JMIP makes three promises about the numbers it publishes. Every check in this document belongs
+to one of them.
+
+| Promise | Question it answers | Main evidence |
+| --- | --- | --- |
+| **Correctness** | Does each step turn its input into the right output? | Unit and contract tests, regression tests from real mismatches, sampled human labels with credible intervals |
+| **Completeness** | Did we collect and keep everything we meant to? | Extraction failure rate, coverage thresholds, lifecycle evidence rules, census caps, board health, panel membership |
+| **Cleanliness** | Is what we kept valid, deduplicated, free of noise and free of private data? | Pydantic validation, invalid-Silver rate, duplicate marking, boilerplate filters, Bronze churn limits, privacy guards |
+
+Checks run at five levels, from cheapest to slowest:
+
+| Level | When it runs | What it catches | Blocks |
+| --- | --- | --- | --- |
+| L1 Verify gate | Before every commit, and on every push and PR (`quality.yml`) | Code bugs, type errors, style, broken dashboard JS | The commit / the PR |
+| L2 Per-run quality gateway | Every collection run (`collect.yml`, `check_data_quality.py`) | Bad or missing data in that run | The run is marked failed (data is still saved) |
+| L3 Bayesian checks | Inside L2, and on every sampled model fit | Rates that are probably below threshold; models that did not converge | Advisory by default; a failed diagnostics gate hides a model's numbers |
+| L4 Sampled human labels | When the owner works the review queue | Classifier and taxonomy errors that tests cannot see | Nothing directly; it sets the stated error rate |
+| L5 Review and release | Each PR, each cohort, each weekly report | Design drift, data surprises, privacy leaks | Merge, cohort enablement, publication |
+
+## 2. L1: the verify gate
+
+```powershell
+.\.venv\Scripts\python.exe -m ruff format .
+.\.venv\Scripts\python.exe scripts\verify_project.py   # must end with "All checks passed."
+```
+
+`scripts/verify_project.py` runs, in order, with timeouts so a hung tool fails instead of
+blocking:
+
+1. `ruff check .` (lint, line length 100).
+2. `mypy --strict` over every typed package (`analytics`, `bayesian`, `comparison`,
+   `dashboard`, `enrichment`, `extractors`, `models`, `pipeline`, `processors`, `profiles`,
+   `storage`, `utils`).
+3. `pytest -q` (`--strict-config --strict-markers`, so a typo in a marker fails).
+4. `node --check` on each dashboard script (`app.js`, `resume-review.js`, `labels.js`).
+
+CI (`.github/workflows/quality.yml`) runs the same script on Python 3.12 and Node 20 for every
+push to `master` and every PR, and also installs the `bayes` extra so the PyMC sampler tests run
+instead of being skipped. Locally without the extra, the suite reports those tests as skipped.
+As of 2026-11-28 the suite is 255 passed, 5 skipped (4 need the `bayes` extra, 1 needs locally
+built Gold) in about 40 seconds.
+
+The gate is the rule, not a suggestion (CLAUDE.md rule 3): a commit that has not printed
+`All checks passed.` is not ready.
+
+### Rules every test follows
+
+- **No network.** Extractors are tested against recorded or hand-built payloads through a
+  fake HTTP layer (`monkeypatch` or an injected client). A test that needs the internet is a
+  bug.
+- **Synthetic people only.** The only resume in tests is "Jordan Rivera" in
+  `tests/support/resumes.py` (CLAUDE.md rule 2). After the refocus there is no resume in
+  JMIP at all, and posting fixtures stay invented or taken from public boards.
+- **No real data, no personal config.** `tests/conftest.py` sets `JMIP_IGNORE_LOCAL_CONFIG=1`
+  and empties `JMIP_PIPELINE_DATA_DIR`, so a developer's `.local.yaml` or jmip-data clone can
+  never change a result. A session fixture fails the run if any test writes into the real
+  `data/private/`.
+- **Temporary storage.** Every pipeline test writes under `tmp_path`.
+- **Deterministic.** Random sampling takes an explicit seed (review queue, stand-in samplers).
+  Sampled-model tests inject a stand-in sampler and also run the real one when PyMC is
+  installed.
+- **A fixed bug gets a test.** Every owner-reported mismatch is fixed in config or code *and*
+  gets a regression test that fails before the fix (see section 6).
+
+### What the suite covers today
+
+| Area | Test files | What they prove |
+| --- | --- | --- |
+| Foundation | `test_foundation.py` | Config loading and validation (`extra="forbid"`), storage, hashing, logging, checkpoints, retries |
+| Extractors | `test_greenhouse_extractor.py`, `test_ats_extractors.py` (Lever, Ashby, Workday), `test_nextera_extractor.py`, `test_phenom_extractor.py`, `test_extractor_registry.py` | Each adapter maps its source payload onto the canonical `JobPosting` contract; config builds the right adapter |
+| Collection | `test_candidate_quality.py`, `test_extraction_runner.py` | Round-robin queries, fetch deduplication, one failing target does not stop the run, Workday 429 skip-and-recover rules, Bronze keeps the raw payload and is idempotent |
+| Silver | `test_processing_runner.py`, `test_normalizer.py` | Idempotent processing, changed content updates, a malformed Bronze record is isolated, cross-source duplicates marked; skills (including ambiguous R, C, Go), titles and families, locations, salary annualization |
+| Lifecycle | `test_lifecycle.py` | Changed, missing, removed and reactivated transitions; a failed search never ages postings |
+| Gold | `test_gold_summaries.py` | Every summary builds, invalid Silver is isolated, empty Silver works, the build fingerprint is stable |
+| Quality gateway | `test_candidate_quality.py` | Thresholds pass and fail as configured; missing collection evidence fails; skipped fetches stay out of the failure rate; the Bayesian gate reports and can decide |
+| Bayesian | `test_bayesian.py`, `test_bayesian_relevance.py` | R-hat and ESS match ArviZ, Beta-Binomial posteriors, quality verdicts, skill shrinkage, B3 fit and its gate |
+| Cadence | `test_cadence.py` | Daily runs replayed as weekly and biweekly schedules give the right miss rates |
+| Labels and evaluation | `test_requirement_labels.py`, `test_label_review.py`, `test_review_queue.py`, `test_scorecard.py`, `test_label_changes.py`, `test_tracking_labels.py` | Label schema v2, server-only `sampled` flag, seeded stratified queue, Beta-Binomial scorecard and replay, SHA-256 snapshots |
+| Resume side (retiring) | `test_comparison.py`, `test_resume_*.py`, `test_profile_source.py`, `test_priority.py` | 6.3 comparison rules and the resume workflow; these leave `master` with refocus step A4 |
+| Dashboard | `test_dashboard.py` | API routes, asset version (`?v=resume-vN`), one smoke test over real Gold when it exists |
+
+## 3. L2: the per-run quality gateway
+
+Every collection run ends with `pipeline/data_quality.py` (`DataQualityGateway`), driven by
+`config/data_quality.yaml`. Its report is `gold/data_quality/latest.json` in jmip-data; a failed
+blocking metric makes `collect_candidates.py` exit nonzero, which fails the Actions run after
+the data is saved. The owner can rerun it offline with `scripts/check_data_quality.py`.
+
+Metrics are computed over **market records**: active postings that are not duplicate, expired
+or removed.
+
+| Metric | Threshold | Promise |
+| --- | --- | --- |
+| `minimum_records` | ≥ 50 | Completeness |
+| `maximum_extraction_failure_rate` (per operation, skipped 429 fetches excluded) | ≤ 5% | Completeness |
+| `require_collection_summary` | present | Completeness |
+| `valid_title_coverage` | ≥ 99% | Cleanliness |
+| `external_id_coverage` | ≥ 99% | Cleanliness |
+| `source_url_coverage` | ≥ 98% | Cleanliness |
+| `known_location_coverage` | ≥ 95% | Cleanliness |
+| `description_coverage` (≥ 50 characters) | ≥ 95% | Completeness |
+| `skill_coverage` (at least one skill found) | ≥ 50% | Correctness of the skill matcher, roughly |
+| `maximum_invalid_silver_rate` | ≤ 1% | Cleanliness |
+
+When the gateway fails, fix collection or normalization first; lowering a threshold is a
+reviewed YAML change with the reason in the commit body, never a quick fix.
+
+## 4. L3: Bayesian checks
+
+- **Quality gate posteriors (B1, in place).** Each coverage or failure rate gets a Beta
+  posterior under a Jeffreys prior and a verdict from P(rate meets threshold): pass at ≥ 0.9,
+  fail at ≤ 0.1, otherwise *uncertain*. Rates are also broken down by employer with an
+  empirical-Bayes prior, naming the employers most likely below threshold. `mode: advisory`
+  (default) reports them next to the rules; `mode: enforce` lets them decide coverage checks.
+  This matters more after the refocus: with 150 to 300 boards, a small board can sit below a
+  threshold by chance, and the posterior says whether it probably is.
+- **Diagnostics gate (in place, every sampled model).** R-hat ≤ 1.01, bulk and tail ESS ≥ 400,
+  zero divergences (`bayesian/diagnostics.py`, cross-checked against ArviZ in the tests). A fit
+  that fails is reported with no numbers.
+- **Model checks (in place for B3, required for B2, B4, B5).** PSIS-LOO model comparison
+  against a simpler baseline, LOO Brier score and a reliability table with Beta-Binomial
+  intervals per bin, and sensitivity fits at a weaker and a stronger prior. Each new model's
+  design names its baseline, its posterior predictive check and its sensitivity fits before
+  any code is written.
+- **Advisory, always.** No Bayesian output changes a weight, threshold or taxonomy on its own;
+  a person edits YAML (CLAUDE.md rule 7).
+
+## 5. L4: sampled human labels (stated error rates)
+
+Tests prove the code does what we wrote. Labels prove that what we wrote matches reality.
+
+**In place:** the requirement-line queue and Scorecard (Phase 7.1 and 7.2). A seeded,
+stratified (kind × verdict) random sample, labels accepted only for the current group head and
+stored with `sampled=True`, Beta-Binomial agreement per group, a population-weighted overall
+interval, and a replay of the current classifier over every labeled line. Snapshots freeze the
+log with a SHA-256 so a reported number can be reproduced.
+
+**Planned (refocus Part E):** the same machinery in a generic `labeling/` package, pointed at
+postings instead of requirement lines.
+
+| Question per sampled posting | Metric | First target |
+| --- | --- | --- |
+| Is the role family right? | Family accuracy per family and overall, 90% interval | Overall lower bound ≥ 0.90 before the first weekly skill view is published |
+| Is the seniority right? | Seniority accuracy | Reported, no target until the first estimate |
+| Is each extracted skill really asked for? | Skill precision | Reported per top skill |
+| Was an obvious skill missed? (free text) | Skill recall, rough | Misses become `skills.yaml` changes |
+| Is this a US posting? | Country accuracy | Needed because the market filter is US only |
+
+Rules that keep the estimate honest:
+
+- Only queue labels count toward accuracy; labels from postings someone chose to open are
+  counted separately.
+- Strata are `family × source`, with `target_per_group` from `config/labels.yaml`.
+- A fix tuned on labeled postings is checked by the replay, but the replay is in-sample. After
+  a round of fixes, a fresh small queue round on the new model gives the held-out number.
+- The scorecard always shows the model version (titles/skills config version) each label was
+  made under.
+
+## 6. Correctness checks by stage
+
+| Stage | Check | Status |
+| --- | --- | --- |
+| Extract | Contract test per adapter: recorded payload → expected `JobPosting` fields | In place |
+| Extract | Census mode: one `search_jobs("")` call per Greenhouse/Lever/Ashby board selects every reference up to the cap, with no round-robin; queried sources keep today's path | Planned (Part B) |
+| Extract | `collection_mode` and `cohort` set on every Silver posting | Planned (Part B) |
+| Normalize | Taxonomy tests for skills, titles, families, locations, salary | In place |
+| Normalize | New families (`data_analytics`, `security`, `infrastructure`, and the non-technical coarse families) each get positive and negative title examples; `other` share on a real snapshot reported in the PR (was 35%) | Planned (Part B) |
+| Normalize | `technical_families` in `config/collection.yaml` matches the families in `titles.yaml` (validator) | Planned (Part B) |
+| Requirements | Line finding and kind classification keep their regression tests when moved to `processors/requirements.py`; same outputs on a fixed fixture set before and after the move | Planned (Part A2) |
+| Gold | Market summaries count only active, US, technical-family, non-watchlist postings; a fixture with one of each excluded kind proves it | Planned (Part B/F) |
+| Gold | `skills/weekly.json`: hand-computed counts and shares on a small synthetic panel | Planned (Part F) |
+| Feed | Every line validates against `gold/feed/schema.json`; `manifest.json` row count equals the lines written; files sorted by `job_id`; no field outside the public list | Planned (Part D) |
+| Models | Diagnostics gate, LOO, sensitivity (section 4) | In place for B3; required for B2, B4, B5 |
+
+**When the owner reports a wrong result:** reproduce it on a synthetic fixture, find the
+cause, fix it in config first (code only if config cannot express it), add the regression test,
+then sanity-check on real data (counts by family/kind/status before and after) and put those
+counts in the PR body.
+
+## 7. Completeness checks
+
+| Risk | Check | Status |
+| --- | --- | --- |
+| A source fails quietly | Extraction failure rate ≤ 5% per operation; one dead board does not fail the run but is counted | In place |
+| Rate limits hide postings | Workday: skip a target after repeated 429s, report the skips, keep them out of the failure rate | In place |
+| A failed run removes live postings | Lifecycle ages a posting only when its target's search succeeded; removal needs `missing_runs_before_removed` straight misses | In place |
+| The schedule misses postings | `cadence_report.py` replays daily runs as weekly and biweekly and reports the miss rate | In place |
+| A board is larger than the cap | Census cap (2,000 per board per run) is logged when hit and appears in the run summary | Planned (Part B) |
+| A board dies | A board that 404s three runs in a row is disabled automatically and reported, never silently | Planned (Part B) |
+| A new board is broken from day one | `scripts/check_board.py` dry run before a board is added: answers, posting count, some US postings | Planned (Part B) |
+| Trends move because the employer list changed | Trend panel = targets added before the window started that succeeded on ≥ 90% of runs in it; trend code refuses mixed-cohort windows | Planned (Part B/F) |
+| Scale breaks the run | 50-board dry run measures run time; a cohort whose estimate exceeds 100 minutes is split before it is enabled | Planned (Part B) |
+| The agent reads stale boards | `manifest.json` lists each target's last successful run | Planned (Part D) |
+
+## 8. Cleanliness checks
+
+| Risk | Check | Status |
+| --- | --- | --- |
+| Malformed records | Pydantic validation at every layer boundary; a malformed Bronze record is isolated, not fatal; invalid Silver ≤ 1% | In place |
+| Duplicates | Cross-source duplicates marked by `duplicate_hash` and excluded from market records; Bronze and Silver idempotent on unchanged content | In place |
+| Noise in requirement lines | Boilerplate filters (EEO, accommodation, perks, scam warnings, configured phrases and section breaks); ⊘ labels point at missing rules | In place |
+| Version churn in Bronze | Volatile fields per source (config) removed before hashing; test with two payloads that differ only in a volatile field; Bronze growth per run < 5 MB on current targets, measured and recorded in the PR | Planned (Part C) |
+| Repo bloat from the feed | `.git` growth of jmip-data measured over the dry run and first cohort week; > 50 MB a week moves the feed to a release asset | Planned (Part D) |
+| Private data in public or shared places | Resume data only in git-ignored `data/private/` and `data/application_tracking/`; tests fail on writes to `data/private/`; collection uses only the template profile | In place |
+| Private data after the refocus | A test that scans Gold and feed outputs for any field outside the documented public schema; watchlist targets never in `config/extractors.yaml`, only in private jmip-data, and excluded from public summaries | Planned (Parts A, B, D) |
+| Non-compliant sources | The extractor registry refuses to build or enable a target whose `config/sources.yaml` policy does not allow automation | In place |
+
+## 9. L5: review and release checklists
+
+**Every PR**
+
+- [ ] `ruff format .` then `verify_project.py` prints `All checks passed.`; CI green.
+- [ ] New config keys have a Pydantic field (`extra="forbid"`); config `version` bumped when
+      scoring or classification behavior changes.
+- [ ] New behavior has a test; a fixed mismatch has a regression test that failed first.
+- [ ] Dashboard asset version bumped in `index.html` and `tests/test_dashboard.py` when a
+      static asset changed.
+- [ ] For data-affecting changes: before/after counts on a real snapshot in the PR body.
+- [ ] No resume text, personal names or watchlist employers in code, tests, fixtures or logs.
+
+**Before enabling a census cohort** (Part B)
+
+- [ ] Every new board passed `check_board.py`; `industry` and `size_band` filled.
+- [ ] 50-board dry run (manual dispatch) finished under 100 minutes, failure rate ≤ 5%.
+- [ ] Bronze and `.git` growth measured and recorded.
+- [ ] Family list unchanged since the first cohort (changing it breaks trend continuity).
+
+**Before publishing a market number** (Part F and the weekly report)
+
+- [ ] Quality gateway passed for every run in the window.
+- [ ] Family accuracy lower bound meets the target in section 5.
+- [ ] Every share shown with its interval, panel size and window; no "rising/falling" verdict
+      before B5.
+- [ ] The number can be regenerated from a named jmip-data commit.
+
+## 10. Known gaps (2026-11-28)
+
+Honest list of what is not checked yet, roughly in the order it will be fixed:
+
+1. No accuracy estimate for role family, seniority or skills; the only measured accuracy is for
+   requirement lines (Part E fixes this).
+2. No automated check that jmip-data outputs contain only public fields (Part D adds the
+   schema scan).
+3. No duplicate-rate or country-coverage metric in the gateway; US share is not monitored.
+   Add `known_country_coverage` and a duplicate share with the census.
+4. No schema-drift alarm when a source changes its payload shape; it shows up only as falling
+   coverage. A per-source "unknown field / missing field" count in the collection summary
+   would catch it earlier.
+5. The dashboard smoke test over real Gold is skipped in CI (no data there).
+6. No code-coverage measurement. Not a goal on its own, but a `pytest --cov` report per PR
+   would show untested modules after the lift-outs.

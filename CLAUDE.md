@@ -45,6 +45,10 @@ are deferred to Phase 9.
 .\.venv\Scripts\python.exe scripts\fit_relevance_weights.py    # B3 (needs pip install -e ".[bayes]")
 ```
 
+How we test and verify correctness, completeness, and data cleanliness (and the checks each
+refocus part must add) is in `docs/testing-and-verification.md`; keep it current when a
+check is added.
+
 There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 
 ## Non-negotiable rules
