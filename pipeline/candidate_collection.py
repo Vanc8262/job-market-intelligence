@@ -69,6 +69,10 @@ class CandidateTargetOutcome:
     not_found: bool = False
     # Skipped without a request because board health disabled the target.
     disabled: bool = False
+    # ``census`` boards list every posting; ``queried`` targets answer the role queries.
+    collection_mode: str = "queried"
+    # A census board listed more postings than the cap, so only the first by reference stay.
+    capped: bool = False
 
     @property
     def succeeded(self) -> bool:
@@ -111,6 +115,8 @@ class CandidateTargetOutcome:
             "outcome": self.outcome,
             "succeeded": self.succeeded,
             "not_found": self.not_found,
+            "collection_mode": self.collection_mode,
+            "capped": self.capped,
             "references_discovered": self.references_discovered,
             "references_selected": self.references_selected,
             "discovered_references": self.discovered_references,
@@ -154,6 +160,11 @@ class CandidateCollectionResult:
     def targets_skipped_disabled(self) -> int:
         """Return targets skipped because board health disabled them."""
         return sum(outcome.disabled for outcome in self.outcomes)
+
+    @property
+    def capped_targets(self) -> list[str]:
+        """Return census targets that listed more postings than the cap."""
+        return [outcome.target_name for outcome in self.outcomes if outcome.capped]
 
     @property
     def search_attempts(self) -> int:
@@ -255,6 +266,7 @@ class CandidateCollectionResult:
             "targets_failed": self.targets_failed,
             "targets_skipped_disabled": self.targets_skipped_disabled,
             "disabled_targets": self.disabled_targets,
+            "capped_targets": self.capped_targets,
             "search_attempts": self.search_attempts,
             "search_failures": self.search_failures,
             "searches_skipped": self.searches_skipped,
@@ -302,7 +314,7 @@ class CandidateCollectionRunner:
         queried_limit = per_target_limit or self.profile.per_target_limit.queried
         census_limit = per_target_limit or self.profile.per_target_limit.census
         limit = queried_limit
-        if limit < 1:
+        if min(queried_limit, census_limit) < 1:
             raise ValueError("per_target_limit must be greater than zero")
 
         log_event(
@@ -322,7 +334,8 @@ class CandidateCollectionRunner:
             if health.is_disabled(target, added_on):
                 outcomes.append(self._disabled_outcome(target, active_run_id))
                 continue
-            outcome = self._collect_target(target, queries, limit, client, active_run_id)
+            target_limit = census_limit if self._is_census(target) else queried_limit
+            outcome = self._collect_target(target, queries, target_limit, client, active_run_id)
             entry = health.record(target, outcome.board_status, added_on, started_at.date())
             if entry.disabled and outcome.board_status == "not_found":
                 log_event(
@@ -387,6 +400,10 @@ class CandidateCollectionRunner:
             disabled=True,
         )
 
+    def _is_census(self, target_name: str) -> bool:
+        """Return whether a target's source lists its whole board instead of answering queries."""
+        return self.registry.target(target_name).source in self.profile.census_sources
+
     def _collect_target(
         self,
         target_name: str,
@@ -402,9 +419,66 @@ class CandidateCollectionRunner:
         seen: set[str] = set()
         source_name = "-"
         search_errors: list[Exception] = []
+        census = self._is_census(target_name)
+        mode = "census" if census else "queried"
+        capped = False
         try:
             extractor = self.registry.create(target_name, client=client)
             source_name = extractor.source_name
+            if census:
+                try:
+                    found = extractor.search_jobs("")
+                except Exception as exc:
+                    search_errors.append(exc)
+                    query_outcomes.append(CandidateQueryOutcome("census", "", None, 0, 0, str(exc)))
+                    log_event(
+                        "ERROR",
+                        "Candidate query {query} failed for {target}: {error}",
+                        component="candidate_collection",
+                        event="candidate_query_failed",
+                        source=source_name,
+                        run_id=run_id,
+                        query="census",
+                        target=self.registry.log_name(target_name),
+                        error=self.registry.log_error(target_name, exc),
+                    )
+                    raise
+                # Sorted, so which postings a capped board keeps does not depend on the order
+                # the board lists them in.
+                references = sorted(set(found))
+                query_outcomes.append(
+                    CandidateQueryOutcome("census", "", None, len(found), len(references))
+                )
+                selected = references[:limit]
+                capped = len(references) > limit
+                if capped:
+                    log_event(
+                        "WARNING",
+                        "Census cap hit for {target}: {found} postings listed, {cap} kept",
+                        component="candidate_collection",
+                        event="candidate_census_capped",
+                        source=source_name,
+                        run_id=run_id,
+                        target=self.registry.log_name(target_name),
+                        found=len(references),
+                        cap=limit,
+                    )
+                request = SearchRequest(
+                    query=f"census:{self.profile.profile_name}",
+                    filters={"query_names": ["census"]},
+                )
+                extraction = extractor.extract_references(request, selected, preserve_raw=True)
+                return CandidateTargetOutcome(
+                    target_name=target_name,
+                    source_name=source_name,
+                    references_discovered=len(references),
+                    references_selected=len(selected),
+                    discovered_references=references,
+                    queries=query_outcomes,
+                    result=extraction,
+                    collection_mode=mode,
+                    capped=capped,
+                )
             applicable = [
                 query
                 for query in queries
@@ -494,6 +568,7 @@ class CandidateCollectionRunner:
                 discovered_references=references,
                 queries=query_outcomes,
                 result=extraction,
+                collection_mode=mode,
             )
         except Exception as exc:
             # A dead board answers 404 to every search; one 404 among other errors is not that.
@@ -511,6 +586,7 @@ class CandidateCollectionRunner:
                 queries=query_outcomes,
                 error=str(exc),
                 not_found=is_not_found(exc) or searches_404,
+                collection_mode=mode,
             )
         finally:
             if extractor is not None:

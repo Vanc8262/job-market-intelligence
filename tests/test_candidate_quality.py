@@ -29,10 +29,21 @@ from storage import BronzeStorage, GoldStorage, SilverStorage
 from tests.support.targets import COHORT_FIELDS
 from utils.checkpoint import CheckpointManager
 from utils.config import (
+    Config,
     DataQualityConfig,
     DataQualityThresholds,
     ExtractorTargetsConfig,
 )
+
+
+@pytest.fixture(autouse=True)
+def queried_lever(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests cover the queried path, so treat Lever as a queried source here."""
+    config = Config()
+    collection = config.collection.model_copy(
+        update={"census_sources": [], "queried_sources": ["lever"]}
+    )
+    monkeypatch.setattr(config, "_collection", collection)
 
 
 def lever_job(job_id: str, title: str) -> dict[str, object]:

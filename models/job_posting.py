@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import (
     BaseModel,
@@ -249,10 +250,12 @@ class PostingMetadata(BaseModel):
     tags: list[str] = Field(default_factory=list)
     # Stamped by processing from the routed extractor target. ``watchlist`` marks a posting
     # from a private watchlist target (or a public board also on the watchlist); such postings
-    # never enter market estimates. Neither field is part of content_hash or duplicate_hash,
-    # and Silver files written before they existed read with these defaults.
+    # never enter market estimates. ``collection_mode`` says whether the posting came from a
+    # whole-board census or a query. None of the three is part of content_hash or
+    # duplicate_hash, and Silver files written before they existed read with these defaults.
     cohort: str = "2026-10-original"
     watchlist: bool = False
+    collection_mode: Literal["census", "queried"] = "queried"
 
     @model_validator(mode="after")
     def validate_dates_and_status(self) -> PostingMetadata:

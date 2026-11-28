@@ -500,7 +500,7 @@ class BronzeToSilverRunner:
         return f"{snapshot.source_name}/{label}/{Path(snapshot.relative_path).name}"
 
     def _stamp_target(self, posting: JobPosting, target_name: str) -> JobPosting:
-        """Copy the routed target's cohort and watchlist flag onto the posting metadata.
+        """Copy the routed target's cohort, watchlist flag and collection mode onto the posting.
 
         Neither field feeds content_hash, duplicate_hash or the semantic signature, so a
         newly stamped field rewrites a Silver file once without counting as an update.
@@ -509,6 +509,12 @@ class BronzeToSilverRunner:
             update={
                 "cohort": self.registry.cohort_for(target_name),
                 "watchlist": self.registry.is_watchlist(target_name),
+                "collection_mode": (
+                    "census"
+                    if self.registry.target(target_name).source
+                    in self.registry.config.collection.census_sources
+                    else "queried"
+                ),
             }
         )
         return posting.model_copy(update={"metadata": metadata}, deep=True)
