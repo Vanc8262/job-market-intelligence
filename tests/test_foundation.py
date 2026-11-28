@@ -329,6 +329,25 @@ def test_collection_config_round_trips_and_names_disjoint_sources() -> None:
     assert collection.per_target_limit.census == 2000
 
 
+@pytest.mark.parametrize(
+    ("update", "message"),
+    [
+        ({"census_sources": ["greenhouse", "nowhere"]}, "not families in sources.yaml"),
+        ({"queried_sources": ["workday", "linkedin"]}, "do not allow automated collection"),
+    ],
+)
+def test_collection_sources_must_exist_and_allow_automation(
+    update: dict[str, list[str]], message: str
+) -> None:
+    from utils.config import ConfigError, validate_collection_sources
+
+    config = Config()
+    collection = config.collection.model_copy(update=update)
+    with pytest.raises(ConfigError, match=message):
+        validate_collection_sources(collection, config.sources)
+    validate_collection_sources(config.collection, config.sources)
+
+
 def test_collection_config_rejects_unknown_keys_and_overlapping_sources() -> None:
     import pytest
     from pydantic import ValidationError

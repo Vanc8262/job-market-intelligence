@@ -1071,11 +1071,23 @@ class CollectionConfig(BaseModel):
 
 
 def validate_collection_sources(collection: CollectionConfig, sources: SourcesConfig) -> None:
-    """Raise ConfigError when a census or queried source is not a family in sources.yaml."""
+    """Raise ConfigError when a census or queried source is unknown or may not be automated.
+
+    Each must be a family in sources.yaml whose access policy allows automated collection.
+    """
     listed = [*collection.census_sources, *collection.queried_sources]
     unknown = [item for item in listed if item not in sources.sources]
     if unknown:
         raise ConfigError(f"collection.yaml sources are not families in sources.yaml: {unknown}")
+    blocked = [
+        item
+        for item in listed
+        if not sources.sources[item].access_policy.allows_automated_collection
+    ]
+    if blocked:
+        raise ConfigError(
+            f"collection.yaml sources do not allow automated collection in sources.yaml: {blocked}"
+        )
 
 
 def validate_technical_families(collection: CollectionConfig, titles: TitleTaxonomyConfig) -> None:
