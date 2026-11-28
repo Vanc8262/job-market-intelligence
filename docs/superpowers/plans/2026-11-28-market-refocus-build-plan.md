@@ -1,0 +1,163 @@
+# Market Refocus Build Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Turn JMIP from a resume-ranking tool into a US technical/data job-market observatory: census collection of 150 to 300 boards, weekly skill shares with intervals, a versioned feed for job-search-agent, and the resume side retired to a tag.
+
+**Architecture:** The pipeline (Bronze → Silver → Gold, quality gateway, B1 models) stays. Collection gains a census mode for Greenhouse/Lever/Ashby, targets gain cohort metadata, Gold gains a market filter, weekly skill table and posting feed, and the label machinery is lifted into a generic `labeling/` package re-pointed at postings. Resume code is deleted last, after the agent reads the feed.
+
+**Tech Stack:** Python 3.12, Pydantic, httpx, NumPy/SciPy (B1), PyMC (later B2/B4/B5), vanilla JS dashboard, GitHub Actions, private jmip-data git repo.
+
+**Spec:** `docs/design/2026-11-28-market-refocus-design.md`, with the amendments in `docs/reviews/2026-11-28-market-refocus-design-review.md` (R1 to R9; R1, R2 and R5 wait on Van's answers Q1 and Q2). Acceptance checks per part: `docs/testing-and-verification.md`, sections 6 to 9.
+
+## Global Constraints
+
+- CLAUDE.md rules hold for every task: privacy, synthetic data in tests, `ruff format .` then `scripts/verify_project.py` prints `All checks passed.` before every commit, config over code with `extra="forbid"` Pydantic models, config `version` bumped when classification or scoring changes, dashboard asset version bumped with static asset changes, Bayesian outputs advisory with the diagnostics gate, source compliance.
+- Collection schedule stays daily at 10:17 UTC. Job timeout stays 120 minutes; a cohort whose dry-run estimate exceeds 100 minutes is split before enabling.
+- Extraction failure rate gate stays ≤ 5% per operation.
+- Census sources: `greenhouse`, `lever`, `ashby`. Queried sources: `workday`, `phenom`, `nextera`. Census cap 2,000 per board per run; queried cap 150.
+- Technical families (Van, 2026-11-28): `software_engineering`, `data_science`, `machine_learning`, `data_engineering`, `data_analytics`, `security`, `infrastructure`, `product_management`.
+- Size bands: `<200`, `200-1k`, `1k-10k`, `10k+`. Existing targets get `cohort: 2026-10-original`.
+- Watchlist targets never appear in this public repo; they live in jmip-data `config/watchlist.yaml` with `cohort: watchlist` and never enter market estimates.
+- Feed: `feed_version` starts at 1; a breaking change bumps it and keeps the old file 4 weeks. Public fields only.
+- No trend verdicts ("rising", "falling") before B5.
+- One PR per task unless a task says otherwise. Every PR body carries before/after counts on a real snapshot when it changes data.
+- Gate between milestones: Van reviews and merges; do not start a milestone whose "Starts when" is not met.
+
+## Review Focus
+
+1. **A board with zero US postings or an empty board.** Census returns `[]`; expect a successful target with 0 references, not a failure, and `check_board.py` rejecting it for "no US postings". Test in Task 8 and Task 9.
+2. **A board larger than the cap.** Expect the first 2,000 references by sorted reference, a `capped: true` flag in the run summary, and capped board-runs excluded from panel shares. Test in Task 8 and Task 13.
+3. **A posting whose only location is a non-US city not in the country list.** Expect `country_source: default`, excluded from the US market filter. Test in Task 10.
+4. **Re-running a collect with no board changes.** Expect zero Bronze files, zero Silver files and zero feed files changed. Test in Task 4 and Task 11.
+5. **A watchlist target that is also a public panel board.** Expect one collection, posting tagged with both, and the posting excluded from market estimates only when its target entry is watchlist-only. Test in Task 7.
+
+---
+
+## Milestone 1: Foundations (independent PRs, can run in parallel)
+
+Starts when: Van approves this plan. R1/R2 tasks (Task 4) wait on Q1.
+
+### Task 1: Tag the candidate workflow
+
+**Files:**
+- Modify: `README.md` (one line under Project Status)
+
+- [ ] **Step 1:** `git tag -a v1.0-candidate-workflow -m "Last master with the resume, 6.3 comparison, tracking and B3" <master head>` and `git push origin v1.0-candidate-workflow`. Ask Van before pushing the tag (it is the recovery point for every later deletion).
+- [ ] **Step 2:** Add to README: "The resume and application workflow (Phases 6, 8 B3) is preserved at tag `v1.0-candidate-workflow`."
+- [ ] **Step 3:** Verify gate, commit `docs: point to the v1.0-candidate-workflow tag`.
+
+### Task 2: Lift requirement finding into `processors/requirements.py`
+
+**Files:**
+- Create: `processors/requirements.py`, `config/requirements.yaml`, `tests/test_requirements.py`
+- Modify: `comparison/requirements.py` (re-exports from the new module until Task 15), `comparison/vocabulary.py`, `utils/config.py` (`RequirementsConfig`), `config/comparison.yaml` (remove moved keys; bump `version`)
+
+**Interfaces:**
+- Produces: `requirement_lines(posting: JobPosting, vocabulary: RequirementsVocabulary | None = None) -> list[tuple[str, bool]]`, `classify(text: str, required: bool, skills_in_text: Callable[[str], list[str]], vocabulary: RequirementsVocabulary | None = None) -> Requirement`, `extract_requirements(posting, skills_in_text, *, limit: int = 40, vocabulary=None) -> list[Requirement]`, `RequirementsVocabulary.from_config(config: RequirementsConfig)`. `Requirement` keeps its current fields.
+- Moves: line finding, boilerplate (`boilerplate` section), kind classification, `named_items`, `graduation_windows`, `stem`, `phrase_pattern`, concepts, fields of study, traits, synonyms. Stays in `comparison/`: `assess_requirement`, credit rules, `years_subject`, `leadership`, `line_years`, `degree_fields`, `graduation` matching.
+
+- [ ] **Step 1: Write the golden test.** `test_lifted_requirements_match_comparison_on_fixtures`: for every synthetic posting in `tests/test_comparison.py`'s fixtures, `processors.requirements.extract_requirements(...)` returns the same `(text, required, kind)` list as `comparison.requirements.extract_requirements(...)` on `master`. Freeze the `master` output as `tests/support/requirement_golden.json` first.
+- [ ] **Step 2:** Run it; expect FAIL (module missing).
+- [ ] **Step 3:** Move the code and config; `comparison/requirements.py` imports and re-exports, and `comparison/compare.py` passes the new vocabulary.
+- [ ] **Step 4:** Run `pytest tests/test_requirements.py tests/test_comparison.py tests/test_scorecard.py -q`; expect PASS. Then the gate.
+- [ ] **Step 5:** Sanity check on the laptop: `compare_applications.py` counts by kind/status unchanged. Commit `refactor: move requirement line finding into processors`.
+
+### Task 3: Generic `labeling/` package
+
+**Files:**
+- Create: `labeling/__init__.py`, `labeling/store.py`, `labeling/queue.py`, `labeling/scorecard.py`, `labeling/snapshots.py`, `tests/test_labeling.py`
+- Modify: `comparison/labels.py`, `review_queue.py`, `scorecard.py`, `label_changes.py` (become thin adapters over `labeling/`), `scripts/verify_project.py` (add `labeling` to `TYPED_PACKAGES`)
+
+**Interfaces:**
+- Produces: `LabelItem` protocol (`key() -> tuple[str, ...]`, `group() -> tuple[str, ...]`), `LabelStore(path: Path)` with `append(label: LabelRecord) -> None` and `read() -> list[LabelRecord]` (schema v2: `action`, `source`, `sampled`, `note`), `sample_rank(seed: int, *key: str) -> str`, `build_queue(items: Sequence[LabelItem], labels: Sequence[LabelRecord], *, seed: int, target_per_group: int) -> dict[str, object]`, `is_queue_head(queue, key) -> bool`, `weighted_agreement(groups: Mapping[tuple[str, ...], tuple[int, int]], weights: Mapping[tuple[str, ...], int], settings: LabelsConfig) -> dict[str, object]`, `create_snapshot(path: Path, folder: Path) -> dict[str, object]`, `prefix_hash(lines, count) -> str`.
+
+- [ ] **Step 1:** Tests in `tests/test_labeling.py` with a toy item type (`key=("job-1",)`, `group=("software_engineering", "greenhouse")`): `test_queue_is_seeded_and_stratified` (same seed → same order; each group capped at `target_per_group`), `test_only_group_head_is_accepted`, `test_snapshot_hash_detects_edits`, `test_weighted_agreement_matches_hand_computation` (two groups 8/10 and 3/5 weighted 100 and 20).
+- [ ] **Step 2:** Run; expect FAIL.
+- [ ] **Step 3:** Move the logic; the `comparison/` modules call it with requirement-line items.
+- [ ] **Step 4:** `pytest tests/test_labeling.py tests/test_review_queue.py tests/test_scorecard.py tests/test_label_changes.py tests/test_label_review.py -q` PASS, then the gate.
+- [ ] **Step 5:** Commit `refactor: generic labeling package`.
+
+### Task 4: Stop storage churn (Part C plus review R1)
+
+**Files:**
+- Create: `utils/volatile.py`, `tests/test_storage_churn.py`
+- Modify: `extractors/ats_common.py:93`, `extractors/ashby.py:164`, `extractors/greenhouse.py:235`, the NextEra and Phenom `raw_storage_key` paths, `config/extractors.yaml` (per-source `volatile_fields`), `utils/config.py`, `models/job_posting.py` (content hash excludes volatile fields), `pipeline/lifecycle.py` `_save_observation`, `pipeline/processing.py` `_apply_observation`, `analytics/gold_summaries.py` (join `last_seen_at` from lifecycle state)
+
+**Interfaces:**
+- Produces: `without_volatile(payload: Mapping[str, Any], fields: Sequence[str]) -> dict[str, Any]` (dotted paths, e.g. `"meta.requestId"`); `SourceConfig.volatile_fields: list[str] = []`; `LifecycleState.last_seen(target: str, reference: str) -> datetime | None`.
+
+- [ ] **Step 1: Find the volatile fields** by diffing consecutive Bronze versions of five NextEra and five Phenom postings in jmip-data; list them in the PR body.
+- [ ] **Step 2: Tests.** `test_volatile_field_change_keeps_bronze_key` (two synthetic payloads differing only in a volatile field → same `raw_storage_key`), `test_real_change_makes_new_bronze_version`, `test_unchanged_rerun_writes_no_silver_files` (run processing + lifecycle twice on the same Bronze in `tmp_path`; second run's Silver file mtimes and bytes unchanged), `test_gold_reports_last_seen_from_lifecycle`.
+- [ ] **Step 3:** Run; expect FAIL.
+- [ ] **Step 4:** Implement. Silver files get written only when the semantic signature or status changes; `last_seen_at`/`ingestion_batch_id` move to lifecycle state. Bump `config/extractors.yaml` and lifecycle schema versions.
+- [ ] **Step 5:** Tests PASS, gate passes. On a copy of jmip-data, run `scripts/process_bronze.py` and `update_lifecycle.py` twice; record files changed on the second run (target: only new/changed/removed postings) and Bronze growth per run (target < 5 MB).
+- [ ] **Step 6:** Commit `fix: stop rewriting unchanged Bronze and Silver files every run`.
+
+## Milestone 2: Census collection (Part B)
+
+Starts when: Tasks 2 and 4 are merged. Tasks 5 to 10 are one PR each, in order.
+
+| Task | PR | Files (main) | Key tests | Done when |
+| --- | --- | --- | --- | --- |
+| 5 | Families | `config/titles.yaml` (new `data_analytics`, `security`, `infrastructure`; coarse non-technical families), `config/collection.yaml` `technical_families`, validator in `utils/config.py` | Positive and negative title examples per new family; `test_technical_families_exist_in_titles` | `other` share on a real snapshot reported before/after (was 35%); Van confirms the list is frozen |
+| 6 | Collection config | `config/collection.yaml` replaces `candidate_queries.yaml`; `CollectionConfig`; `pipeline/candidate_collection.py` reads it | Config round-trip; queried sources still round-robin the 9 market queries | Old file removed, README updated |
+| 7 | Cohorts and watchlist | `config/extractors.yaml` fields `cohort`, `added_on`, `industry`, `size_band` (required unless watchlist, R9); `extractors/registry.py` merges jmip-data `config/watchlist.yaml`; `gold/collection/board_health.json` (R3) | `test_watchlist_targets_merge_with_cohort_watchlist`; `test_board_disabled_after_three_404s`; Review Focus 5 | No watchlist name in any repo file (grep check in test) |
+| 8 | Census mode | `CandidateCollectionRunner._collect_target`: one `search_jobs("")`, sorted references up to 2,000, `capped` flag; `PostingMetadata.collection_mode`, `cohort` (outside the semantic signature, R7) | Review Focus 1 and 2; `test_new_metadata_does_not_count_as_update` | Unchanged rerun reports 0 updated |
+| 9 | Board checker | `scripts/check_board.py <source> <token>` → JSON: answers, posting count, US count, pass/fail | Mocked boards: ok, 404, empty, no-US | Exit 1 on fail |
+| 10 | Quality and country | `country_source` in Silver (R4); gateway metrics `known_country_coverage`, duplicate share, capped boards; `collect.yml` fetch-and-rebase retry before push (R6) and a `targets_file` dispatch input for dry runs | Review Focus 3; gateway threshold tests | Gateway report shows the new metrics |
+
+**Operations after Task 10 (with Van):**
+- [ ] Candidate board list PR: 150 to 300 Greenhouse/Lever/Ashby boards with `industry` and `size_band`, each passing `check_board.py`; Van reviews the list.
+- [ ] 50-board dry run by manual dispatch: record run time, failure rate, Bronze and `.git` growth in the PR. Stop if over 100 minutes estimated for the full cohort.
+- [ ] Enable cohort `2026-12-panel` (target: first week of December 2026). The census clock starts here.
+
+## Milestone 3: Feed for job-search-agent (Part D)
+
+Starts when: Milestone 2 cohort is enabled (the feed can ship on the original targets earlier if the agent is ready first).
+
+### Task 11: `gold/feed/` writer
+
+**Files:** Create `analytics/feed.py`, `config/feed.yaml`, `tests/test_feed.py`; modify the Gold runner.
+
+**Interfaces:** `build_feed(postings: Iterable[JobPosting], lifecycle: LifecycleState, run: CollectionSummary, out: Path) -> FeedManifest`; files `manifest.json` (`feed_version`, `generated_at`, `collection_run_id`, `row_count`, `schema_hash`, `targets: [{name, last_successful_run}]`), `schema.json`, `postings/<target>.jsonl` sorted by `job_id`, fields per design section 9 minus `last_seen_at` and `lifecycle_status` (R2, if Q1 is yes).
+
+- [ ] Tests: `test_every_line_validates_against_schema`, `test_manifest_row_count_matches_lines`, `test_lines_sorted_by_job_id`, `test_feed_has_only_public_fields` (fails on any key not in `schema.json`), `test_unchanged_run_rewrites_no_feed_file` (Review Focus 4).
+- [ ] Implement, gate, commit `feat: versioned posting feed for job-search-agent`.
+- [ ] After merge: measure jmip-data `.git` growth over the first cohort week (> 50 MB a week moves the feed to a release asset). Tell the agent thread the feed is live so its Task 5 live step can run.
+
+## Milestone 4: Retire the resume side (Part A3 to A5)
+
+Starts when: the agent's `jobsearch/sources/jmip.py` reads the live feed, or Van says to go sooner.
+
+| Task | PR | Done when |
+| --- | --- | --- |
+| 12 | Dashboard: remove Opportunities/shortlist, tracking, Resume review, resume Labels views and their API routes (design A3 list); bump asset version | Market intelligence and Pipeline operations work; `test_dashboard.py` updated |
+| 13 | Delete `profiles/`, remaining `comparison/`, `analytics/priority.py`, `tracking_labels.py`, `relevance_model.py`, `bayesian/relevance.py`, `dashboard/resumes.py`, `tracking.py`, models, scripts, tests, resume config; Gold stops writing relevance | Gate passes; `grep -r resume` finds only docs and the tag note |
+| 14 | Docs: README and CLAUDE.md rewritten around the market goal; roadmap updated; B3 design marked retired; testing doc section 2 table updated; architecture Lucid chart updated | Van reviews |
+
+## Milestone 5: Measure, then report (Parts E and F)
+
+Starts when: Milestone 2 cohort has run one week.
+
+| Task | PR | Done when |
+| --- | --- | --- |
+| 15 | Posting labels (Part E): `labeling/` with posting items, questions family/seniority/skills/country, strata `family × source`, Labels view under Pipeline operations | First family accuracy estimate with 90% interval |
+| 16 | Weekly skills (Part F): Gold `skills/weekly.json` (panel postings active that week, B1 shrunk share, 90% interval), panel rule (added before window, ≥ 90% run success, not capped, not watchlist), Skills "by week" view | Hand-computed synthetic panel test passes; Van sees the first week |
+
+Publish nothing outside the dashboard until the family accuracy lower bound is at least 0.90 (testing doc section 5).
+
+## Milestone 6: Bayesian models (each with its own design first)
+
+| Stage | Starts when | Expected |
+| --- | --- | --- |
+| B2 salary | ~100 US technical postings with pay in the panel (census should reach this within weeks) | January 2027 |
+| B4 survival | ~100 observed removals in the panel | January to February 2027 |
+| B5 trends (headline verdicts) | 8 to 12 weeks of census panel data | March 2027 |
+| Weekly market report | After B2 | Spring 2027 |
+
+Each stage: design doc with baseline, posterior predictive check and sensitivity fits → Van sign-off → plan → build, passing the diagnostics gate.
+
+## Execution
+
+Recommended: subagent-driven for Milestones 1 to 3 (the tasks share interfaces across `extractors/`, `pipeline/` and Gold, and a shipped mistake in collection costs trend continuity), native for Milestones 4 and 5. Milestones 2 to 5 get a detailed task-level plan (this format) written from this one before each starts.
