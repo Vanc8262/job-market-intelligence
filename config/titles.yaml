@@ -1,5 +1,5 @@
 taxonomy_id: jmip-title-taxonomy
-version: 2.0.0
+version: 2.1.0
 
 families:
   data_science:
@@ -217,6 +217,14 @@ canonical_titles:
     track: individual_contributor
     aliases: [Application Security Engineer, Security Analyst, Cybersecurity Engineer, Cybersecurity Analyst, Information Security Engineer]
     related_title_ids: [software-engineer, cloud-engineer]
+  # Longer than "Software Engineer", so a security-team software role is classified security.
+  - id: security-software-engineer
+    title: Security Software Engineer
+    family: security
+    track: individual_contributor
+    aliases:
+      ["Software Engineer, Security", Software Engineer - Security, Software Engineer (Security)]
+    related_title_ids: [security-engineer, software-engineer]
 
   - id: systems-administrator
     title: Systems Administrator
@@ -286,13 +294,15 @@ family_rules:
       [security engineer, security engineering, security analyst, cybersecurity, cyber security,
        information security, application security, appsec, product security, cloud security,
        penetration, pentest, detection and response, detection & response, threat detection,
-       threat intelligence, security architect, security researcher, vulnerability]
+       threat intelligence, security architect, security researcher, vulnerability,
+       SOC analyst, SOC engineer, security operations]
   - family: infrastructure
     keywords:
       [site reliability, SRE, devops, dev ops, cloud engineer, cloud infrastructure,
        cloud architect, platform engineer, infrastructure engineer, infrastructure engineering,
        systems administrator, system administrator, sysadmin, network engineer,
-       network administrator, release engineer]
+       network administrator, release engineer, IT systems engineer, "systems engineer, IT",
+       IT infrastructure]
   - family: data_analytics
     keywords:
       [data analyst, data analytics, analytics, business intelligence, BI analyst,
