@@ -113,6 +113,13 @@ class BaseExtractor(ABC):
         if not folder.is_dir():
             return None
         parent_key = key.rsplit("/", 1)[0]
+        # Cheap first check: an unchanged posting's legacy file is named after the hash of
+        # this very payload, so it is found without reading the folder.
+        full_hash = stable_json_hash(raw_job)
+        if full_hash != key.rsplit("/", 1)[-1] and (folder / f"{full_hash}.json").is_file():
+            return f"{parent_key}/{full_hash}"
+        # Otherwise (only volatile fields moved since the legacy save) re-hash each file.
+        # The scan costs reads only, never writes, and shrinks as legacy postings close.
         for path in sorted(folder.glob("*.json")):
             try:
                 stored = json.loads(path.read_text(encoding="utf-8"))
@@ -149,6 +156,8 @@ class BaseExtractor(ABC):
                 key = legacy
             else:
                 saved = self.bronze_storage.save(key, raw_job)
+        # A crash between the save and the pointer write self-heals: the next fetch finds
+        # the version already stored and writes the pointer then.
         mark_current_version(self.bronze_storage, key)
         return saved
 

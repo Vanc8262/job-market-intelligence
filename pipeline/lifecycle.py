@@ -373,7 +373,10 @@ class PostingLifecycleRunner:
         observed_at: datetime,
         collection_run_id: str,
     ) -> JobPosting:
-        if posting.metadata.status == PostingStatus.DUPLICATE:
+        if posting.metadata.status in {PostingStatus.DUPLICATE, PostingStatus.REMOVED}:
+            # Silver already records the removal (written on the removal run, and kept by
+            # reprocessing), so later runs that still miss the posting leave it alone
+            # instead of rewriting updated_at/ingestion_batch_id into jmip-data.
             return posting
         metadata = posting.metadata.model_copy(
             update={
