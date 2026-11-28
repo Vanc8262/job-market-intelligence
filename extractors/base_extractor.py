@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,6 +16,7 @@ from utils.checkpoint import Checkpoint, CheckpointManager
 from utils.config import Config, SourceDefinition
 from utils.hashing import stable_json_hash
 from utils.logger import logger
+from utils.volatile import same_version, version_hash
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,43 @@ class BaseExtractor(ABC):
     def source_definition(self) -> SourceDefinition | None:
         """Return this extractor's configured source definition, if present."""
         return self.config.sources.sources.get(self.source_name)
+
+    @property
+    def volatile_fields(self) -> list[str]:
+        """Payload fields left out of the Bronze version hash (``sources.yaml``)."""
+        definition = self.source_definition
+        return list(definition.volatile_fields) if definition is not None else []
+
+    def version_hash(self, raw_job: dict[str, Any]) -> str:
+        """Hash a raw payload for Bronze versioning, ignoring this source's volatile fields."""
+        return version_hash(raw_job, self.volatile_fields)
+
+    def is_same_version(self, stored: object, raw_job: dict[str, Any]) -> bool:
+        """Return whether a stored Bronze payload is the same version as ``raw_job``."""
+        return same_version(stored, raw_job, self.volatile_fields)
+
+    def matches_legacy_version(self, key: str, raw_job: dict[str, Any]) -> bool:
+        """Return whether a file saved under the old full-payload hash holds this version.
+
+        Before volatile fields were left out of the hash, a version's file name was the hash
+        of the whole payload. Such a file (its name is not its own version hash) still
+        counts as this version, so the first run after the change does not store every
+        posting again.
+        """
+        if self.bronze_storage is None:
+            return False
+        folder = self.bronze_storage.path_for(key, ".json").parent
+        if not folder.is_dir():
+            return False
+        for path in folder.glob("*.json"):
+            stored = json.loads(path.read_text(encoding="utf-8"))
+            if (
+                isinstance(stored, dict)
+                and path.stem != self.version_hash(stored)
+                and self.is_same_version(stored, raw_job)
+            ):
+                return True
+        return False
 
     @property
     def checkpoint_name(self) -> str:

@@ -342,6 +342,10 @@ class PostingLifecycleRunner:
         status = posting.metadata.status
         if reactivate and status != PostingStatus.DUPLICATE:
             status = PostingStatus.ACTIVE
+        if not reactivate:
+            # Seeing a posting again is recorded in the lifecycle state (last_seen_at);
+            # rewriting its Silver file every run only churns jmip-data.
+            return posting
         metadata = posting.metadata.model_copy(
             update={
                 "last_seen_at": max(posting.metadata.last_seen_at, observed_at),

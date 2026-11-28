@@ -192,6 +192,11 @@ class SourceDefinition(BaseModel):
     base_url: str
     api_base_url: str | None = None
     rate_limit_per_minute: int = Field(ge=1)
+    # Payload fields that change on nearly every fetch (page HTML, "Posted 3 Days Ago",
+    # similar-jobs lists). They are kept in the Bronze file but left out of the version
+    # hash, so a new Bronze version means the posting itself changed. Dotted paths reach
+    # nested fields.
+    volatile_fields: list[str] = Field(default_factory=list)
 
 
 class SourcesConfig(BaseModel):

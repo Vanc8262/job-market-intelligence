@@ -27,7 +27,6 @@ from models.job_posting import (
 from storage.base import BaseStorage
 from utils.checkpoint import CheckpointManager
 from utils.config import Config
-from utils.hashing import stable_json_hash
 
 
 class AshbyExtractor(PublicATSExtractor):
@@ -161,7 +160,7 @@ class AshbyExtractor(PublicATSExtractor):
         external_id = self._job_id(raw_job)
         if external_id is None:
             raise ATSResponseError("Ashby job has no stable identifier")
-        return f"{self.source_name}/{self.storage_scope}/{external_id}/{stable_json_hash(raw_job)}"
+        return f"{self.source_name}/{self.storage_scope}/{external_id}/{self.version_hash(raw_job)}"
 
     def _matches(
         self,

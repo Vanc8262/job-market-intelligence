@@ -106,7 +106,10 @@ def test_lifecycle_tracks_change_missing_removal_and_reactivation(tmp_path: Path
     silver.save("lever/job-1", changed_posting)
     changed = runner.run(collection_summary=collection_summary("run-2", t2))
     assert changed.event_counts["changed"] == 1
-    assert silver.load("lever/job-1").metadata.last_seen_at == t2
+    # Seeing a posting again moves last_seen_at in the lifecycle state, not in Silver.
+    assert silver.load("lever/job-1").metadata.last_seen_at == t1
+    state_entry = next(iter(gold.load("lifecycle/state")["entries"].values()))
+    assert state_entry["last_seen_at"].startswith("2026-08-02")
 
     missing = runner.run(
         collection_summary=collection_summary("run-3", t3, discovered=False, observed=False)

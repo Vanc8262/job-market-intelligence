@@ -234,6 +234,9 @@ class PostingMetadata(BaseModel):
     job_id: str
     content_hash: str | None = None
     duplicate_hash: str | None = None
+    # In a Silver file these two describe the run that wrote the current version: the
+    # file is rewritten only when the posting or its status changes. When a posting was
+    # last seen is the lifecycle state's ``last_seen_at`` (Gold joins it from there).
     ingestion_batch_id: str | None = None
     first_seen_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     last_seen_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

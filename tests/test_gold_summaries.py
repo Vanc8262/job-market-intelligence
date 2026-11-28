@@ -246,6 +246,8 @@ def test_gold_runner_builds_all_summaries_and_resume_ranking(tmp_path: Path) -> 
     assert opportunity["lifecycle_status"] == "active"
     assert opportunity["lifecycle_target"] == "example-data"
     assert opportunity["age_days"] == 5
+    # Silver keeps the run that wrote the version; last seen comes from lifecycle state.
+    assert opportunity["last_seen_at"] == "2026-08-25T00:00:00+00:00"
     assert opportunity["salary_midpoint"] == 120_000
     assert opportunity["skills"] == ["Python", "SQL", "AWS"]
     assert opportunity["url"] == "https://jobs.example.com/data-engineer"

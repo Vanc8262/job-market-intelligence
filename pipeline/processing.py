@@ -23,6 +23,13 @@ from utils.config import (
 )
 from utils.logger import log_event
 
+# Fields that change with every run without the posting changing: the run id, when it
+# was seen, and when the Bronze record was parsed (``fetched_at`` is set at parse time).
+PER_RUN_FIELDS: dict[str, tuple[str, ...]] = {
+    "metadata": ("last_seen_at", "ingestion_batch_id"),
+    "source": ("fetched_at",),
+}
+
 
 @dataclass(frozen=True)
 class ProcessingFailure:
@@ -71,6 +78,9 @@ class BronzeToSilverResult:
     finished_at: datetime
     targets: dict[str, TargetProcessingStats]
     failures: list[ProcessingFailure] = field(default_factory=list)
+    # Silver files actually rewritten. A record whose content and status match the file
+    # on disk is left alone, so an unchanged rerun writes nothing (no daily git churn).
+    silver_files_written: int = 0
 
     @property
     def records_found(self) -> int:
@@ -120,6 +130,7 @@ class BronzeToSilverResult:
             "unchanged": self.unchanged,
             "duplicates_marked": self.duplicates_marked,
             "failed": self.failed,
+            "silver_files_written": self.silver_files_written,
             "targets": {name: stats.summary() for name, stats in self.targets.items()},
             "failures": [failure.summary() for failure in self.failures],
         }
@@ -182,6 +193,8 @@ class BronzeToSilverRunner:
 
         existing, silver_failures = self._load_existing_silver()
         failures.extend(silver_failures)
+        on_disk = dict(existing)
+        pending: dict[str, JobPosting] = {}
         duplicate_owners = self._duplicate_owners(existing)
         extractors: dict[str, BaseExtractor] = {}
 
@@ -234,7 +247,7 @@ class BronzeToSilverRunner:
 
                     posting = self._merge_existing(posting, previous)
                     validated = self.validator.validate(posting.model_dump())
-                    self.silver_storage.save(self._silver_key(validated), validated)
+                    pending[job_id] = validated
                     stats.records_processed += 1
 
                     if previous is None:
@@ -263,6 +276,7 @@ class BronzeToSilverRunner:
                         record=snapshot.relative_path,
                         error=exc,
                     )
+            written = self._write_changed(pending, on_disk)
         finally:
             for extractor in extractors.values():
                 close = getattr(extractor, "close", None)
@@ -275,6 +289,7 @@ class BronzeToSilverRunner:
             finished_at=datetime.now(UTC),
             targets=target_stats,
             failures=failures,
+            silver_files_written=written,
         )
         log_event(
             "SUCCESS" if result.failed == 0 else "WARNING",
@@ -288,8 +303,35 @@ class BronzeToSilverRunner:
             updated=result.silver_updated,
             unchanged=result.unchanged,
             duplicates=result.duplicates_marked,
+            written=result.silver_files_written,
         )
         return result
+
+    def _write_changed(self, pending: dict[str, JobPosting], on_disk: dict[str, JobPosting]) -> int:
+        """Save each processed record whose stored view differs from its Silver file.
+
+        Every Bronze version is replayed each run, so the per-run fields (``PER_RUN_FIELDS``
+        and ``updated_at``) differ even when nothing else did. Those are left out of the
+        comparison; current last-seen lives in the lifecycle state.
+        """
+        written = 0
+        for job_id, posting in pending.items():
+            previous = on_disk.get(job_id)
+            if previous is not None and self._stored_view(previous) == self._stored_view(posting):
+                continue
+            self.silver_storage.save(self._silver_key(posting), posting)
+            written += 1
+        return written
+
+    @staticmethod
+    def _stored_view(posting: JobPosting) -> dict[str, object]:
+        view = posting.model_dump(mode="json", exclude={"updated_at"})
+        for section, names in PER_RUN_FIELDS.items():
+            part = view.get(section)
+            if isinstance(part, dict):
+                for name in names:
+                    part.pop(name, None)
+        return view
 
     def _selected_target_names(self, requested: list[str] | None) -> list[str]:
         configured = {name.casefold(): name for name in self.registry.configured_names}
@@ -462,8 +504,18 @@ class BronzeToSilverRunner:
     def _merge_existing(posting: JobPosting, previous: JobPosting | None) -> JobPosting:
         if previous is None:
             return posting
+        status_update: dict[str, object] = {}
+        if (
+            previous.metadata.status == PostingStatus.REMOVED
+            and posting.metadata.status == PostingStatus.ACTIVE
+        ):
+            # Removal is the lifecycle's call, made from collection evidence; replaying an
+            # old Bronze version must not flip it back (the lifecycle reactivates a
+            # posting it sees again).
+            status_update = {"status": PostingStatus.REMOVED, "is_active": False}
         metadata = posting.metadata.model_copy(
             update={
+                **status_update,
                 "first_seen_at": min(
                     previous.metadata.first_seen_at,
                     posting.metadata.first_seen_at,
@@ -477,7 +529,7 @@ class BronzeToSilverRunner:
         changed = BronzeToSilverRunner._semantic_signature(previous) != (
             posting.metadata.content_hash,
             posting.metadata.duplicate_hash,
-            posting.metadata.status,
+            metadata.status,
         )
         return posting.model_copy(
             update={

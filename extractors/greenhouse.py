@@ -32,7 +32,6 @@ from models.job_posting import (
 from storage.base import BaseStorage
 from utils.checkpoint import CheckpointManager
 from utils.config import Config
-from utils.hashing import stable_json_hash
 from utils.logger import log_event
 
 
@@ -232,7 +231,7 @@ class GreenhouseExtractor(BaseExtractor):
     def raw_storage_key(self, raw_job: dict[str, Any]) -> str:
         """Namespace immutable raw versions by board, job ID, and payload hash."""
         external_id = self._required_text(raw_job, "id")
-        version = stable_json_hash(raw_job)
+        version = self.version_hash(raw_job)
         return f"{self.source_name}/{self.board_token}/{external_id}/{version}"
 
     def save_raw(self, raw_job: dict[str, Any]) -> Path | None:
@@ -241,8 +240,10 @@ class GreenhouseExtractor(BaseExtractor):
             raise RuntimeError("bronze_storage is required to preserve raw extractor payloads")
         key = self.raw_storage_key(raw_job)
         if self.bronze_storage.exists(key):
-            if self.bronze_storage.load(key) != raw_job:
+            if not self.is_same_version(self.bronze_storage.load(key), raw_job):
                 raise GreenhouseResponseError(f"Bronze hash collision for {key}")
+            return None
+        if self.matches_legacy_version(key, raw_job):
             return None
         return self.bronze_storage.save(key, raw_job)
 

@@ -25,7 +25,6 @@ from models.job_posting import (
 from storage.base import BaseStorage
 from utils.checkpoint import CheckpointManager
 from utils.config import Config
-from utils.hashing import stable_json_hash
 
 
 class WorkdayExtractor(PublicATSExtractor):
@@ -213,7 +212,7 @@ class WorkdayExtractor(PublicATSExtractor):
         if external_id is None:
             raise ATSResponseError("Workday job has no stable identifier")
         safe_id = external_id.strip("/").replace("/", "_")
-        return f"{self.source_name}/{self.storage_scope}/{safe_id}/{stable_json_hash(raw_job)}"
+        return f"{self.source_name}/{self.storage_scope}/{safe_id}/{self.version_hash(raw_job)}"
 
 
 __all__ = ["WorkdayExtractor"]
