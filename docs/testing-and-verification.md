@@ -217,7 +217,7 @@ counts in the PR body.
 | A dead board's postings stay current | A disabled (dead) board's postings stay ACTIVE because the lifecycle never ages a target without successful evidence; they are listed via `disabled_targets`/`board_health` but not retired — decide retirement rule before the panel window | Planned |
 | A new board is broken from day one | `scripts/check_board.py` dry run before a board is added: answers, posting count, some US postings | In place: `tests/test_check_board.py` runs mocked ok, 404, empty and no-US boards (exit 0, 1, 1, 1; reasons `board did not answer`, `no postings`, `no US postings`) and asserts the ok board costs one request and nothing is written under the configured data dir |
 | Trends move because the employer list changed | Trend panel = targets added before the window started that succeeded on ≥ 90% of runs in it; trend code refuses mixed-cohort windows | Planned (Part B/F) |
-| Scale breaks the run | 50-board dry run measures run time; a cohort whose estimate exceeds 100 minutes is split before it is enabled | Planned (Part B) |
+| Scale breaks the run | 50-board dry run measures run time; a cohort whose estimate exceeds 100 minutes is split before it is enabled. The dry run uses the `targets_file` dispatch input, which replaces `extractors.yaml` and pushes like a normal run, so the file must include the current targets; a Bronze route with no configured target is a named processing failure (`tests/test_phenom_extractor.py::test_bronze_route_without_a_configured_target_is_a_named_failure`) | Planned (Part B) |
 | The agent reads stale boards | `manifest.json` lists each target's last successful run | Planned (Part D) |
 
 ## 8. Cleanliness checks

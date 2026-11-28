@@ -17,6 +17,10 @@ on:
         description: "Override postings per employer (blank = configured limit)"
         type: string
         default: ""
+      # targets_file replaces config/extractors.yaml for this run. It is not a sandbox: the run
+      # processes, rebuilds Gold and pushes to jmip-data as usual. The file must include the
+      # current targets too, or their Bronze routes fail processing; boards listed only in the
+      # file keep their postings in Silver afterwards (panel candidates). See README.
       targets_file:
         description: "Targets file relative to the repository checkout, e.g. for a dry run (blank = config/extractors.yaml)"
         type: string
