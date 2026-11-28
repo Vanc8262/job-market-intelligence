@@ -224,7 +224,9 @@ any working directory.
 `collection.yaml` splits sources into two modes. Census sources (Greenhouse, Lever, Ashby)
 publish whole boards, so the market-wide census lists every posting on a board up to the
 census cap. Queried sources (Workday, Phenom, NextEra) only answer searches, so they are
-collected with the nine named market queries, round-robin, up to the queried cap.
+collected with the nine named market queries, round-robin, up to the queried cap
+(50 per target for now; the design target of 150 waits until a 50-board dry run shows the
+daily run fits in 120 minutes).
 
 **Private watchlist.** Employers tracked for the owner but kept out of the public market live
 only in the data repository, `<jmip-data>/config/watchlist.yaml` (same fields as

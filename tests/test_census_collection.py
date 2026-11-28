@@ -84,7 +84,7 @@ def queried_lever_config(monkeypatch: pytest.MonkeyPatch) -> Config:
 
 def test_configured_census_cap_is_2000() -> None:
     limits = Config().collection.per_target_limit
-    assert (limits.census, limits.queried) == (2000, 150)
+    assert (limits.census, limits.queried) == (2000, 50)
 
 
 def test_census_target_searches_once_with_empty_query_and_fetches_every_reference(

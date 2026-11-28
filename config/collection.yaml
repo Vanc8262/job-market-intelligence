@@ -10,7 +10,9 @@ census_sources: [greenhouse, lever, ashby]
 queried_sources: [workday, phenom, nextera]
 per_target_limit:
   census: 2000
-  queried: 150
+  # Van 2026-11-28: stays 50 until the 50-board dry run shows the daily run fits in 120 minutes;
+  # design target 150.
+  queried: 50
 # A board whose search answers HTTP 404 this many runs in a row is disabled (skipped, listed
 # in the run summary) until its added_on in extractors.yaml changes.
 disable_after_404s: 3
