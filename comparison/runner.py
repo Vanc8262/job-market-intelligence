@@ -89,7 +89,7 @@ class ApplicationComparisonRunner:
         postings = self._current_postings()
         frequencies, corpus_size = document_frequencies(postings)
         settings = self.config.comparison
-        vocabulary = RequirementVocabulary(settings)
+        vocabulary = RequirementVocabulary(settings, self.config.requirements)
         jobs: dict[str, object] = {}
         for posting in postings:
             if job_ids is not None and posting.metadata.job_id not in job_ids:
@@ -112,7 +112,13 @@ class ApplicationComparisonRunner:
                 "name": "application_comparison",
                 "phase": "6.3",
                 "version": settings.version,
-                "settings_hash": stable_json_hash(settings.model_dump(mode="json"))[:16],
+                "requirements_version": vocabulary.requirements.version,
+                "settings_hash": stable_json_hash(
+                    {
+                        "comparison": settings.model_dump(mode="json"),
+                        "requirements": vocabulary.requirements.model_dump(mode="json"),
+                    }
+                )[:16],
             },
             "resume": {
                 "resume_version_id": extraction.resume_version_id,

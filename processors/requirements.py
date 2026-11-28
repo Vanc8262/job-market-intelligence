@@ -20,9 +20,9 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from comparison.vocabulary import RequirementVocabulary
 from models.job_posting import JobPosting
-from utils.config import ComparisonGraduationConfig
+from processors.requirement_vocabulary import RequirementsVocabulary
+from utils.config import RequirementsGraduationConfig
 
 REQUIRED_HEADINGS = re.compile(
     r"requir|qualif|what you('|’)?ll (need|bring)|what you need|what you bring|you have|"
@@ -268,12 +268,12 @@ def _lines(text: str) -> list[str]:
 
 
 def requirement_lines(
-    posting: JobPosting, vocabulary: RequirementVocabulary | None = None
+    posting: JobPosting, vocabulary: RequirementsVocabulary | None = None
 ) -> list[tuple[str, bool]]:
     """Return (line, required) pairs for the posting's requirement sections.
 
     ``vocabulary`` adds the configured boilerplate rules (``boilerplate`` in
-    ``config/comparison.yaml``): phrases that are never requirements, lines that end a
+    ``config/requirements.yaml``): phrases that are never requirements, lines that end a
     requirements section, and joining soft-wrapped continuation lines.
     """
     description = posting.description
@@ -356,7 +356,7 @@ def requirement_lines(
 def named_items(
     text: str,
     skills_in_text: Callable[[str], list[str]],
-    vocabulary: RequirementVocabulary | None,
+    vocabulary: RequirementsVocabulary | None,
 ) -> list[str]:
     """Return the specific products a line names before "or comparable/similar/other"."""
     comparable = COMPARABLE.search(text)
@@ -399,7 +399,7 @@ def _phrase_after(suffix: str, phrases: list[str]) -> bool:
     return any(re.match(rf"{re.escape(phrase.casefold())}\b", words) for phrase in phrases)
 
 
-def graduation_windows(text: str, rules: ComparisonGraduationConfig) -> list[tuple[int, int]]:
+def graduation_windows(text: str, rules: RequirementsGraduationConfig) -> list[tuple[int, int]]:
     """Return the graduation terms a line names as month-index windows.
 
     "December 2027 or Spring 2028" -> [Dec 2027, Jan-May 2028] with the configured
@@ -456,11 +456,11 @@ def classify(
     text: str,
     required: bool,
     skills_in_text: Callable[[str], list[str]],
-    vocabulary: RequirementVocabulary | None = None,
+    vocabulary: RequirementsVocabulary | None = None,
 ) -> Requirement:
     """Decide what a requirement line asks for."""
     if vocabulary is not None and GRADUATION.search(text):
-        rules = vocabulary.settings.graduation
+        rules = vocabulary.requirements.graduation
         windows = graduation_windows(text, rules) if rules.enabled else []
         if windows:
             return Requirement(
@@ -537,7 +537,7 @@ def extract_requirements(
     skills_in_text: Callable[[str], list[str]],
     *,
     limit: int = 40,
-    vocabulary: RequirementVocabulary | None = None,
+    vocabulary: RequirementsVocabulary | None = None,
 ) -> list[Requirement]:
     """Return the posting's classified requirements (at most ``limit``)."""
     seen: set[str] = set()

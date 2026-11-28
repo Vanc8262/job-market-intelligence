@@ -177,7 +177,7 @@ Rules that keep the estimate honest:
 | Normalize | Taxonomy tests for skills, titles, families, locations, salary | In place |
 | Normalize | New families (`data_analytics`, `security`, `infrastructure`, and the non-technical coarse families) each get positive and negative title examples; `other` share on a real snapshot reported in the PR (was 35%) | Planned (Part B) |
 | Normalize | `technical_families` in `config/collection.yaml` matches the families in `titles.yaml` (validator) | Planned (Part B) |
-| Requirements | Line finding and kind classification keep their regression tests when moved to `processors/requirements.py`; same outputs on a fixed fixture set before and after the move | Planned (Part A2) |
+| Requirements | Line finding and kind classification run from `processors/requirements.py` and `config/requirements.yaml` with no comparison settings (`test_requirements.py`); identical output before and after the move on 48 real postings | In place (Part A2) |
 | Gold | Market summaries count only active, US, technical-family, non-watchlist postings; a fixture with one of each excluded kind proves it | Planned (Part B/F) |
 | Gold | `skills/weekly.json`: hand-computed counts and shares on a small synthetic panel | Planned (Part F) |
 | Feed | Every line validates against `gold/feed/schema.json`; `manifest.json` row count equals the lines written; files sorted by `job_id`; no field outside the public list | Planned (Part D) |

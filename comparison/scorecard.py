@@ -34,10 +34,10 @@ import numpy as np
 from bayesian.beta import posterior
 from comparison.compare import ResumeView, assess_requirement
 from comparison.labels import LabelAction, RequirementLabel, RequirementVerdict
-from comparison.requirements import classify
 from comparison.review_queue import QUEUE_VERDICTS, build_queue
 from comparison.vocabulary import RequirementVocabulary
 from processors import JobPostingNormalizer
+from processors.requirements import classify
 from profiles.profile_source import approved_resume_extraction
 from profiles.service import ResumeIngestionService
 from utils.config import Config, LabelsConfig
@@ -282,7 +282,7 @@ def resume_judge(config: Config, private_root: Path) -> tuple[Judge | None, str 
     text = service.extracted_text(extraction.resume_version_id, extraction.text_sha256)
     resume = ResumeView.from_facts(extraction.facts, text)
     settings = config.comparison
-    vocabulary = RequirementVocabulary(settings)
+    vocabulary = RequirementVocabulary(settings, config.requirements)
     skills_in_text = JobPostingNormalizer(config).skills_in_text
 
     def judge(requirement: str, required: bool) -> str:

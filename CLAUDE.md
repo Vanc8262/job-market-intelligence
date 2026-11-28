@@ -98,14 +98,18 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 
 ## Phase 6.3 application comparison (`comparison/`)
 
-- `requirements.py`: finds requirement lines (Lever qualifications → heading sections →
-  cue-sentence fallback), tags required/preferred, filters boilerplate (EEO,
-  accommodation, perks, scam warnings, plus `boilerplate` phrases/section breaks in
-  `comparison.yaml`), rejoins wrapped continuation lines, and classifies each line: `skill`, `concept`,
-  `degree` (incl. field-of-study lines), `years`, `graduation`, `trait` (self-assess, not scored),
-  `text`. `named_items()` extracts products before "or comparable / or another …".
-- `vocabulary.py`: compiles `config/comparison.yaml` concepts, fields of study (grouped
-  for "related field"), traits, synonym groups; light stemmer `stem()`.
+- `processors/requirements.py` (posting side, kept after the refocus): finds requirement
+  lines (Lever qualifications → heading sections → cue-sentence fallback), tags
+  required/preferred, filters boilerplate (EEO, accommodation, perks, scam warnings, plus
+  `boilerplate` phrases/section breaks in `config/requirements.yaml`), rejoins wrapped
+  continuation lines, and classifies each line: `skill`, `concept`, `degree` (incl.
+  field-of-study lines), `years`, `graduation`, `trait` (self-assess, not scored), `text`.
+  `named_items()` extracts products before "or comparable / or another …".
+- `processors/requirement_vocabulary.py`: `RequirementsVocabulary` compiles
+  `config/requirements.yaml` concepts (posting phrases), fields of study (grouped for
+  "related field"), traits, synonym groups, boilerplate; light stemmer `stem()`.
+- `comparison/vocabulary.py`: `RequirementVocabulary` adds each concept's resume evidence
+  (`concepts` in `comparison.yaml`: `resume` terms, degree `fields`).
 - `compare.py`: `assess_requirement()` (met/partial/missing with resume evidence),
   IDF-weighted keyword overlap, seniority, domain; `compare_posting()` combines them
   (requirements 0.45, keywords 0.30, seniority 0.15, domain 0.10, rescaled over present
@@ -132,11 +136,12 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
   stored comparison. Schema v2 adds `action` (label/withdraw), `source`, `sampled`, `note`;
   v1 lines read as drawer labels. `sampled` and the `queue` source are server-assigned only.
   Verdict `not_requirement` (⊘) marks a line the parser should not have picked up; read
-  models count it apart from agree/disagree, and it points at a `comparison.yaml` fix.
+  models count it apart from agree/disagree, and it points at a `requirements.yaml` fix.
   This is the Phase 7 labeled set.
 - `label_review.py`: Labels tab read model (`GET /api/labels`): newest label per line joined
   to `latest.json` as current/stale/orphaned/closed, plus the orphan alert from
-  `config/labels.yaml` (kept out of `comparison.yaml` so its settings hash is unaffected).
+  `config/labels.yaml` (kept out of `comparison.yaml` and `requirements.yaml` so the
+  comparison settings hash is unaffected).
   Drawer and queue labels are always counted separately.
 - `review_queue.py`: seeded, stratified (kind × verdict) random sample of comparison lines
   for unbiased labels (`GET/POST /api/labels/queue`). A queue label is accepted only for the
@@ -164,7 +169,8 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
   needs PyMC; tests inject stand-in samplers and run the real one when the `bayes` extra is
   installed (CI installs it).
 - When the owner reports a wrong ✓/◐/✗, fix it in the vocabulary/config first, add a
-  regression test in `tests/test_comparison.py` with the synthetic resume, and sanity
+  regression test in `tests/test_comparison.py` (or `tests/test_requirements.py` for a
+  line-finding fix) with the synthetic resume, and sanity
   check on real postings (counts by kind/status) before committing.
 
 ## Roadmap

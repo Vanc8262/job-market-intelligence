@@ -15,7 +15,7 @@ set by the server, never taken from the browser. Schema v1 lines read as drawer 
 Besides ✓/◐/✗, the owner can say a line is ``not_requirement``: the parser picked up
 text that is not a requirement at all (benefits, a company blurb). That is a verdict on
 extraction, not on matching, so read models count it apart from agree/disagree, and it
-points at a boilerplate or heading rule to fix in ``config/comparison.yaml``.
+points at a boilerplate or heading rule to fix in ``config/requirements.yaml``.
 """
 
 from __future__ import annotations
