@@ -33,8 +33,8 @@ from comparison.compare import ResumeView, assess_requirement
 from comparison.labels import LabelAction, RequirementLabel, RequirementVerdict
 from comparison.review_queue import QUEUE_VERDICTS, build_queue
 from comparison.vocabulary import RequirementVocabulary
+from labeling import agreement
 from labeling.agreement import GroupCount, weighted_rate
-from labeling.agreement import rate as labeling_rate
 from processors import JobPostingNormalizer
 from processors.requirements import classify
 from profiles.profile_source import approved_resume_extraction
@@ -86,8 +86,11 @@ def scored_labels(labels: Sequence[RequirementLabel], settings: LabelsConfig) ->
 def rate(
     agree: int, total: int, settings: LabelsConfig, *, key: str = "agree"
 ) -> dict[str, object]:
-    """Return counts and, once there are enough labels, the posterior summary."""
-    return labeling_rate(agree, total, settings.scorecard, key=key)
+    """Return counts and, once there are enough labels, the posterior summary.
+
+    ``labeling.agreement.rate`` with the Scorecard rules from ``config/labels.yaml``.
+    """
+    return agreement.rate(agree, total, settings.scorecard, key=key)
 
 
 def _agreement(items: Sequence[ScoredLabel], settings: LabelsConfig) -> dict[str, object]:

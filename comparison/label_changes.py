@@ -16,17 +16,18 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from comparison.labels import LabelAction, RequirementLabel, RequirementLabelStore
+from labeling import snapshots
 from labeling.snapshots import (
     complete_lines,
     prefix_hash,
-    prefix_matches,
     read_manifests,
     write_json_atomic,
 )
+from labeling.store import active, newest
 from utils.config import LabelsConfig
 
 SNAPSHOT_DIR = "snapshots"
@@ -134,46 +135,34 @@ def create_snapshot(
 ) -> tuple[dict[str, object], bool]:
     """Freeze the current log as a snapshot; return its manifest and whether it is new.
 
-    Saving twice without new labels returns the existing snapshot instead of a copy.
+    Saving twice without new labels returns the existing snapshot instead of a copy. The
+    manifest is ``labeling.snapshots.create_snapshot``'s, with requirement-label counts.
     """
+    folder = snapshot_dir(store)
     with store.lock:
-        lines = complete_lines(store.path)
-        labels = store.all()
-        digest = prefix_hash(lines, len(lines))
-        existing = next(
-            (item for item in list_snapshots(store) if item["log_sha256"] == digest), None
-        )
+        existing = snapshots.matching_snapshot(store.path, folder)
         if existing is not None:
             return existing, False
-        created = now or datetime.now(UTC)
-        newest: dict[tuple[str, str], RequirementLabel] = {}
-        for label in labels:
-            newest[(label.job_id, label.requirement)] = label
-        active = [label for label in newest.values() if label.action is LabelAction.LABEL]
-        manifest: dict[str, object] = {
-            "snapshot_id": f"{created:%Y%m%d-%H%M%S}-{digest[:12]}",
-            "created_at": created.isoformat(),
-            "log_lines": len(lines),
-            "log_sha256": digest,
-            "active_labels": len(active),
-            "withdrawn_lines": len(newest) - len(active),
-            "sampled_labels": sum(label.sampled for label in active),
-            "agree": sum(label.agrees is True for label in active),
-            "by_source": dict(Counter(label.source.value for label in active)),
-            "by_kind": dict(Counter(label.kind or "unknown" for label in active)),
+        labels = store.all()
+        current = list(active(labels).values())
+        details: dict[str, object] = {
+            "active_labels": len(current),
+            "withdrawn_lines": len(newest(labels)) - len(current),
+            "sampled_labels": sum(label.sampled for label in current),
+            "agree": sum(label.agrees is True for label in current),
+            "by_source": dict(Counter(label.source.value for label in current)),
+            "by_kind": dict(Counter(label.kind or "unknown" for label in current)),
             "by_corrected_status": dict(
-                Counter(label.corrected_status.value for label in active if label.corrected_status)
+                Counter(label.corrected_status.value for label in current if label.corrected_status)
             ),
             "label_model_versions": sorted(
-                {label.model_version for label in active if label.model_version}
+                {label.model_version for label in current if label.model_version}
             ),
             "comparison_model_version": (comparison_model or {}).get("version"),
             "labels_config_version": settings.version,
             "queue_seed": settings.queue.seed,
         }
-        folder = snapshot_dir(store)
-        folder.mkdir(parents=True, exist_ok=True)
-        write_json_atomic(folder / f"{manifest['snapshot_id']}.json", manifest)
+        manifest = snapshots.create_snapshot(store.path, folder, details=details, now=now)
     return manifest, True
 
 
@@ -202,11 +191,8 @@ def snapshot_labels(
     store: RequirementLabelStore, manifest: Mapping[str, object]
 ) -> list[RequirementLabel]:
     """Return the labels a verified snapshot froze, for reproducing a Phase 7 number."""
-    lines = complete_lines(store.path)
-    if not prefix_matches(lines, manifest):
-        raise ValueError("The label log no longer matches this snapshot")
-    count = int(str(manifest["log_lines"]))
-    return [RequirementLabel.model_validate_json(line) for line in lines[:count] if line.strip()]
+    lines = snapshots.snapshot_lines(store.path, manifest)
+    return [RequirementLabel.model_validate_json(line) for line in lines if line.strip()]
 
 
 def build_changes(

@@ -40,14 +40,15 @@ def weighted_rate(groups: Sequence[GroupCount], rules: LabelScorecardConfig) -> 
     usable = [g for g in groups if g.total > 0 and g.population > 0]
     population = sum(g.population for g in groups)
     covered = sum(g.population for g in usable)
+    total = sum(g.total for g in usable)
     result: dict[str, object] = {
         "groups_used": len(usable),
         "groups": len(groups),
         "coverage": round(covered / population, 4) if population else 0.0,
         "agree": sum(g.agree for g in usable),
-        "total": sum(g.total for g in usable),
+        "total": total,
     }
-    if not usable or int(str(result["total"])) < rules.minimum_labels:
+    if not usable or total < rules.minimum_labels:
         return result
     rng = np.random.default_rng(rules.seed)
     alpha0, beta0 = rules.prior

@@ -146,9 +146,16 @@ stored with `sampled=True`, Beta-Binomial agreement per group, a population-weig
 interval, and a replay of the current classifier over every labeled line. Snapshots freeze the
 log with a SHA-256 so a reported number can be reproduced.
 
-**In place:** the item-agnostic parts (seeded strata, weighted rates, snapshots) live in the
-`labeling/` package (`tests/test_labeling.py`). **Planned (refocus Part E):** pointing it at
-postings instead of requirement lines.
+**In place:** the item-agnostic parts live in the `labeling/` package: the `LabelItem`
+protocol (`key()`, `group()`), the schema v2 `LabelRecord` header and append-only `LabelStore`,
+the seeded queue with its head check (`build_queue`, `is_queue_head`), weighted rates, and
+`create_snapshot`. The requirement-line modules in `comparison/` are thin adapters over it.
+`tests/test_labeling.py` runs them on a toy posting item: only the group head is accepted,
+the store round-trips labels and withdrawals and skips a torn last line, schema v1 lines read
+as drawer labels, and a snapshot manifest verifies and stops verifying after an edit. The
+requirement tests (`test_requirement_labels.py`, `test_review_queue.py`, `test_scorecard.py`,
+`test_label_changes.py`) are unchanged, so the log and snapshot formats and API responses are
+too. **Planned (refocus Part E):** a posting item and record type on the same package.
 
 | Question per sampled posting | Metric | First target |
 | --- | --- | --- |
