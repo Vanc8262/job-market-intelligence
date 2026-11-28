@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import dataclasses
+import json
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +22,7 @@ from models.job_posting import (
 from processors import JobPostingNormalizer
 from processors.requirement_vocabulary import RequirementsVocabulary
 from processors.requirements import extract_requirements
+from tests.support.requirement_fixtures import FIXTURES, build_posting
 from utils.config import (
     ComparisonConcept,
     ComparisonConfig,
@@ -132,3 +135,44 @@ def test_comparison_concepts_must_exist_in_requirements() -> None:
         ComparisonConfig(concepts={"apis": ComparisonConcept(fields=["physics"])}).check_against(
             requirements
         )
+
+
+GOLDEN = Path(__file__).parent / "support" / "requirement_golden.json"
+
+
+def test_lifted_requirements_match_comparison_on_fixtures() -> None:
+    """Frozen output of comparison.requirements at the pre-lift commit (24eb5d4)."""
+    golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    config = Config()
+    skills_in_text = JobPostingNormalizer().skills_in_text
+    vocabularies = {
+        "plain": None,
+        "vocabulary": RequirementVocabulary(config.comparison),
+    }
+    assert set(golden) == set(FIXTURES)
+    for name, (text, qualifications) in FIXTURES.items():
+        job = build_posting(text, qualifications)
+        for label, vocabulary in vocabularies.items():
+            found = extract_requirements(job, skills_in_text, vocabulary=vocabulary)
+            assert [[r.text, r.required, r.kind] for r in found] == golden[name][label], (
+                name,
+                label,
+            )
+
+
+def test_requirements_vocabulary_builds_from_config() -> None:
+    config = Config().requirements
+    vocabulary = RequirementsVocabulary.from_config(config)
+
+    assert isinstance(vocabulary, RequirementsVocabulary)
+    assert vocabulary.requirements is config
+
+
+def test_comparison_requirements_import_path_still_works() -> None:
+    """comparison.requirements re-exports the lifted module until Task 15."""
+    from comparison import requirements as old
+    from processors import requirements as new
+
+    for name in new.__all__:
+        assert getattr(old, name) is getattr(new, name)
+    assert old.extract_requirements is new.extract_requirements

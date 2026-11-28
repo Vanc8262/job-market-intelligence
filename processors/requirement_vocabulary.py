@@ -114,6 +114,11 @@ def _any_of(patterns: list[str]) -> re.Pattern[str] | None:
 class RequirementsVocabulary:
     """Concept, field-of-study, trait, synonym and boilerplate matchers for postings."""
 
+    @classmethod
+    def from_config(cls, config: RequirementsConfig) -> RequirementsVocabulary:
+        """Build the vocabulary from ``config/requirements.yaml``."""
+        return cls(config)
+
     def __init__(self, requirements: RequirementsConfig) -> None:
         """Compile every vocabulary once."""
         self.requirements = requirements

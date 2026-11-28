@@ -6,7 +6,9 @@
 #   domain       - industries the posting works in that the resume also shows
 # The fit score is a transparent weighted average; Phase 8 stage B3 will later turn these
 # signals into a calibrated probability using your application outcomes.
-version: 1.5.8
+# 1.6.0: posting-side keys (concepts' posting phrases, fields, traits, synonyms,
+# boilerplate, graduation parsing) moved to config/requirements.yaml.
+version: 1.6.0
 weights:
   requirements: 0.45
   keywords: 0.30
