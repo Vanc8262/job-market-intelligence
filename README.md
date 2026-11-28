@@ -363,6 +363,12 @@ Collect Bronze only:
 .\.venv\Scripts\python.exe scripts\collect_candidates.py --skip-downstream
 ```
 
+Dry-run check of a Greenhouse, Lever, or Ashby board before adding it (writes nothing):
+
+```powershell
+.\.venv\Scripts\python.exe scripts\check_board.py greenhouse <token> --company-name "Name"
+```
+
 Run one query against selected extractors:
 
 ```powershell
