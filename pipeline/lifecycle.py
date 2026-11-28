@@ -181,10 +181,13 @@ class PostingLifecycleRunner:
         target_entries = {
             key: entry
             for key, entry in state.entries.items()
-            if entry.target_name == evidence.target_name
-            and entry.profile_name == evidence.profile_name
-            and (evidence.census or sorted(entry.query_names) == scope)
+            if entry.target_name == evidence.target_name and self._in_scope(entry, evidence, scope)
         }
+        for adopted in target_entries.values():
+            # Adopt entries recorded under an earlier profile or query scope, so a renamed
+            # profile or query set never orphans postings that are already tracked.
+            adopted.profile_name = evidence.profile_name
+            adopted.query_names = scope
 
         for reference, job_id in evidence.observations.items():
             posting = silver.get(job_id)
@@ -226,6 +229,7 @@ class PostingLifecycleRunner:
                 )
             else:
                 self._observe_entry(entry, posting, observed_at, collection_run_id, events)
+                entry.profile_name = evidence.profile_name
                 entry.query_names = scope
             silver[job_id] = self._save_observation(
                 posting,
@@ -289,6 +293,19 @@ class PostingLifecycleRunner:
                         previous_status=previous_status,
                     )
                 )
+
+    @staticmethod
+    def _in_scope(entry: LifecycleEntry, evidence: _TargetEvidence, scope: list[str]) -> bool:
+        """Return whether complete evidence for the entry's target covers the entry.
+
+        Census evidence covers the whole board. Queried evidence covers entries of its own
+        query scope, and entries recorded under another profile (a renamed profile or query
+        set), which have no other evidence that could ever age them. A narrower queried run
+        in the same profile leaves entries of other scopes alone.
+        """
+        if evidence.census or entry.profile_name != evidence.profile_name:
+            return True
+        return sorted(entry.query_names) == scope
 
     def _observe_entry(
         self,
