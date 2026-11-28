@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from datetime import date
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal, Self, TypeVar, cast
@@ -973,6 +974,11 @@ class CollectionConfig(BaseModel):
     census_sources: list[str] = Field(default_factory=list)
     queried_sources: list[str] = Field(default_factory=list)
     per_target_limit: PerTargetLimitConfig
+    # A board whose search answers 404 on this many runs in a row is disabled until re-added
+    # (gold/collection/board_health.json; a new added_on re-enables it).
+    disable_after_404s: int = Field(default=3, ge=1)
+    # Industry labels a target may carry (`industry` in extractors.yaml / watchlist.yaml).
+    industries: list[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]] = Field(min_length=1)
     # Empty means every enabled extractor target. Override with --target for staged runs.
     target_names: list[str] = Field(default_factory=list)
     queries: list[CandidateQueryConfig] = Field(min_length=1)
@@ -982,6 +988,8 @@ class CollectionConfig(BaseModel):
         """Reject repeated families or queries, no enabled query, or overlapping modes."""
         if len(self.technical_families) != len(set(self.technical_families)):
             raise ValueError("technical_families must be unique")
+        if len(self.industries) != len(set(self.industries)):
+            raise ValueError("industries must be unique")
         names = [query.name.casefold() for query in self.queries]
         if len(names) != len(set(names)):
             raise ValueError("collection query names must be unique")
@@ -1098,14 +1106,39 @@ class TitleTaxonomyConfig(BaseModel):
         return self
 
 
+WATCHLIST_COHORT = "watchlist"
+SizeBand = Literal["<200", "200-1k", "1k-10k", "10k+"]
+
+
 class ExtractorTargetBase(BaseModel):
-    """Fields shared by all configured extractor targets."""
+    """Fields shared by all configured extractor targets.
+
+    ``cohort`` names the batch a target was added in (``YYYY-MM-label``) so trend panels can
+    hold the employer list fixed; ``watchlist`` marks private targets from jmip-data that never
+    enter market estimates. Cohort targets need ``added_on``, ``industry`` and ``size_band``.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(..., min_length=1, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
     enabled: bool = True
     company_name: str | None = Field(default=None, min_length=1)
+    cohort: str = Field(..., pattern=r"^(\d{4}-\d{2}-[a-z0-9-]+|watchlist)$")
+    added_on: date | None = None
+    industry: str | None = Field(default=None, min_length=1)
+    size_band: SizeBand | None = None
+
+    @model_validator(mode="after")
+    def validate_cohort_metadata(self) -> Self:
+        """Require added_on, industry and size_band unless the target is on the watchlist."""
+        if self.cohort == WATCHLIST_COHORT:
+            return self
+        missing = [
+            field for field in ("added_on", "industry", "size_band") if getattr(self, field) is None
+        ]
+        if missing:
+            raise ValueError(f"target {self.name} in cohort {self.cohort} needs {missing}")
+        return self
 
 
 class GreenhouseTarget(ExtractorTargetBase):
@@ -1181,6 +1214,34 @@ class ExtractorTargetsConfig(BaseModel):
         return self
 
 
+def parse_watchlist(data: dict[str, Any]) -> ExtractorTargetsConfig:
+    """Validate a watchlist mapping (``targets:``), forcing ``cohort: watchlist`` on each entry."""
+    entries = data.get("targets") or []
+    if not isinstance(entries, list):
+        raise ValueError("watchlist targets must be a list")
+    forced = [
+        {**entry, "cohort": WATCHLIST_COHORT} if isinstance(entry, dict) else entry
+        for entry in entries
+    ]
+    return ExtractorTargetsConfig.model_validate({**data, "targets": forced})
+
+
+def validate_target_industries(
+    targets: ExtractorTargetsConfig, collection: CollectionConfig, filename: str
+) -> None:
+    """Raise ConfigError when a target names an industry not listed in collection.yaml."""
+    allowed = set(collection.industries)
+    unknown = sorted(
+        {
+            f"{target.name}: {target.industry}"
+            for target in targets.targets
+            if target.industry is not None and target.industry not in allowed
+        }
+    )
+    if unknown:
+        raise ConfigError(f"{filename} targets name industries not in collection.yaml: {unknown}")
+
+
 class Config:
     """Singleton configuration manager that lazily loads validated project settings."""
 
@@ -1219,6 +1280,7 @@ class Config:
         self._collection: CollectionConfig | None = None
         self._logging: GenericYamlConfig | None = None
         self._extractor_targets: ExtractorTargetsConfig | None = None
+        self._extractor_targets_path: Path | None = None
         self._initialized = True
 
     @property
@@ -1408,15 +1470,65 @@ class Config:
         return self._logging
 
     @property
+    def extractor_targets_path(self) -> Path:
+        """Return the public targets file: ``JMIP_EXTRACTOR_TARGETS_FILE`` or extractors.yaml.
+
+        A relative override resolves against the project root, like ``JMIP_PIPELINE_DATA_DIR``.
+        """
+        override = os.getenv("JMIP_EXTRACTOR_TARGETS_FILE", "").strip()
+        if not override:
+            return self._config_dir / "extractors.yaml"
+        return self._anchor(Path(override).expanduser())
+
+    @property
     def extractor_targets(self) -> ExtractorTargetsConfig:
-        """Return configured company and career-site extraction targets."""
-        if self._extractor_targets is None:
-            self._extractor_targets = self._validate(
-                ExtractorTargetsConfig,
-                self._read_yaml("extractors.yaml"),
-                "extractors.yaml",
-            )
+        """Return configured company and career-site extraction targets.
+
+        The public file may not hold watchlist targets (those live only in jmip-data), and every
+        industry must be listed in collection.yaml.
+        """
+        path = self.extractor_targets_path
+        if self._extractor_targets is None or self._extractor_targets_path != path:
+            targets = self._validate(ExtractorTargetsConfig, self._read_yaml_path(path), path.name)
+            watchlisted = [t.name for t in targets.targets if t.cohort == WATCHLIST_COHORT]
+            if watchlisted:
+                raise ConfigError(
+                    f"{path.name} may not contain cohort {WATCHLIST_COHORT} targets "
+                    f"(they belong in jmip-data config/watchlist.yaml): {watchlisted}"
+                )
+            validate_target_industries(targets, self.collection, path.name)
+            self._extractor_targets = targets
+            self._extractor_targets_path = path
         return self._extractor_targets
+
+    @property
+    def watchlist_path(self) -> Path | None:
+        """Return ``<JMIP_PIPELINE_DATA_DIR>/config/watchlist.yaml``, or None when unset."""
+        pipeline_dir = os.getenv("JMIP_PIPELINE_DATA_DIR", "").strip()
+        if not pipeline_dir:
+            return None
+        return self._anchor(Path(pipeline_dir).expanduser()) / "config" / "watchlist.yaml"
+
+    @property
+    def watchlist_targets(self) -> ExtractorTargetsConfig:
+        """Return the private watchlist targets (none when the path is unset or missing).
+
+        Read on every access (it is small) so a changed environment never serves a stale list.
+        """
+        path = self.watchlist_path
+        if path is None or not path.is_file():
+            return ExtractorTargetsConfig()
+        try:
+            targets = parse_watchlist(self._read_yaml_path(path))
+        except ValidationError as exc:
+            raise ConfigError(f"Configuration validation failed for {path.name}: {exc}") from exc
+        except ValueError as exc:
+            raise ConfigError(f"Invalid configuration in {path.name}: {exc}") from exc
+        validate_target_industries(targets, self.collection, path.name)
+        return targets
+
+    def _anchor(self, path: Path) -> Path:
+        return path if path.is_absolute() else self.project_root / path
 
     def reload(self) -> None:
         """Clear cached configuration so files are loaded again on next access."""
@@ -1438,10 +1550,15 @@ class Config:
         self._collection = None
         self._logging = None
         self._extractor_targets = None
+        self._extractor_targets_path = None
 
     def _read_yaml(self, filename: str) -> dict[str, Any]:
         """Read one YAML file from the configured config directory."""
-        path = self._config_dir / filename
+        return self._read_yaml_path(self._config_dir / filename)
+
+    @staticmethod
+    def _read_yaml_path(path: Path) -> dict[str, Any]:
+        """Read one YAML mapping from a path."""
         if not path.exists():
             raise ConfigError(f"Missing configuration file: {path}")
         try:

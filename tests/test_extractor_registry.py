@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import httpx
+import pytest
 from pydantic import ValidationError
 
 from extractors import (
@@ -16,8 +17,15 @@ from extractors import (
     WorkdayExtractor,
 )
 from storage import BronzeStorage
+from tests.support.targets import COHORT_FIELDS
 from utils.checkpoint import CheckpointManager
-from utils.config import Config, ExtractorTargetsConfig, SourcesConfig
+from utils.config import (
+    Config,
+    ConfigError,
+    ExtractorTargetsConfig,
+    SourceAccessPolicy,
+    SourcesConfig,
+)
 
 
 def configured_targets() -> ExtractorTargetsConfig:
@@ -26,18 +34,21 @@ def configured_targets() -> ExtractorTargetsConfig:
         {
             "targets": [
                 {
+                    **COHORT_FIELDS,
                     "name": "acme-greenhouse",
                     "source": "greenhouse",
                     "company_name": "Acme, Inc.",
                     "board_token": "acme",
                 },
                 {
+                    **COHORT_FIELDS,
                     "name": "acme-lever",
                     "source": "lever",
                     "company_name": "Acme, Inc.",
                     "site": "acme",
                 },
                 {
+                    **COHORT_FIELDS,
                     "name": "acme-ashby",
                     "source": "ashby",
                     "company_name": "Acme, Inc.",
@@ -45,6 +56,7 @@ def configured_targets() -> ExtractorTargetsConfig:
                     "include_unlisted": True,
                 },
                 {
+                    **COHORT_FIELDS,
                     "name": "acme-workday",
                     "source": "workday",
                     "company_name": "Acme, Inc.",
@@ -54,6 +66,7 @@ def configured_targets() -> ExtractorTargetsConfig:
                     "page_size": 10,
                 },
                 {
+                    **COHORT_FIELDS,
                     "name": "acme-nextera",
                     "source": "nextera",
                     "company_name": "Acme Energy",
@@ -61,6 +74,7 @@ def configured_targets() -> ExtractorTargetsConfig:
                     "site": "acme-energy",
                 },
                 {
+                    **COHORT_FIELDS,
                     "name": "acme-phenom",
                     "source": "phenom",
                     "company_name": "Acme, Inc.",
@@ -184,6 +198,7 @@ def test_registry_rejects_disabled_and_unknown_targets(tmp_path: Path) -> None:
         {
             "targets": [
                 {
+                    **COHORT_FIELDS,
                     "name": "disabled-lever",
                     "source": "lever",
                     "enabled": False,
@@ -218,6 +233,7 @@ def test_registry_never_automates_a_disallowed_source_policy(tmp_path: Path) -> 
         {
             "targets": [
                 {
+                    **COHORT_FIELDS,
                     "name": "manual-greenhouse",
                     "source": "greenhouse",
                     "enabled": False,
@@ -262,8 +278,8 @@ def test_target_names_must_be_unique_case_insensitively() -> None:
         ExtractorTargetsConfig.model_validate(
             {
                 "targets": [
-                    {"name": "Acme", "source": "lever", "site": "acme"},
-                    {"name": "acme", "source": "ashby", "job_board_name": "acme"},
+                    {**COHORT_FIELDS, "name": "Acme", "source": "lever", "site": "acme"},
+                    {**COHORT_FIELDS, "name": "acme", "source": "ashby", "job_board_name": "acme"},
                 ]
             }
         )
@@ -271,3 +287,188 @@ def test_target_names_must_be_unique_case_insensitively() -> None:
         assert "unique" in str(exc).casefold()
     else:
         raise AssertionError("target names must be unique")
+
+
+def write_yaml(path: Path, data: object) -> Path:
+    """Write one YAML fixture file, creating its folder."""
+    import yaml
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    return path
+
+
+def test_default_targets_carry_cohort_metadata() -> None:
+    targets = Config().extractor_targets.targets
+    industries = set(Config().collection.industries)
+
+    assert len(targets) == 18
+    assert {target.cohort for target in targets} == {"2026-10-original"}
+    for target in targets:
+        assert target.added_on is not None
+        assert target.industry in industries
+        assert target.size_band in {"<200", "200-1k", "1k-10k", "10k+"}
+
+
+def test_watchlist_targets_merge_with_cohort_watchlist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "jmip-data"
+    write_yaml(
+        data_dir / "config" / "watchlist.yaml",
+        {
+            "targets": [
+                # No cohort (forced to watchlist) and no added_on/industry/size_band.
+                {
+                    "name": "example-watch-greenhouse",
+                    "source": "greenhouse",
+                    "company_name": "Example Watch Co",
+                    "board_token": "examplewatch",
+                }
+            ]
+        },
+    )
+    monkeypatch.setenv("JMIP_PIPELINE_DATA_DIR", str(data_dir))
+    config = Config()
+
+    assert config.watchlist_path == data_dir / "config" / "watchlist.yaml"
+    registry = ExtractorRegistry(
+        config=config,
+        targets=configured_targets(),
+        bronze_storage=BronzeStorage(tmp_path / "bronze"),
+        checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+    )
+
+    assert registry.configured_names[-1] == "example-watch-greenhouse"
+    assert len(registry.configured_names) == len(configured_targets().targets) + 1
+    assert registry.cohort_for("example-watch-greenhouse") == "watchlist"
+    assert registry.is_watchlist_only("example-watch-greenhouse")
+    assert registry.is_watchlist("example-watch-greenhouse")
+    assert registry.cohort_for("acme-lever") == "2026-10-original"
+    assert not registry.is_watchlist_only("acme-lever")
+    assert not registry.is_watchlist("acme-lever")
+    assert isinstance(registry.create("example-watch-greenhouse"), GreenhouseExtractor)
+
+
+def test_missing_or_unset_watchlist_means_no_watchlist_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert Config().watchlist_path is None
+    assert Config().watchlist_targets.targets == []
+    monkeypatch.setenv("JMIP_PIPELINE_DATA_DIR", str(tmp_path / "empty-data"))
+    assert Config().watchlist_targets.targets == []
+
+
+def test_watchlist_cohort_entries_still_need_cohort_metadata_if_not_watchlist() -> None:
+    with pytest.raises(ValidationError, match="added_on"):
+        ExtractorTargetsConfig.model_validate(
+            {
+                "targets": [
+                    {
+                        "name": "acme-lever",
+                        "source": "lever",
+                        "site": "acme",
+                        "cohort": "2026-11-census",
+                    }
+                ]
+            }
+        )
+    with pytest.raises(ValidationError, match="cohort"):
+        ExtractorTargetsConfig.model_validate(
+            {"targets": [{"name": "acme-lever", "source": "lever", "site": "acme"}]}
+        )
+
+
+def test_watchlist_targets_obey_source_access_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "jmip-data"
+    write_yaml(
+        data_dir / "config" / "watchlist.yaml",
+        {"targets": [{"name": "watch-lever", "source": "lever", "site": "examplewatch"}]},
+    )
+    monkeypatch.setenv("JMIP_PIPELINE_DATA_DIR", str(data_dir))
+    source_config = Config().sources.model_copy(deep=True)
+    source_config.sources["lever"].access_policy = SourceAccessPolicy.MANUAL_IMPORT
+
+    with pytest.raises(ExtractorRegistryError, match="watch-lever.*access policy"):
+        ExtractorRegistry(
+            targets=ExtractorTargetsConfig(),
+            source_config=source_config,
+            bronze_storage=BronzeStorage(tmp_path / "bronze"),
+            checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+        )
+
+
+def test_public_targets_reject_watchlist_cohort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    targets_file = write_yaml(
+        tmp_path / "targets.yaml",
+        {
+            "targets": [
+                {
+                    "name": "example-watch-lever",
+                    "source": "lever",
+                    "site": "examplewatch",
+                    "cohort": "watchlist",
+                }
+            ]
+        },
+    )
+    monkeypatch.setenv("JMIP_EXTRACTOR_TARGETS_FILE", str(targets_file))
+
+    with pytest.raises(ConfigError, match="watchlist"):
+        _ = Config().extractor_targets
+
+
+def test_public_targets_reject_unknown_industry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    targets_file = write_yaml(
+        tmp_path / "targets.yaml",
+        {
+            "targets": [
+                {
+                    **COHORT_FIELDS,
+                    "name": "x",
+                    "source": "lever",
+                    "site": "x",
+                    "industry": "alchemy",
+                }
+            ]
+        },
+    )
+    monkeypatch.setenv("JMIP_EXTRACTOR_TARGETS_FILE", str(targets_file))
+
+    with pytest.raises(ConfigError, match="alchemy"):
+        _ = Config().extractor_targets
+
+
+def test_extractor_targets_file_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    targets_file = write_yaml(
+        tmp_path / "staged.yaml",
+        {"targets": [{**COHORT_FIELDS, "name": "staged-lever", "source": "lever", "site": "s"}]},
+    )
+    assert len(Config().extractor_targets.targets) == 18
+
+    monkeypatch.setenv("JMIP_EXTRACTOR_TARGETS_FILE", str(targets_file))
+    assert Config().extractor_targets_path == targets_file
+    assert [target.name for target in Config().extractor_targets.targets] == ["staged-lever"]
+
+    monkeypatch.setenv("JMIP_EXTRACTOR_TARGETS_FILE", "")
+    assert len(Config().extractor_targets.targets) == 18
+
+
+def test_no_watchlist_cohort_in_repo_config() -> None:
+    import re
+
+    config_dir = Path(__file__).resolve().parents[1] / "config"
+    pattern = re.compile(r"""cohort\s*:\s*["']?watchlist""", re.IGNORECASE)
+    offenders = [
+        path.relative_to(config_dir).as_posix()
+        for path in sorted(config_dir.rglob("*"))
+        if path.is_file() and pattern.search(path.read_text(encoding="utf-8", errors="ignore"))
+    ]
+    assert offenders == []
+    assert not (config_dir / "watchlist.yaml").exists()

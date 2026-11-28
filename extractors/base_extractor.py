@@ -342,3 +342,24 @@ class BaseExtractor(ABC):
 def is_rate_limited(error: Exception) -> bool:
     """Return whether a request failed with HTTP 429 after the shared retries."""
     return isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429
+
+
+def http_status(error: BaseException) -> int | None:
+    """Return the HTTP status of the first ``httpx.HTTPStatusError`` in an exception chain.
+
+    Walks ``__cause__`` then ``__context__``, so an adapter that wraps the HTTP error in its
+    own exception still reports the status. Returns None when no response status is found.
+    """
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, httpx.HTTPStatusError):
+            return current.response.status_code
+        current = current.__cause__ or current.__context__
+    return None
+
+
+def is_not_found(error: BaseException) -> bool:
+    """Return whether a request failed because the board or page answered HTTP 404."""
+    return http_status(error) == 404

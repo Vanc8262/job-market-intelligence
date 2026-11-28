@@ -11,6 +11,15 @@ queried_sources: [workday, phenom, nextera]
 per_target_limit:
   census: 2000
   queried: 150
+# A board whose search answers HTTP 404 this many runs in a row is disabled (skipped, listed
+# in the run summary) until its added_on in extractors.yaml changes.
+disable_after_404s: 3
+# Industry labels a target may carry (extractors.yaml and the private watchlist). Each
+# target's `industry` must be one of these.
+industries: [software, fintech, financial_services, healthcare, biotech_pharma,
+  energy_utilities, retail_ecommerce, media_entertainment, consulting_services,
+  manufacturing_industrial, security, transportation_logistics, telecom, education,
+  government_nonprofit, real_estate_construction, consumer, other]
 # Empty means every enabled extractor target. Override with --target for staged runs.
 target_names: []
 queries:

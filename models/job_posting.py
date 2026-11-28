@@ -247,6 +247,12 @@ class PostingMetadata(BaseModel):
     status: PostingStatus = PostingStatus.UNKNOWN
     is_active: bool = True
     tags: list[str] = Field(default_factory=list)
+    # Stamped by processing from the routed extractor target. ``watchlist`` marks a posting
+    # from a private watchlist target (or a public board also on the watchlist); such postings
+    # never enter market estimates. Neither field is part of content_hash or duplicate_hash,
+    # and Silver files written before they existed read with these defaults.
+    cohort: str = "2026-10-original"
+    watchlist: bool = False
 
     @model_validator(mode="after")
     def validate_dates_and_status(self) -> PostingMetadata:

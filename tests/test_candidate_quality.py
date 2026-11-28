@@ -26,6 +26,7 @@ from models.job_posting import (
 )
 from pipeline import CandidateCollectionRunner, DataQualityGateway
 from storage import BronzeStorage, GoldStorage, SilverStorage
+from tests.support.targets import COHORT_FIELDS
 from utils.checkpoint import CheckpointManager
 from utils.config import (
     DataQualityConfig,
@@ -68,7 +69,7 @@ def test_candidate_collection_round_robins_queries_and_deduplicates_fetches(
         return httpx.Response(200, json=by_id[request.url.path.rsplit("/", 1)[-1]])
 
     targets = ExtractorTargetsConfig.model_validate(
-        {"targets": [{"name": "acme-lever", "source": "lever", "site": "acme"}]}
+        {"targets": [{**COHORT_FIELDS, "name": "acme-lever", "source": "lever", "site": "acme"}]}
     )
     bronze = BronzeStorage(tmp_path / "bronze")
     gold = GoldStorage(tmp_path / "gold")
@@ -289,7 +290,7 @@ def rate_limit_runner(
 ) -> tuple[CandidateCollectionRunner, GoldStorage, httpx.Client]:
     """Build a one-target runner with no retry sleeps and a two-search 429 limit."""
     targets = ExtractorTargetsConfig.model_validate(
-        {"targets": [{"name": "acme-lever", "source": "lever", "site": "acme"}]}
+        {"targets": [{**COHORT_FIELDS, "name": "acme-lever", "source": "lever", "site": "acme"}]}
     )
     registry = ExtractorRegistry(
         targets=targets,

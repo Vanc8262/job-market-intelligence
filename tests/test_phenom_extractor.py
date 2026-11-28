@@ -11,6 +11,7 @@ from extractors import PhenomExtractor
 from extractors.ats_common import ATSResponseError
 from models.job_posting import EmploymentType, WorkplaceType
 from storage import BronzeStorage, SilverStorage
+from tests.support.targets import COHORT_FIELDS
 from utils.checkpoint import CheckpointManager
 from utils.config import Config, ExtractorTargetsConfig
 
@@ -163,6 +164,7 @@ def test_phenom_bronze_route_processes_into_silver(tmp_path: Path) -> None:
         {
             "targets": [
                 {
+                    **COHORT_FIELDS,
                     "name": "acme-phenom",
                     "source": "phenom",
                     "host": "https://careers.acme.example",

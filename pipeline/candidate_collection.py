@@ -9,8 +9,14 @@ from uuid import uuid4
 
 import httpx
 
-from extractors.base_extractor import ExtractionResult, SearchRequest, is_rate_limited
+from extractors.base_extractor import (
+    ExtractionResult,
+    SearchRequest,
+    is_not_found,
+    is_rate_limited,
+)
 from extractors.registry import ExtractorRegistry
+from pipeline.board_health import BoardHealth, BoardStatus
 from storage import GoldStorage
 from utils.config import CandidateQueryConfig, Config
 from utils.logger import log_event
@@ -59,11 +65,29 @@ class CandidateTargetOutcome:
     queries: list[CandidateQueryOutcome] = field(default_factory=list)
     result: ExtractionResult | None = None
     error: str | None = None
+    # The board answered 404 (every failed search, or the target-level error, was a 404).
+    not_found: bool = False
+    # Skipped without a request because board health disabled the target.
+    disabled: bool = False
 
     @property
     def succeeded(self) -> bool:
         """Return whether target construction and detail collection completed."""
         return self.result is not None and self.error is None
+
+    @property
+    def outcome(self) -> str:
+        """Return ``succeeded``, ``failed`` or ``skipped: disabled``."""
+        if self.disabled:
+            return "skipped: disabled"
+        return "succeeded" if self.succeeded else "failed"
+
+    @property
+    def board_status(self) -> BoardStatus:
+        """Return the board-health status this attempt records."""
+        if self.succeeded:
+            return "ok"
+        return "not_found" if self.not_found else "error"
 
     def summary(self) -> dict[str, object]:
         """Return a JSON-serializable target outcome."""
@@ -84,7 +108,9 @@ class CandidateTargetOutcome:
         return {
             "target": self.target_name,
             "source": self.source_name,
+            "outcome": self.outcome,
             "succeeded": self.succeeded,
+            "not_found": self.not_found,
             "references_discovered": self.references_discovered,
             "references_selected": self.references_selected,
             "discovered_references": self.discovered_references,
@@ -111,16 +137,23 @@ class CandidateCollectionResult:
     query_names: list[str]
     outcomes: list[CandidateTargetOutcome]
     output_paths: dict[str, Path] = field(default_factory=dict)
+    # Targets board health holds disabled after this run (skipped now or disabled by it).
+    disabled_targets: list[str] = field(default_factory=list)
 
     @property
     def targets_attempted(self) -> int:
-        """Return the number of configured targets attempted."""
-        return len(self.outcomes)
+        """Return the number of configured targets attempted (disabled ones are not)."""
+        return sum(not outcome.disabled for outcome in self.outcomes)
 
     @property
     def targets_failed(self) -> int:
         """Return targets that failed construction or detail collection."""
-        return sum(not outcome.succeeded for outcome in self.outcomes)
+        return sum(not outcome.succeeded and not outcome.disabled for outcome in self.outcomes)
+
+    @property
+    def targets_skipped_disabled(self) -> int:
+        """Return targets skipped because board health disabled them."""
+        return sum(outcome.disabled for outcome in self.outcomes)
 
     @property
     def search_attempts(self) -> int:
@@ -220,6 +253,8 @@ class CandidateCollectionResult:
             "targets_attempted": self.targets_attempted,
             "targets_succeeded": self.targets_attempted - self.targets_failed,
             "targets_failed": self.targets_failed,
+            "targets_skipped_disabled": self.targets_skipped_disabled,
+            "disabled_targets": self.disabled_targets,
             "search_attempts": self.search_attempts,
             "search_failures": self.search_failures,
             "searches_skipped": self.searches_skipped,
@@ -280,10 +315,27 @@ class CandidateCollectionRunner:
             queries=len(queries),
         )
 
-        outcomes = [
-            self._collect_target(target, queries, limit, client, active_run_id)
-            for target in targets
-        ]
+        health = BoardHealth(self.gold_storage, disable_after_404s=self.profile.disable_after_404s)
+        outcomes: list[CandidateTargetOutcome] = []
+        for target in targets:
+            added_on = self.registry.target(target).added_on
+            if health.is_disabled(target, added_on):
+                outcomes.append(self._disabled_outcome(target, active_run_id))
+                continue
+            outcome = self._collect_target(target, queries, limit, client, active_run_id)
+            entry = health.record(target, outcome.board_status, added_on, started_at.date())
+            if entry.disabled and outcome.board_status == "not_found":
+                log_event(
+                    "WARNING",
+                    "Target {target} disabled after {count} runs answering 404",
+                    component="candidate_collection",
+                    event="candidate_target_disabled",
+                    run_id=active_run_id,
+                    target=target,
+                    count=entry.consecutive_404s,
+                )
+            outcomes.append(outcome)
+        health.save()
         result = CandidateCollectionResult(
             run_id=active_run_id,
             profile_name=self.profile.profile_name,
@@ -293,6 +345,7 @@ class CandidateCollectionRunner:
             per_target_limits={"census": census_limit, "queried": queried_limit},
             query_names=[query.name for query in queries],
             outcomes=outcomes,
+            disabled_targets=health.disabled_targets(targets),
         )
         summary = result.summary()
         run_path = self.gold_storage.save(f"collection/runs/{active_run_id}", summary)
@@ -315,6 +368,25 @@ class CandidateCollectionRunner:
         )
         return result
 
+    def _disabled_outcome(self, target_name: str, run_id: str) -> CandidateTargetOutcome:
+        target = self.registry.target(target_name)
+        log_event(
+            "WARNING",
+            "Skipping disabled target {target} (its board answered 404 on consecutive runs)",
+            component="candidate_collection",
+            event="candidate_target_skipped_disabled",
+            source=target.source,
+            run_id=run_id,
+            target=target_name,
+        )
+        return CandidateTargetOutcome(
+            target_name=target_name,
+            source_name=target.source,
+            references_discovered=0,
+            references_selected=0,
+            disabled=True,
+        )
+
     def _collect_target(
         self,
         target_name: str,
@@ -329,6 +401,7 @@ class CandidateCollectionRunner:
         query_reference_sets: list[list[str]] = []
         seen: set[str] = set()
         source_name = "-"
+        search_errors: list[Exception] = []
         try:
             extractor = self.registry.create(target_name, client=client)
             source_name = extractor.source_name
@@ -374,6 +447,7 @@ class CandidateCollectionRunner:
                         )
                     )
                 except Exception as exc:
+                    search_errors.append(exc)
                     if is_rate_limited(exc):
                         # Each failure already waited out the retry backoff; past the limit,
                         # more searches only collect 429s and stretch the run toward its
@@ -422,6 +496,12 @@ class CandidateCollectionRunner:
                 result=extraction,
             )
         except Exception as exc:
+            # A dead board answers 404 to every search; one 404 among other errors is not that.
+            searches_404 = (
+                bool(search_errors)
+                and not any(query.succeeded for query in query_outcomes)
+                and all(is_not_found(error) for error in search_errors)
+            )
             return CandidateTargetOutcome(
                 target_name=target_name,
                 source_name=source_name,
@@ -430,6 +510,7 @@ class CandidateCollectionRunner:
                 discovered_references=references,
                 queries=query_outcomes,
                 error=str(exc),
+                not_found=is_not_found(exc) or searches_404,
             )
         finally:
             if extractor is not None:
