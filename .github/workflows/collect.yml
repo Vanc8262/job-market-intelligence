@@ -17,6 +17,10 @@ on:
         description: "Override postings per employer (blank = configured limit)"
         type: string
         default: ""
+      targets_file:
+        description: "Targets file relative to the repository checkout, e.g. for a dry run (blank = config/extractors.yaml)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -58,10 +62,16 @@ jobs:
         id: collect
         env:
           LIMIT: ${{ inputs.limit_per_target }}
+          TARGETS_FILE: ${{ inputs.targets_file }}
         run: |
           started=$(date +%s)
           args=()
           if [ -n "$LIMIT" ]; then args+=(--limit-per-target "$LIMIT"); fi
+          # Config resolves a relative path against the project root (this checkout).
+          if [ -n "$TARGETS_FILE" ]; then
+            export JMIP_EXTRACTOR_TARGETS_FILE="$TARGETS_FILE"
+            echo "Using targets file $TARGETS_FILE"
+          fi
           set +e
           python scripts/collect_candidates.py "${args[@]}" > "$RUNNER_TEMP/collect.json"
           code=$?
@@ -94,7 +104,19 @@ jobs:
             exit 0
           fi
           git commit -q -m "Collection $(date -u +%Y-%m-%dT%H:%MZ) (${{ github.event_name }})"
-          git push -q origin HEAD:main
+          # Another push (a manual run, a local sync) may land first: rebase onto it and retry.
+          # Commands inside `if` conditions do not trip the shell's -e option.
+          for attempt in 1 2 3; do
+            if git fetch -q origin main && git rebase -q origin/main && git push -q origin HEAD:main; then
+              echo "Pushed on attempt $attempt."
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            echo "Push attempt $attempt failed; retrying."
+            sleep $(( attempt * 5 ))
+          done
+          echo "::error::Could not push collected data to jmip-data after 3 attempts"
+          exit 1
 
       - name: Fail if collection reported problems
         if: steps.collect.outputs.exit_code != '0'

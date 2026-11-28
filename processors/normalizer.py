@@ -24,12 +24,21 @@ _SALARY_AMOUNT_PATTERN = re.compile(
 )
 
 
+_LOCATION_SEPARATORS = re.compile(r"[,;/|()\[\]\-\u2013\u2014]")
+
+
+def _is_letter_code(value: str) -> bool:
+    """Return whether ``value`` is a two- or three-letter country code such as US or GBR."""
+    return 2 <= len(value) <= 3 and value.isascii() and value.isalpha()
+
+
 class JobPostingNormalizer:
     """Normalize canonical fields using the project's YAML taxonomies."""
 
     def __init__(self, config: Config | None = None) -> None:
         """Initialize with the shared configuration manager."""
         self.config = config or Config()
+        self._country_forms: dict[str, str] | None = None
 
     def normalize(self, posting: JobPosting) -> JobPosting:
         """Return a deeply copied posting with normalized canonical fields."""
@@ -123,20 +132,22 @@ class JobPostingNormalizer:
             else:
                 workplace_type = WorkplaceType.ONSITE
 
-        countries = self._configured_countries(config)
-        if raw:
-            for configured_country in countries:
-                if self._contains_phrase(raw, configured_country):
-                    country = country or configured_country
-                    break
+        country_source = location.country_source
+        if country is not None:
+            country = self._canonical_country(country)
+            country_source = country_source or "stated"
+        elif raw:
+            country = self._country_in_text(raw, config)
+            country_source = "matched" if country else None
 
         if raw and (city is None or region is None):
             geographic = self._remove_workplace_terms(raw, config)
             parts = [part.strip() for part in geographic.split(",") if part.strip()]
             if len(parts) >= 2:
-                final_part = parts[-1]
-                if any(final_part.casefold() == item.casefold() for item in countries):
-                    country = country or final_part
+                final_country = self._country_token(parts[-1])
+                if final_country is not None:
+                    if country is None:
+                        country, country_source = final_country, "matched"
                     city = city or parts[0]
                     if len(parts) >= 3:
                         region = region or parts[1]
@@ -144,22 +155,102 @@ class JobPostingNormalizer:
                     city = city or parts[0]
                     region = region or parts[1]
             elif len(parts) == 1 and not self._only_workplace_term(parts[0], config):
-                if any(parts[0].casefold() == item.casefold() for item in countries):
-                    country = country or parts[0]
+                single_country = self._country_token(parts[0])
+                if single_country is not None:
+                    if country is None:
+                        country, country_source = single_country, "matched"
                 else:
                     city = city or parts[0]
 
+        if country is None and region is not None:
+            subdivision_country = self._subdivision_country(region)
+            if subdivision_country is not None:
+                country, country_source = subdivision_country, "matched"
         if country is None and (city or region):
             country = self._optional_clean_text(config.get("default_country"))
+            country_source = "default" if country else None
         return location.model_copy(
             update={
                 "raw": raw,
                 "city": city,
                 "region": region,
                 "country": country,
+                "country_source": country_source if country else None,
                 "workplace_type": workplace_type,
             }
         )
+
+    def _country_lookup(self) -> dict[str, str]:
+        """Return every configured country form (casefolded) mapped to its canonical name."""
+        if self._country_forms is None:
+            forms: dict[str, str] = {}
+            for canonical in self._country_order():
+                forms.setdefault(canonical.casefold(), canonical)
+            for canonical, aliases in self.config.locations.country_aliases.items():
+                for alias in aliases:
+                    forms.setdefault(alias.strip().casefold(), canonical)
+            self._country_forms = forms
+        return self._country_forms
+
+    def _country_order(self) -> list[str]:
+        """Canonical countries in match order: default, configured regions, then aliases."""
+        locations = self.config.locations
+        countries: list[str] = []
+        if locations.default_country:
+            countries.append(self._clean_text(locations.default_country))
+        for values in locations.regions.values():
+            for value in values:
+                self._append_unique(countries, self._clean_text(value))
+        for canonical in locations.country_aliases:
+            self._append_unique(countries, canonical)
+        return countries
+
+    def _canonical_country(self, value: str) -> str:
+        """Canonicalize a stated country by its whole value, ignoring case."""
+        return self._country_lookup().get(value.casefold(), value)
+
+    def _country_token(self, token: str) -> str | None:
+        """Return the country one location part names, or None.
+
+        Names and dotted forms compare case-insensitively; letter codes must be the whole
+        part in uppercase, and state or province codes ("CA") are never countries here.
+        """
+        value = token.strip(" .-()")
+        if not value:
+            return None
+        if _is_letter_code(value):
+            if not value.isupper() or self._subdivision_country(value) is not None:
+                return None
+            return self._country_lookup().get(value.casefold())
+        return self._country_lookup().get(token.strip(" -()").casefold())
+
+    def _country_in_text(self, raw: str, config: Mapping[str, Any]) -> str | None:
+        """Find a configured country in raw location text (see LocationsConfig)."""
+        text = raw
+        for place in self.config.locations.non_country_places:
+            text = re.sub(
+                rf"(?<![A-Za-z0-9]){re.escape(place)}(?![A-Za-z0-9])", " ", text, flags=re.I
+            )
+        tokens = {
+            self._remove_workplace_terms(part, config).strip(" .")
+            for part in _LOCATION_SEPARATORS.split(text)
+        }
+        aliases = self.config.locations.country_aliases
+        for canonical in self._country_order():
+            for form in [canonical, *aliases.get(canonical, [])]:
+                if _is_letter_code(form):
+                    if form in tokens and self._subdivision_country(form) is None:
+                        return canonical
+                elif self._contains_phrase(text, form):
+                    return canonical
+        return None
+
+    def _subdivision_country(self, code: str) -> str | None:
+        """Return the country whose state or province code ``code`` is (exact uppercase)."""
+        for country, codes in self.config.locations.subdivision_codes.items():
+            if code in codes:
+                return country
+        return None
 
     def _normalize_salary(self, salary: SalaryInfo) -> SalaryInfo:
         salary_config = self.config.salary.model_dump()
@@ -312,17 +403,6 @@ class JobPostingNormalizer:
     @classmethod
     def _only_workplace_term(cls, value: str, config: Mapping[str, Any]) -> bool:
         return not cls._remove_workplace_terms(value, config)
-
-    @classmethod
-    def _configured_countries(cls, config: Mapping[str, Any]) -> list[str]:
-        countries: list[str] = []
-        default = cls._optional_clean_text(config.get("default_country"))
-        if default:
-            countries.append(default)
-        for values in cls._mapping(config.get("regions")).values():
-            for country in cls._strings(values):
-                cls._append_unique(countries, country)
-        return countries
 
     def skills_in_text(self, text: str) -> list[str]:
         """Return taxonomy skills mentioned in ``text``, in taxonomy order.

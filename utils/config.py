@@ -457,6 +457,11 @@ class DataQualityThresholds(BaseModel):
     skill_coverage: float = Field(default=0.50, ge=0, le=1)
     maximum_invalid_silver_rate: float = Field(default=0.01, ge=0, le=1)
     maximum_extraction_failure_rate: float = Field(default=0.05, ge=0, le=1)
+    # Share of market records whose country was stated by the source or matched in the
+    # location text (not filled from default_country); the US market filter needs it.
+    known_country_coverage: float = Field(default=0.0, ge=0, le=1)
+    # Duplicates / (market records + duplicates).
+    maximum_duplicate_share: float = Field(default=1.0, ge=0, le=1)
 
 
 class BayesianDiagnosticsConfig(BaseModel):
@@ -927,6 +932,57 @@ class LifecycleConfig(BaseModel):
     update_silver_status: bool = True
 
 
+class LocationsConfig(BaseModel):
+    """Location normalization: workplace keywords, configured countries and country aliases.
+
+    ``country_aliases`` maps a canonical country name to the other forms sources use for it
+    (ISO-2, ISO-3, "U.S.A."). A stated country is canonicalized by matching its whole value
+    case-insensitively. In raw location text, names and dotted forms match as whole phrases,
+    while letter codes (``US``, ``GBR``) match only as an entire uppercase token between
+    separators. ``subdivision_codes`` maps a country to its two-letter state or province
+    codes (``CA``, ``IN``, ``ON``): those are never read as a country code from raw text, and
+    a "City, ST" region part that is one of them gives that country.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: str = Field(default="1.0.0", min_length=1, max_length=20)
+    default_country: str | None = "United States"
+    remote_keywords: list[str] = Field(default_factory=list)
+    hybrid_keywords: list[str] = Field(default_factory=list)
+    regions: dict[str, list[str]] = Field(default_factory=dict)
+    major_markets: list[str] = Field(default_factory=list)
+    country_aliases: dict[str, list[str]] = Field(default_factory=dict)
+    subdivision_codes: dict[str, list[str]] = Field(default_factory=dict)
+    non_country_places: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_aliases(self) -> LocationsConfig:
+        """Each alias names exactly one country, and subdivision codes are two letters."""
+        owners: dict[str, str] = {}
+        for canonical, aliases in self.country_aliases.items():
+            for value in [canonical, *aliases]:
+                key = value.strip().casefold()
+                if not key:
+                    raise ValueError(f"country_aliases.{canonical} contains an empty alias")
+                owner = owners.setdefault(key, canonical)
+                if owner != canonical:
+                    raise ValueError(
+                        f"country alias {value!r} is listed for both {owner} and {canonical}"
+                    )
+        seen: dict[str, str] = {}
+        for country, codes in self.subdivision_codes.items():
+            if country not in self.country_aliases:
+                raise ValueError(f"subdivision_codes country {country!r} is not in country_aliases")
+            for code in codes:
+                if len(code) != 2 or not code.isalpha() or not code.isupper():
+                    raise ValueError(f"subdivision code {code!r} must be two uppercase letters")
+                owner = seen.setdefault(code, country)
+                if owner != country:
+                    raise ValueError(f"subdivision code {code} is listed for {owner} and {country}")
+        return self
+
+
 class GenericYamlConfig(BaseModel):
     """Validated wrapper for extensible YAML configuration files."""
 
@@ -1308,7 +1364,7 @@ class Config:
         self._lifecycle: LifecycleConfig | None = None
         self._companies: GenericYamlConfig | None = None
         self._salary: GenericYamlConfig | None = None
-        self._locations: GenericYamlConfig | None = None
+        self._locations: LocationsConfig | None = None
         self._titles: TitleTaxonomyConfig | None = None
         self._collection: CollectionConfig | None = None
         self._logging: GenericYamlConfig | None = None
@@ -1464,11 +1520,11 @@ class Config:
         return self._companies
 
     @property
-    def locations(self) -> GenericYamlConfig:
+    def locations(self) -> LocationsConfig:
         """Return location normalization configuration."""
         if self._locations is None:
             self._locations = self._validate(
-                GenericYamlConfig, self._read_yaml("locations.yaml"), "locations.yaml"
+                LocationsConfig, self._read_yaml("locations.yaml"), "locations.yaml"
             )
         return self._locations
 

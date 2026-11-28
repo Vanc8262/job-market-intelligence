@@ -159,3 +159,17 @@ def test_board_without_us_postings_fails(capsys: pytest.CaptureFixture[str]) -> 
     assert report["posting_count"] == 2
     assert report["us_posting_count"] == 0
     assert report["reasons"] == ["no US postings"]
+
+
+def test_default_country_is_not_counted_as_us(capsys: pytest.CaptureFixture[str]) -> None:
+    # "Lagos" names no configured country, so the US comes only from default_country.
+    jobs = [greenhouse_job(1, "Lagos"), greenhouse_job(2, "Austin, US")]
+    code, report, _ = run(
+        capsys,
+        ["greenhouse", "acme", "--company-name", "Acme"],
+        lambda _r: httpx.Response(200, json={"jobs": jobs}),
+    )
+
+    assert code == 0
+    assert report["posting_count"] == 2
+    assert report["us_posting_count"] == 1

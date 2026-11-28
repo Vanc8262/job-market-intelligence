@@ -151,6 +151,7 @@ def quality_posting(job_id: str) -> JobPosting:
         location=LocationInfo(
             raw="Remote - United States",
             country="United States",
+            country_source="stated",
             workplace_type=WorkplaceType.REMOTE,
         ),
         description=DescriptionInfo(
@@ -292,6 +293,77 @@ def test_bayesian_gate_reports_and_can_decide(tmp_path: Path) -> None:
 
     assert enforced.decision_basis == "bayesian"
     assert enforced.passed is True
+
+
+def with_thresholds(gateway: DataQualityGateway, **updates: float) -> None:
+    """Replace some thresholds on the gateway's quality config."""
+    gateway.quality = gateway.quality.model_copy(
+        update={"thresholds": gateway.quality.thresholds.model_copy(update=updates)}
+    )
+
+
+def test_known_country_coverage_counts_only_stated_or_matched_countries(tmp_path: Path) -> None:
+    gateway, silver, _ = build_quality_gateway(tmp_path)
+    with_thresholds(gateway, known_country_coverage=0.6)
+    sources = ["stated", "matched", "default", None]
+    for index, source in enumerate(sources):
+        posting = quality_posting(f"job-{index}")
+        posting.location.country_source = source  # type: ignore[assignment]
+        silver.save(f"fixture/job-{index}", posting)
+
+    failing = gateway.run(collection_summary=collection_summary())
+    metric = {item.name: item for item in failing.metrics}["known_country_coverage"]
+
+    assert (metric.numerator, metric.denominator, metric.value) == (2, 4, 0.5)
+    assert "known_country_coverage" in [item.name for item in failing.failed_metrics]
+
+    with_thresholds(gateway, known_country_coverage=0.5)
+    assert gateway.run(collection_summary=collection_summary()).passed is True
+
+
+def test_duplicate_share_counts_duplicates_against_market_records(tmp_path: Path) -> None:
+    gateway, silver, gold = build_quality_gateway(tmp_path)
+    with_thresholds(gateway, maximum_duplicate_share=0.25)
+    for index in range(3):
+        silver.save(f"fixture/job-{index}", quality_posting(f"job-{index}"))
+    duplicate = quality_posting("dup")
+    duplicate.metadata.status = PostingStatus.DUPLICATE
+    silver.save("fixture/dup", duplicate)
+    expired = quality_posting("old")
+    expired.metadata.status = PostingStatus.EXPIRED
+    silver.save("fixture/old", expired)
+
+    failing = gateway.run(collection_summary=collection_summary())
+    metric = {item.name: item for item in failing.metrics}["duplicate_share"]
+
+    assert (metric.numerator, metric.denominator, metric.value) == (1, 4, 0.25)
+    assert metric.comparison == "maximum"
+    assert failing.passed is True  # 0.25 <= 0.25
+
+    with_thresholds(gateway, maximum_duplicate_share=0.2)
+    result = gateway.run(collection_summary=collection_summary())
+    assert "duplicate_share" in [item.name for item in result.failed_metrics]
+    assert "duplicate_share" in gold.load("data_quality/latest")["failed_metrics"]
+
+
+def test_capped_boards_are_reported_from_the_collection_summary(tmp_path: Path) -> None:
+    gateway, silver, _ = build_quality_gateway(tmp_path)
+    silver.save("fixture/one", quality_posting("one"))
+    silver.save("fixture/two", quality_posting("two"))
+    summary = {**collection_summary(), "capped_targets": ["board-a", "board-b"]}
+
+    result = gateway.run(collection_summary=summary)
+    capped = {item.name: item for item in result.metrics}["capped_boards"]
+
+    assert capped.value == 2.0
+    assert capped.blocking is False
+    assert capped.comparison == "informational"
+    assert result.passed is True
+
+    missing = gateway.run(collection_summary=collection_summary())
+    absent = {item.name: item for item in missing.metrics}["capped_boards"]
+    assert absent.available is False
+    assert absent.value is None
 
 
 def rate_limit_runner(

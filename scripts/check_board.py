@@ -9,8 +9,10 @@ Usage:
 Downloads the whole board once, parses and normalizes every posting from that one response,
 and prints JSON: ``{source, token, answers, http_status, posting_count, us_posting_count,
 passed, reasons}``. Exits 1 when the board does not answer, has no postings, or has no US
-postings. Storage and checkpoints are throwaway temporary directories, so nothing is written
-to Bronze, Silver, Gold, or the configured checkpoint directory.
+postings. A US posting is ``processors.market.is_us_market``: a stated or matched United
+States; a country filled from ``default_country`` does not count. Storage and checkpoints
+are throwaway temporary directories, so nothing is written to Bronze, Silver, Gold, or the
+configured checkpoint directory.
 """
 
 # ruff: noqa: E402
@@ -32,19 +34,12 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from extractors import AshbyExtractor, GreenhouseExtractor, LeverExtractor
 from extractors.base_extractor import BaseExtractor, http_status
-from models.job_posting import JobPosting
+from processors.market import is_us_market
 from processors.normalizer import JobPostingNormalizer
 from storage import BronzeStorage
 from utils.checkpoint import CheckpointManager
 
 SOURCES = ("greenhouse", "lever", "ashby")
-
-
-def is_us_posting(posting: JobPosting) -> bool:
-    """Return whether a normalized posting is in the United States."""
-    # Lever reports the ISO code ("US") and the normalizer leaves it as is.
-    country = (posting.location.country or "").strip().casefold()
-    return country in {"united states", "us", "usa", "u.s.", "u.s.a."}
 
 
 def _build_extractor(
@@ -109,7 +104,7 @@ def check_board(
                     )
                 except Exception:  # noqa: BLE001 - one unparsable posting must not hide the rest
                     continue
-                us_count += is_us_posting(posting)
+                us_count += is_us_market(posting)
             result["posting_count"] = len(references)
             result["us_posting_count"] = us_count
             if not references:

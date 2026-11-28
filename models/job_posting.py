@@ -141,6 +141,9 @@ class LocationInfo(BaseModel):
     city: str | None = None
     region: str | None = None
     country: str | None = None
+    # Where the country came from: the source's country field ("stated"), the raw text or
+    # parsed parts ("matched"), or config default_country ("default"). Not hashed.
+    country_source: Literal["stated", "matched", "default"] | None = None
     workplace_type: WorkplaceType = WorkplaceType.UNKNOWN
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)

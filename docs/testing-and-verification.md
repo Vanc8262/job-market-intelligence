@@ -112,6 +112,9 @@ or removed.
 | `external_id_coverage` | ≥ 99% | Cleanliness |
 | `source_url_coverage` | ≥ 98% | Cleanliness |
 | `known_location_coverage` | ≥ 95% | Cleanliness |
+| `known_country_coverage`: share whose `location.country_source` is `stated` or `matched` (not filled from `default_country`); the US market filter needs it | placeholder 0.0 until set from the census snapshot | Correctness of the US filter |
+| `maximum_duplicate_share`: metric `duplicate_share` = duplicates / (market records + duplicates) | placeholder ≤ 100% until set from the census snapshot | Cleanliness |
+| `capped_boards`: count of `capped_targets` in the latest collection summary (unavailable for summaries without the key) | reported, not blocking | Completeness |
 | `description_coverage` (≥ 50 characters) | ≥ 95% | Completeness |
 | `skill_coverage` (at least one skill found) | ≥ 50% | Correctness of the skill matcher, roughly |
 | `maximum_invalid_silver_rate` | ≤ 1% | Cleanliness |
@@ -186,6 +189,7 @@ Rules that keep the estimate honest:
 | Extract | Census mode: one `search_jobs("")` call per Greenhouse/Lever/Ashby board selects every reference up to the cap, with no round-robin; queried sources keep today's path | In place: `test_census_target_searches_once_with_empty_query_and_fetches_every_reference`, `test_queried_target_keeps_query_search_and_is_never_capped`, `test_empty_census_board_succeeds_with_zero_references` |
 | Extract | `collection_mode` and `cohort` set on every Silver posting | `cohort` and `watchlist` in place: processing stamps both from the routed target (`test_watchlist_entry_matching_public_board_collects_once`, `test_watchlist_only_target_stamps_watchlist_cohort`), neither enters `content_hash` or the semantic signature, and old Silver reads with the defaults (`test_new_metadata_fields_default_for_old_silver`); `collection_mode` in place too: processing stamps it from the routed source (`test_collection_mode_follows_the_routed_source`) and `test_new_metadata_does_not_count_as_update` shows old Silver rewrites once with `silver_updated == 0` |
 | Normalize | Taxonomy tests for skills, titles, families, locations, salary | In place |
+| Normalize | Country source and canonical country: `location.country_source` is `stated` (source field, canonicalized through `country_aliases` in `config/locations.yaml`, so "US"/"USA"/"us" → "United States", "GB" → "United Kingdom"), `matched` (a country name or dotted form as a whole phrase in the raw text, a letter code only as a whole uppercase token such as "Austin, US" or "Remote - US", or a "City, ST" US state / Canadian province code), `default` (`default_country`) or none. State codes are never read as countries ("San Francisco, CA" is not Canada), "Bus Station" does not match "US", "New Mexico" is not Mexico. `processors.market.is_us_market` needs a stated or matched "United States"; `scripts/check_board.py` counts US postings with it. Neither field enters `content_hash` or the semantic signature | In place: `tests/test_normalizer.py` (`test_stated_country_is_canonicalized_through_aliases`, `test_country_found_in_raw_text_is_matched`, `test_codes_inside_words_or_in_lowercase_text_do_not_match`, `test_review_focus_3_lagos_is_not_us_market`, `test_country_source_stays_out_of_content_and_duplicate_hashes`), `tests/test_check_board.py::test_default_country_is_not_counted_as_us` |
 | Normalize | New families (`data_analytics`, `security`, `infrastructure`, and the non-technical coarse families) each get positive and negative title examples; `other` share on a real snapshot reported in the PR (was 35%) | In place: `tests/test_title_families.py` parametrizes positive and negative titles per family |
 | Normalize | `technical_families` in `config/collection.yaml` matches the families in `titles.yaml` (validator) | In place: `test_technical_families_exist_in_titles` (shipped config passes, unknown family raises) |
 | Requirements | Line finding and kind classification run from `processors/requirements.py` and `config/requirements.yaml` with no comparison settings (`test_requirements.py`); automated: `test_lifted_requirements_match_comparison_on_fixtures` checks the lifted code against output of the pre-lift code frozen at 24eb5d4 on 14 synthetic postings (`tests/support/requirement_fixtures.py`, `requirement_golden.json`). Separately, a one-off laptop sanity check found byte-identical output before and after the move on 48 real postings (not in the suite) | In place (Part A2) |
@@ -219,7 +223,7 @@ counts in the PR body.
 | Risk | Check | Status |
 | --- | --- | --- |
 | Malformed records | Pydantic validation at every layer boundary; a malformed Bronze record is isolated, not fatal; invalid Silver ≤ 1% | In place |
-| Duplicates | Cross-source duplicates marked by `duplicate_hash` and excluded from market records; Bronze and Silver idempotent on unchanged content | In place |
+| Duplicates | Cross-source duplicates marked by `duplicate_hash` and excluded from market records; Bronze and Silver idempotent on unchanged content; the gateway's `duplicate_share` reports their share each run (`test_duplicate_share_counts_duplicates_against_market_records`) | In place |
 | Noise in requirement lines | Boilerplate filters (EEO, accommodation, perks, scam warnings, configured phrases and section breaks); ⊘ labels point at missing rules | In place |
 | Version churn in Bronze | `volatile_fields` per source in `config/sources.yaml` are left out of the version hash (`utils/volatile.py`); files saved under the old full-payload hash still count as the same version. `tests/test_storage_churn.py` covers a volatile-only change, a real change and a legacy file. On the 2026-11-19 laptop copy of jmip-data (3,296 Bronze files), replaying every payload wrote 0 new files; 959 distinct versions remain under the new hash. Bronze growth per run < 5 MB still to be measured on the first CI runs | In place (Part C) |
 | Silver rewritten every run | Processing compares each record with its Silver file ignoring per-run fields (`last_seen_at`, `ingestion_batch_id`, `source.fetched_at`, `updated_at`) and writes only when something else differs; the lifecycle writes Silver only on reactivation or removal, and a removal once, on the removal run: later runs that still miss the posting leave its REMOVED Silver file alone (also reactivating an observed posting whose Silver file says removed when its lifecycle entry is new); current last-seen comes from lifecycle state, and Gold falls back to Silver's value (when the version was written) only for postings the lifecycle does not track. Tested in `tests/test_storage_churn.py`, including processing plus lifecycle run twice with restamped Bronze (0 Silver files changed, lifecycle `last_seen_at` advanced) and `test_removed_posting_rerun_writes_silver_only_on_the_removal_run` (missing for threshold + 2 runs, Silver bytes unchanged after the removal run) and `test_gold_reports_last_seen_from_lifecycle`; on the real copy the old code rewrote 732 of 732 Silver files per run, the new code 0 on a rerun | In place (review R1) |
@@ -266,8 +270,12 @@ Honest list of what is not checked yet, roughly in the order it will be fixed:
    requirement lines (Part E fixes this).
 2. No automated check that jmip-data outputs contain only public fields (Part D adds the
    schema scan).
-3. No duplicate-rate or country-coverage metric in the gateway; US share is not monitored.
-   Add `known_country_coverage` and a duplicate share with the census.
+3. Closed (Milestone 2, Task 10): the gateway reports `known_country_coverage`,
+   `duplicate_share` and `capped_boards`, and Silver records `country_source`
+   (`test_known_country_coverage_counts_only_stated_or_matched_countries`,
+   `test_capped_boards_are_reported_from_the_collection_summary`). The two thresholds are
+   placeholders until set from the census snapshot. Remaining: full US state names
+   ("Austin, Texas") still give `country_source: default`.
 4. No schema-drift alarm when a source changes its payload shape; it shows up only as falling
    coverage. A per-source "unknown field / missing field" count in the collection summary
    would catch it earlier.

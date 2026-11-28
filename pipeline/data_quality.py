@@ -118,6 +118,7 @@ class DataQualityGateway:
         built_at = generated_at or datetime.now(UTC)
         records, total, errors = self._load_silver()
         market_records = [record for record in records if self._is_market_record(record)]
+        duplicates = sum(record.metadata.status == PostingStatus.DUPLICATE for record in records)
         operational = collection_summary or self._latest_collection_summary()
         thresholds = self.quality.thresholds
 
@@ -138,6 +139,12 @@ class DataQualityGateway:
                 sum(self._known_location(record) for record in market_records),
                 len(market_records),
                 thresholds.known_location_coverage,
+            ),
+            self._coverage_metric(
+                "known_country_coverage",
+                sum(self._known_country(record) for record in market_records),
+                len(market_records),
+                thresholds.known_country_coverage,
             ),
             self._coverage_metric(
                 "description_coverage",
@@ -173,7 +180,15 @@ class DataQualityGateway:
                 numerator=len(errors),
                 denominator=total,
             ),
+            self._maximum_metric(
+                "duplicate_share",
+                self._ratio(duplicates, len(market_records) + duplicates),
+                thresholds.maximum_duplicate_share,
+                numerator=duplicates,
+                denominator=len(market_records) + duplicates,
+            ),
             self._extraction_metric(operational),
+            self._capped_boards_metric(operational),
         ]
 
         salary_count = sum(
@@ -252,6 +267,7 @@ class DataQualityGateway:
         predicates: dict[str, Callable[[JobPosting], bool]] = {
             "valid_title_coverage": self._valid_title,
             "known_location_coverage": self._known_location,
+            "known_country_coverage": self._known_country,
             "description_coverage": self._has_description,
             "source_url_coverage": lambda record: record.source.url is not None,
             "external_id_coverage": lambda record: bool(record.source.external_id),
@@ -353,6 +369,23 @@ class DataQualityGateway:
             denominator=attempted,
         )
 
+    @staticmethod
+    def _capped_boards_metric(operational: Mapping[str, object] | None) -> QualityMetric:
+        """Census boards that hit the per-board cap in the latest run (reported, not blocking)."""
+        capped = operational.get("capped_targets") if operational is not None else None
+        available = isinstance(capped, list)
+        count = len(cast(list[object], capped)) if available else 0
+        return QualityMetric(
+            name="capped_boards",
+            value=float(count) if available else None,
+            threshold=0.0,
+            comparison="informational",
+            passed=True,
+            numerator=count if available else None,
+            available=available,
+            blocking=False,
+        )
+
     def _has_description(self, record: JobPosting) -> bool:
         value = record.description.clean_text or record.description.raw_text or ""
         return len(value.strip()) >= self.quality.description_minimum_characters
@@ -373,6 +406,14 @@ class DataQualityGateway:
     def _known_location(record: JobPosting) -> bool:
         value = record.location.raw or record.location.city or record.location.region or ""
         return value.strip().casefold() not in _UNKNOWN_VALUES
+
+    @staticmethod
+    def _known_country(record: JobPosting) -> bool:
+        """Country stated by the source or matched in the text, not filled from the default."""
+        return bool(record.location.country) and record.location.country_source in {
+            "stated",
+            "matched",
+        }
 
     @staticmethod
     def _coverage_metric(
