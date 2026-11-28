@@ -105,15 +105,16 @@ jobs:
           fi
           git commit -q -m "Collection $(date -u +%Y-%m-%dT%H:%MZ) (${{ github.event_name }})"
           # Another push (a manual run, a local sync) may land first: rebase onto it and retry.
+          # The checkout is shallow, so rebase onto FETCH_HEAD rather than origin/main.
           # Commands inside `if` conditions do not trip the shell's -e option.
           for attempt in 1 2 3; do
-            if git fetch -q origin main && git rebase -q origin/main && git push -q origin HEAD:main; then
+            if git fetch -q origin main && git rebase -q FETCH_HEAD && git push -q origin HEAD:main; then
               echo "Pushed on attempt $attempt."
               exit 0
             fi
             git rebase --abort 2>/dev/null || true
-            echo "Push attempt $attempt failed; retrying."
-            sleep $(( attempt * 5 ))
+            echo "Push attempt $attempt failed."
+            if [ "$attempt" -lt 3 ]; then sleep $(( attempt * 5 )); fi
           done
           echo "::error::Could not push collected data to jmip-data after 3 attempts"
           exit 1

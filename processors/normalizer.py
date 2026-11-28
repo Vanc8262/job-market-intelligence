@@ -163,7 +163,7 @@ class JobPostingNormalizer:
                     city = city or parts[0]
 
         if country is None and region is not None:
-            subdivision_country = self._subdivision_country(region)
+            subdivision_country = self._region_country(city, region)
             if subdivision_country is not None:
                 country, country_source = subdivision_country, "matched"
         if country is None and (city or region):
@@ -244,6 +244,27 @@ class JobPostingNormalizer:
                 elif self._contains_phrase(text, form):
                     return canonical
         return None
+
+    def _region_country(self, city: str | None, region: str) -> str | None:
+        """Return the country a "City, ST" region code gives, or None when it is ambiguous.
+
+        A code that is also a country alias ("DE", "IL") or listed in
+        ``ambiguous_subdivision_codes`` ("TN") counts only when it is in
+        ``subdivision_preferred`` or the pair is one of ``major_markets``.
+        """
+        country = self._subdivision_country(region)
+        if country is None:
+            return None
+        locations = self.config.locations
+        ambiguous = (
+            region in locations.ambiguous_subdivision_codes
+            or region.casefold() in self._country_lookup()
+        )
+        if not ambiguous or region in locations.subdivision_preferred:
+            return country
+        pair = f"{city}, {region}".casefold() if city else None
+        markets = {self._clean_text(market).casefold() for market in locations.major_markets}
+        return country if pair in markets else None
 
     def _subdivision_country(self, code: str) -> str | None:
         """Return the country whose state or province code ``code`` is (exact uppercase)."""

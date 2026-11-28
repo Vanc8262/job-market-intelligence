@@ -459,9 +459,9 @@ class DataQualityThresholds(BaseModel):
     maximum_extraction_failure_rate: float = Field(default=0.05, ge=0, le=1)
     # Share of market records whose country was stated by the source or matched in the
     # location text (not filled from default_country); the US market filter needs it.
-    known_country_coverage: float = Field(default=0.0, ge=0, le=1)
+    known_country_coverage: float = Field(default=0.85, ge=0, le=1)
     # Duplicates / (market records + duplicates).
-    maximum_duplicate_share: float = Field(default=1.0, ge=0, le=1)
+    maximum_duplicate_share: float = Field(default=0.10, ge=0, le=1)
 
 
 class BayesianDiagnosticsConfig(BaseModel):
@@ -941,7 +941,11 @@ class LocationsConfig(BaseModel):
     while letter codes (``US``, ``GBR``) match only as an entire uppercase token between
     separators. ``subdivision_codes`` maps a country to its two-letter state or province
     codes (``CA``, ``IN``, ``ON``): those are never read as a country code from raw text, and
-    a "City, ST" region part that is one of them gives that country.
+    a "City, ST" region part that is one of them gives that country, unless the code is
+    ambiguous. A code is ambiguous when it is also a country alias (``DE``, ``IL``, ``NL``) or
+    is listed in ``ambiguous_subdivision_codes`` (foreign states such as Tamil Nadu ``TN``);
+    an ambiguous code gives its country only when it is in ``subdivision_preferred`` or the
+    "City, ST" pair is one of ``major_markets``.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -954,6 +958,8 @@ class LocationsConfig(BaseModel):
     major_markets: list[str] = Field(default_factory=list)
     country_aliases: dict[str, list[str]] = Field(default_factory=dict)
     subdivision_codes: dict[str, list[str]] = Field(default_factory=dict)
+    ambiguous_subdivision_codes: list[str] = Field(default_factory=list)
+    subdivision_preferred: list[str] = Field(default_factory=list)
     non_country_places: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -980,6 +986,10 @@ class LocationsConfig(BaseModel):
                 owner = seen.setdefault(code, country)
                 if owner != country:
                     raise ValueError(f"subdivision code {code} is listed for {owner} and {country}")
+        for name in ("ambiguous_subdivision_codes", "subdivision_preferred"):
+            for code in getattr(self, name):
+                if code not in seen:
+                    raise ValueError(f"{name} code {code!r} is not in subdivision_codes")
         return self
 
 

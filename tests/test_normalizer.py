@@ -393,3 +393,46 @@ def test_country_source_stays_out_of_content_and_duplicate_hashes() -> None:
 
     assert left.content_hash == right.content_hash
     assert left.duplicate_hash == right.duplicate_hash
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "Berlin, DE",
+        "Amsterdam, NL",
+        "Tel Aviv, IL",
+        "Bangalore, IN",
+        "Jakarta, ID",
+        "Bogota, CO",
+        "Buenos Aires, AR",
+        "Lima, PE",
+        "Bratislava, SK",
+        "Chennai, TN",
+        "Curitiba, PR",
+        "Lagos, LA",
+    ],
+)
+def test_ambiguous_region_codes_do_not_match_a_country(raw: str) -> None:
+    posting = posting_for_normalization()
+    posting.location = LocationInfo(raw=raw)
+
+    normalized = JobPostingNormalizer().normalize(posting)
+
+    assert normalized.location.country_source == "default"
+    assert is_us_market(normalized) is False
+
+
+def test_preferred_and_configured_market_region_codes_still_match() -> None:
+    san_francisco = _location_for(LocationInfo(raw="San Francisco, CA"))
+    toronto_ca = _location_for(LocationInfo(raw="Toronto, CA"))
+    toronto_on = _location_for(LocationInfo(raw="Toronto, ON"))
+    chicago = _location_for(LocationInfo(raw="Chicago, IL"))
+    seattle = _location_for(LocationInfo(raw="Seattle, WA"))
+
+    assert (san_francisco.country, san_francisco.country_source) == ("United States", "matched")
+    # CA is listed in subdivision_preferred: "City, CA" is read as California.
+    assert (toronto_ca.country, toronto_ca.country_source) == ("United States", "matched")
+    assert (toronto_on.country, toronto_on.country_source) == ("Canada", "matched")
+    # IL is ambiguous (Israel); "Chicago, IL" is a configured major market.
+    assert (chicago.country, chicago.country_source) == ("United States", "matched")
+    assert (seattle.country, seattle.country_source) == ("United States", "matched")

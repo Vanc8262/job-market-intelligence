@@ -10,6 +10,7 @@ thresholds:
   skill_coverage: 0.50
   maximum_invalid_silver_rate: 0.01
   maximum_extraction_failure_rate: 0.05
-  # Placeholders until the census snapshot sets real values (Milestone 2, Task 10).
-  known_country_coverage: 0.0
-  maximum_duplicate_share: 1.0
+  # Set from a replay of the 2026-11-28 snapshot: known country 0.90, duplicate share 0.045.
+  # Revisit after the first census week.
+  known_country_coverage: 0.85
+  maximum_duplicate_share: 0.10

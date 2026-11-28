@@ -1,5 +1,5 @@
 # Location normalization. Bump `version` when country, workplace or alias behavior changes.
-# 1.1.0: country_aliases and subdivision_codes; country_source (stated/matched/default).
+# 1.1.0: country_aliases, subdivision codes (ambiguous ones need evidence), country_source.
 version: "1.1.0"
 default_country: United States
 remote_keywords:
@@ -18,12 +18,31 @@ regions:
     - Germany
     - France
     - Netherlands
+# Large US markets. Also the evidence that lets an ambiguous region code count ("Chicago, IL"
+# is Illinois although IL is also Israel); see ambiguous_subdivision_codes below.
 major_markets:
   - San Francisco, CA
   - New York, NY
   - Seattle, WA
   - Austin, TX
   - Boston, MA
+  - Chicago, IL
+  - Evanston, IL
+  - Denver, CO
+  - Boulder, CO
+  - Colorado Springs, CO
+  - Indianapolis, IN
+  - Wilmington, DE
+  - Boise, ID
+  - Little Rock, AR
+  - Bentonville, AR
+  - Nashville, TN
+  - Memphis, TN
+  - Knoxville, TN
+  - Chattanooga, TN
+  - San Juan, PR
+  - New Orleans, LA
+  - Baton Rouge, LA
 # Canonical country name -> other forms sources use (ISO-2, ISO-3, common spellings).
 # A stated country field is canonicalized by its whole value, case-insensitively. In raw
 # location text, names and dotted forms ("U.S.") match as whole phrases; letter codes
@@ -106,6 +125,16 @@ subdivision_codes:
     TN, TX, UT, VT, VA, WA, WV, WI, WY, PR
   ]
   Canada: [AB, BC, MB, NB, NL, NS, NT, NU, "ON", PE, QC, SK, YT]  # quoted: bare ON is a boolean
+# A region code is ambiguous when it is also a country alias above (DE Germany, IL Israel,
+# IN India, ID Indonesia, CO Colombia, AR Argentina, NL Netherlands, PE Peru, SK Slovakia,
+# CA Canada) or is listed here (TN Tamil Nadu, PR Parana, LA Lagos State). "Berlin, DE" must
+# not become a known US posting, so an ambiguous code gives its country only when it is in
+# subdivision_preferred or the "City, ST" pair is in major_markets; otherwise the country
+# falls to default_country with country_source "default".
+ambiguous_subdivision_codes: [TN, PR, LA]
+# "City, CA" is overwhelmingly California in this data, so CA counts despite Canada's code
+# ("Toronto, CA" therefore reads as US; Canadian boards give "ON" or a stated country).
+subdivision_preferred: [CA]
 # Place names that contain a country name but are not in that country; removed from raw
 # location text before country names are matched.
 non_country_places: [New Mexico, New England, New South Wales]
