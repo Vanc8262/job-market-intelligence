@@ -58,7 +58,9 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
    (git-ignored). Never commit them, never write them to jmip-data, never print resume
    text in CLI output or logs. Personal preferences (name, home bases) live only in
    `config/resume_profile.local.yaml` (git-ignored); `config/resume_profile.yaml` is a
-   template with example values.
+   template with example values. Private **watchlist** employers live only in jmip-data
+   `config/watchlist.yaml`, never in this repo (tests, fixtures, docs, `extractors.yaml`);
+   logs and errors name them only as `watchlist#<hash>`.
 2. **Tests use synthetic resumes only** (`tests/support/resumes.py`, "Jordan Rivera").
    Never use the real resume in tests, fixtures, or examples.
 3. **Run `scripts/verify_project.py` before every commit**; it must print
@@ -87,7 +89,9 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | --- | --- |
 | `extractors/` | One adapter per ATS family → canonical `JobPosting` (`models/job_posting.py`). Lever joins `descriptionPlain` + `lists` + `additionalPlain` and fills qualifications. |
 | `processors/normalizer.py` | Silver normalization: skills (`config/skills.yaml`, with `ambiguous` rules for R, C, Go, Excel…), titles and role families (`config/titles.yaml` `family_rules`), locations, salary. `skills_in_text()` is the shared skill matcher. |
-| `pipeline/` | Collection, processing, lifecycle, data-quality gateway. |
+| `pipeline/` | Collection, processing, lifecycle, data-quality gateway. `board_health.py` counts straight 404 runs per board and disables dead boards (`gold/collection/board_health.json`). |
+| `config/collection.yaml` | Census vs queried sources, technical families, the nine market queries, per-target caps, `disable_after_404s`, industries. |
+| `processors/market.py` | `is_us_market()`: canonical "United States" with a stated or matched (not defaulted) country; used by `check_board.py`. |
 | `utils/volatile.py`, `storage/current_version.py` | Bronze churn control: per-source `volatile_fields` (`config/sources.yaml`) are left out of the version hash; each Bronze posting folder in jmip-data holds a `_current.txt` pointer naming the version last fetched, which processing replays last. |
 | `analytics/` | Gold summaries, current-opportunities mart, relevance scoring, cadence monitoring, B3 training labels (`tracking_labels.py`), Priority blend of relevance + 6.3 fit (`priority.py`, `config/ranking.yaml`, applied at dashboard read time only because fit is private). |
 | `bayesian/` | Phase 8: diagnostics (ArviZ-equivalent R-hat/ESS), Beta-Binomial posteriors, quality-gate verdicts, skill-share shrinkage, model cards (B0–B1); B3 relevance weights (`relevance.py`) and Phase 7 LOO checks (`evaluation.py`). |
@@ -95,7 +99,7 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | `comparison/` | Phase 6.3 application comparison (below). |
 | `labeling/` | Item-agnostic Phase 7 machinery: `store.py` (`LabelItem` protocol with `key()`/`group()`, schema v2 `LabelRecord` header, append-only JSONL `LabelStore`), `sampling.py` (`sample_rank`, `stratified_heads`), `queue.py` (`build_queue`, `is_queue_head`), `agreement.py` (Beta-Binomial and population-weighted rates), `snapshots.py` (`create_snapshot`, SHA-256 prefix checks). `comparison/labels.py`, `review_queue.py`, `label_changes.py` are thin requirement-line adapters; posting labels (refocus Part E) will add their own item and record types. |
 | `dashboard/` | `ThreadingHTTPServer` JSON API + vanilla JS (`static/`). Reads `configured_gold_root()`; comparisons from `data/private/comparisons/latest.json`. |
-| `scripts/` | CLI entry points (JSON output, non-zero exit on failure). |
+| `scripts/` | CLI entry points (JSON output, non-zero exit on failure). `check_board.py` dry-runs a Greenhouse/Lever/Ashby board before it is added. |
 | `utils/config.py` | Typed config loader for every YAML file. |
 
 ## Phase 6.3 application comparison (`comparison/`)
