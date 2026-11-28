@@ -236,7 +236,7 @@ def test_unmatched_titles_get_governed_families_not_departments() -> None:
         "Leadership",
     )
     assert _family_for("Associate Solar & Battery Field Engineer", "Engineering") == (
-        "other",
+        "physical_engineering",
         "Engineering",
     )
     assert _family_for("Product Manager - Data Platform", "Data and Analytics")[0] == (
@@ -244,8 +244,8 @@ def test_unmatched_titles_get_governed_families_not_departments() -> None:
     )
     assert _family_for("AI Research Engineer - DAIR", "Dev Eng")[0] == "machine_learning"
     assert _family_for("Head of Data Platform Engineering")[0] == "data_engineering"
-    assert _family_for("Senior GTM Analytics Manager", "Sales Ops")[0] == "data_science"
-    assert _family_for("Associate Veterinarian", "Veterinary") == ("other", "Veterinary")
+    assert _family_for("Senior GTM Analytics Manager", "Sales Ops")[0] == "data_analytics"
+    assert _family_for("Associate Veterinarian", "Veterinary") == ("healthcare", "Veterinary")
     assert _family_for("Category Specialist")[0] == "other"
     # A canonical title still wins, and an already-governed family is left alone.
     assert _family_for("Data Scientist", "Engineering") == ("data_science", "Engineering")

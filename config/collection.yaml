@@ -1,0 +1,5 @@
+version: 1
+# Families that count as technical roles in market estimates. Each must exist in
+# titles.yaml `families`; changing this list breaks trend continuity.
+technical_families: [software_engineering, data_science, machine_learning, data_engineering,
+  data_analytics, security, infrastructure, product_management]

@@ -974,6 +974,31 @@ class CanonicalTitleConfig(BaseModel):
     related_title_ids: list[str] = Field(default_factory=list)
 
 
+class CollectionConfig(BaseModel):
+    """Collection and market-filter settings (`collection.yaml`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+    technical_families: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_collection(self) -> Self:
+        """Reject repeated technical families."""
+        if len(self.technical_families) != len(set(self.technical_families)):
+            raise ValueError("technical_families must be unique")
+        return self
+
+
+def validate_technical_families(collection: CollectionConfig, titles: TitleTaxonomyConfig) -> None:
+    """Raise ConfigError when a technical family is not a family in titles.yaml."""
+    unknown = [item for item in collection.technical_families if item not in titles.families]
+    if unknown:
+        raise ConfigError(
+            f"collection.yaml technical_families are not families in titles.yaml: {unknown}"
+        )
+
+
 class FamilyRuleConfig(BaseModel):
     """Keywords that place an unmatched title in a family (first matching rule wins)."""
 
@@ -1179,6 +1204,7 @@ class Config:
         self._salary: GenericYamlConfig | None = None
         self._locations: GenericYamlConfig | None = None
         self._titles: TitleTaxonomyConfig | None = None
+        self._collection: CollectionConfig | None = None
         self._logging: GenericYamlConfig | None = None
         self._extractor_targets: ExtractorTargetsConfig | None = None
         self._initialized = True
@@ -1360,6 +1386,17 @@ class Config:
         return self._titles
 
     @property
+    def collection(self) -> CollectionConfig:
+        """Return collection settings, checked against the title families."""
+        if self._collection is None:
+            collection = self._validate(
+                CollectionConfig, self._read_yaml("collection.yaml"), "collection.yaml"
+            )
+            validate_technical_families(collection, self.titles)
+            self._collection = collection
+        return self._collection
+
+    @property
     def logging(self) -> GenericYamlConfig:
         """Return logging sink configuration."""
         if self._logging is None:
@@ -1397,6 +1434,7 @@ class Config:
         self._salary = None
         self._locations = None
         self._titles = None
+        self._collection = None
         self._logging = None
         self._extractor_targets = None
 
