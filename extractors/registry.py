@@ -258,6 +258,8 @@ class ExtractorRegistry:
         else:
             raise ExtractorRegistryError(f"Unsupported extractor source: {target.source}")
 
+        if target.cohort == WATCHLIST_COHORT:
+            extractor.log_label = watchlist_label(target.name)
         log_event(
             "INFO",
             "Instantiated extractor target {target}",

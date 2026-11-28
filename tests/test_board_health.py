@@ -229,3 +229,72 @@ def test_watchlist_target_is_never_named_in_logs(tmp_path: Path) -> None:
     latest = GoldStorage(tmp_path / "gold").load("collection/latest")
     assert isinstance(latest, dict)
     assert secret_name in latest["disabled_targets"]
+
+
+def test_watchlist_fetch_failures_never_name_the_board(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from loguru import logger
+
+    from extractors.base_extractor import SearchRequest
+    from utils.config import parse_watchlist, watchlist_label
+
+    secret_name, secret_board = "example-watch-co", "examplewatchboard"
+    registry = ExtractorRegistry(
+        targets=ExtractorTargetsConfig.model_validate(
+            {"targets": [{**COHORT_FIELDS, "name": "public-lever", "source": "lever", "site": "p"}]}
+        ),
+        watchlist=parse_watchlist(
+            {
+                "targets": [
+                    {
+                        "name": secret_name,
+                        "source": "greenhouse",
+                        "company_name": "Example Watch Co",
+                        "board_token": secret_board,
+                    },
+                    {"name": "example-watch-lever", "source": "lever", "site": secret_board},
+                ]
+            }
+        ),
+        bronze_storage=BronzeStorage(tmp_path / "bronze"),
+        checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+    )
+    monkeypatch.setattr(registry.config.settings.scraping, "max_retries", 0)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith(f"/{secret_board}/jobs"):  # Greenhouse board listing: one job
+            return httpx.Response(200, json={"jobs": [{"id": 1, "title": "Data Engineer"}]})
+        if path.endswith("/missing-404") or path.endswith("/jobs/404"):
+            return httpx.Response(404, json={"error": "not found"})
+        return httpx.Response(500, json={"error": "server error"})
+
+    lines: list[str] = []
+    # serialize=True renders the whole record, extras included, as JSON.
+    sink = logger.add(lines.append, serialize=True, level="DEBUG")
+    try:
+        client = httpx.Client(transport=httpx.MockTransport(handler))
+        greenhouse = registry.create(secret_name, client=client)
+        assert greenhouse.search_jobs("") == ["1"]
+        greenhouse_result = greenhouse.extract_references(
+            SearchRequest(query=""), ["404", "500"], preserve_raw=False
+        )
+        lever = registry.create("example-watch-lever", client=client)
+        lever_result = lever.extract_references(
+            SearchRequest(query=""), ["missing-404", "broken-500"], preserve_raw=False
+        )
+    finally:
+        logger.remove(sink)
+
+    assert greenhouse_result.failed == 2
+    assert lever_result.failed == 2
+    # The private result keeps the full error, URL and all.
+    assert secret_board in " ".join(lever_result.failed_references.values())
+    log = "\n".join(lines)
+    assert "HTTPStatusError (HTTP 404)" in log
+    assert "HTTPStatusError (HTTP 500)" in log
+    assert watchlist_label(secret_name) in log
+    assert secret_name not in log
+    assert secret_board not in log.casefold()
+    assert "missing-404" not in log and "broken-500" not in log
