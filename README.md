@@ -683,6 +683,10 @@ node --check dashboard/static/app.js
 node --check dashboard/static/resume-review.js
 ```
 
+How JMIP tests code and verifies that its data is correct, complete, and clean (the
+verify gate, the per-run quality gateway, Bayesian checks, sampled labels, and release
+checklists) is in [docs/testing-and-verification.md](docs/testing-and-verification.md).
+
 `scripts/build_phase1_research_notes_doc.py` and
 `scripts/update_research_notes_with_phase1.py` regenerate the research-notes document
 in `docs/`; install the optional `docs` extra (`pip install -e ".[docs]"`) first.
