@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12, Pydantic, httpx, NumPy/SciPy (B1), PyMC (later B2/B4/B5), vanilla JS dashboard, GitHub Actions, private jmip-data git repo.
 
-**Spec:** `docs/design/2026-11-28-market-refocus-design.md`, with the amendments in `docs/reviews/2026-11-28-market-refocus-design-review.md` (R1 to R9; R1, R2 and R5 wait on Van's answers Q1 and Q2). Acceptance checks per part: `docs/testing-and-verification.md`, sections 6 to 9.
+**Spec:** `docs/design/2026-11-28-market-refocus-design.md`, with the amendments in `docs/reviews/2026-11-28-market-refocus-design-review.md` (R1 to R9; Van approved R1 and R2 on 2026-11-28; R5 waits on Q2). Acceptance checks per part: `docs/testing-and-verification.md`, sections 6 to 9.
 
 ## Global Constraints
 
@@ -36,7 +36,7 @@
 
 ## Milestone 1: Foundations (independent PRs, can run in parallel)
 
-Starts when: Van approves this plan. R1/R2 tasks (Task 4) wait on Q1.
+Starts when: Van approves this plan. Task 4 includes R1 (approved 2026-11-28).
 
 ### Task 1: Tag the candidate workflow
 
@@ -120,7 +120,7 @@ Starts when: Milestone 2 cohort is enabled (the feed can ship on the original ta
 
 **Files:** Create `analytics/feed.py`, `config/feed.yaml`, `tests/test_feed.py`; modify the Gold runner.
 
-**Interfaces:** `build_feed(postings: Iterable[JobPosting], lifecycle: LifecycleState, run: CollectionSummary, out: Path) -> FeedManifest`; files `manifest.json` (`feed_version`, `generated_at`, `collection_run_id`, `row_count`, `schema_hash`, `targets: [{name, last_successful_run}]`), `schema.json`, `postings/<target>.jsonl` sorted by `job_id`, fields per design section 9 minus `last_seen_at` and `lifecycle_status` (R2, if Q1 is yes).
+**Interfaces:** `build_feed(postings: Iterable[JobPosting], lifecycle: LifecycleState, run: CollectionSummary, out: Path) -> FeedManifest`; files `manifest.json` (`feed_version`, `generated_at`, `collection_run_id`, `row_count`, `schema_hash`, `targets: [{name, last_successful_run}]`), `schema.json`, `postings/<target>.jsonl` sorted by `job_id`, fields per design section 9 minus `last_seen_at` and `lifecycle_status` (R2, approved 2026-11-28).
 
 - [ ] Tests: `test_every_line_validates_against_schema`, `test_manifest_row_count_matches_lines`, `test_lines_sorted_by_job_id`, `test_feed_has_only_public_fields` (fails on any key not in `schema.json`), `test_unchanged_run_rewrites_no_feed_file` (Review Focus 4).
 - [ ] Implement, gate, commit `feat: versioned posting feed for job-search-agent`.
