@@ -80,6 +80,9 @@ class _TargetEvidence:
     observations: dict[str, str]
     # Census evidence covers the whole board, so it ages every entry of the target.
     census: bool = False
+    # A queried run with every enabled market query (plus the watchlist queries of a
+    # watchlist-only target) covers every entry of the target, like census evidence.
+    full_scope: bool = False
 
 
 class PostingLifecycleRunner:
@@ -462,12 +465,14 @@ class PostingLifecycleRunner:
     def _in_scope(entry: LifecycleEntry, evidence: _TargetEvidence, scope: list[str]) -> bool:
         """Return whether complete evidence for the entry's target covers the entry.
 
-        Census evidence covers the whole board. Queried evidence covers entries of its own
-        query scope, and entries recorded under another profile (a renamed profile or query
-        set), which have no other evidence that could ever age them. A narrower queried run
-        in the same profile leaves entries of other scopes alone.
+        Census evidence covers the whole board, and so does full-scope queried evidence (every
+        enabled query ran), so an edited watchlist query set still ages entries recorded under
+        the old one. Other queried evidence covers entries of its own query scope, and entries
+        recorded under another profile (a renamed profile or query set), which have no other
+        evidence that could ever age them. A narrower queried run (a ``--query`` subset) in the
+        same profile leaves entries of other scopes alone.
         """
-        if evidence.census or entry.profile_name != evidence.profile_name:
+        if evidence.census or evidence.full_scope or entry.profile_name != evidence.profile_name:
             return True
         return sorted(entry.query_names) == scope
 
@@ -624,6 +629,7 @@ class PostingLifecycleRunner:
                     discovered_references={str(reference) for reference in discovered},
                     observations=observation_map,
                     census=item.get("collection_mode") == "census",
+                    full_scope=item.get("full_scope") is True,
                 )
             )
         return evidence

@@ -234,6 +234,31 @@ only in the data repository, `<jmip-data>/config/watchlist.yaml` (same fields as
 are merged in at run time, never enter market estimates, and appear in logs only as
 `watchlist#<hash>`.
 
+The same file can hold a `queries:` list (the fields of `collection.yaml` queries, without
+`targets`). These extra searches run only on watchlist-only targets of queried sources
+(Workday, Phenom, NextEra), after the nine market queries and sharing the same queried cap
+and 429 rules; a public board that is also watchlisted never gets them. A name that repeats
+a market query name is rejected, and logs name each one only as `watchlist#<hash>`. An
+illustration of the format (invented entries, not a real list):
+
+```yaml
+targets:
+  - name: example-watch-workday
+    source: workday
+    company_name: Example Watch Co
+    host: https://examplewatch.wd1.myworkdayjobs.com
+    tenant: examplewatch
+    site: careers
+queries:
+  - name: part-time
+    query: part time
+  - name: student
+    query: student
+```
+
+A run that searches every enabled query (no `--query-name` subset) reports `full_scope` per
+target, so lifecycle still ages postings recorded under an earlier set of watchlist queries.
+
 **Board health.** `gold/collection/board_health.json` counts each target's straight HTTP 404
 runs. After `disable_after_404s` (3) the board is disabled: later runs list it as
 `skipped: disabled` and under `disabled_targets` in the run summary, and its postings are not

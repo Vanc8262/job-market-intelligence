@@ -19,6 +19,7 @@ from utils.checkpoint import CheckpointManager
 from utils.config import (
     WATCHLIST_COHORT,
     AshbyTarget,
+    CandidateQueryConfig,
     Config,
     ExtractorTarget,
     ExtractorTargetsConfig,
@@ -28,6 +29,7 @@ from utils.config import (
     PhenomTarget,
     SourceAccessPolicy,
     SourcesConfig,
+    WatchlistConfig,
     WorkdayTarget,
     watchlist_label,
 )
@@ -65,7 +67,7 @@ class ExtractorRegistry:
         *,
         config: Config | None = None,
         targets: ExtractorTargetsConfig | None = None,
-        watchlist: ExtractorTargetsConfig | None = None,
+        watchlist: WatchlistConfig | None = None,
         source_config: SourcesConfig | None = None,
         bronze_storage: BaseStorage | None = None,
         checkpoint_manager: CheckpointManager | None = None,
@@ -76,12 +78,15 @@ class ExtractorRegistry:
         ``config/watchlist.yaml``) are merged after the public ones: an entry on a public
         target's Bronze route marks that target as watchlisted and keeps its cohort, so the
         board is collected once; any other entry becomes its own ``watchlist`` cohort target.
+        The watchlist's queries (``watchlist_queries``) run only on watchlist-only targets.
         """
         self.config = config or Config()
         public = targets or self.config.extractor_targets
         watchlist_config = watchlist if watchlist is not None else self.config.watchlist_targets
         self._watchlisted: set[str] = set()
         self.targets = self._merge_watchlist(public, watchlist_config)
+        self.watchlist_queries: list[CandidateQueryConfig] = list(watchlist_config.queries)
+        self._watchlist_query_names = {query.name.casefold() for query in self.watchlist_queries}
         self.source_config = source_config or self.config.sources
         self.bronze_storage = bronze_storage or BronzeStorage(self.config.settings.paths.bronze_dir)
         self.checkpoint_manager = checkpoint_manager or CheckpointManager(
@@ -91,7 +96,7 @@ class ExtractorRegistry:
         self._validate_source_references(self.targets.targets)
 
     def _merge_watchlist(
-        self, public: ExtractorTargetsConfig, watchlist: ExtractorTargetsConfig
+        self, public: ExtractorTargetsConfig, watchlist: WatchlistConfig
     ) -> ExtractorTargetsConfig:
         if not watchlist.targets:
             return public
@@ -138,6 +143,17 @@ class ExtractorRegistry:
         if target is not None and target.cohort == WATCHLIST_COHORT:
             return watchlist_label(target.name)
         return target_name
+
+    def query_log_name(self, target_name: str, query_name: str) -> str:
+        """Return the name to log for one query searched on a target.
+
+        A watchlist query describes the jobs Van looks for, so it appears only as
+        ``watchlist#<hash>``; market queries (public config) keep their names. Watchlist
+        queries only ever run on watchlist-only targets; the label depends on the query alone.
+        """
+        if query_name.casefold() in self._watchlist_query_names:
+            return watchlist_label(query_name)
+        return query_name
 
     def log_error(self, target_name: str, error: BaseException) -> object:
         """Return an error to log for a target: only its type and HTTP status if watchlist-only.

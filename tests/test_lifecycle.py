@@ -242,6 +242,7 @@ def target_summary(
     profile_name: str = "new-profile",
     census: bool = False,
     succeeded: bool = True,
+    full_scope: bool | None = None,
 ) -> dict[str, object]:
     """Return evidence for one Workday-style target with several queries."""
     return {
@@ -254,6 +255,7 @@ def target_summary(
                 "source": "workday",
                 "succeeded": succeeded,
                 "collection_mode": "census" if census else "queried",
+                **({} if full_scope is None else {"full_scope": full_scope}),
                 "queries": [{"query_name": name, "succeeded": succeeded} for name in query_names],
                 "discovered_references": [f"external-{number}" for number in observed],
                 "observations": [
@@ -389,6 +391,54 @@ def test_failed_search_under_a_new_profile_never_ages_old_entries(tmp_path: Path
         assert runner.run(collection_summary=queried).events == []
 
     assert entry_states(runner)["external-1"] == ("active", "old", ["data-science"])
+
+
+def test_changed_watchlist_queries_still_age_old_entries(tmp_path: Path) -> None:
+    times = [datetime(2026, 8, day, tzinfo=UTC) for day in range(1, 5)]
+    runner = lifecycle_runner(
+        tmp_path, numbered_posting(times[0], 1), numbered_posting(times[0], 2)
+    )
+    market = ["data", "software"]
+    runner.run(
+        collection_summary=target_summary(
+            "run-1",
+            times[0],
+            query_names=[*market, "part-time"],
+            observed=[1, 2],
+            full_scope=True,
+        )
+    )
+    # Van edits the private watchlist queries: the same profile, a new query set.
+    new_scope = [*market, "lab"]
+    for run_id, at in (("run-2", times[1]), ("run-3", times[2])):
+        runner.run(
+            collection_summary=target_summary(
+                run_id, at, query_names=new_scope, observed=[1], full_scope=True
+            )
+        )
+
+    states = entry_states(runner)
+    assert states["external-1"] == ("active", "new-profile", sorted(new_scope))
+    assert states["external-2"] == ("removed", "new-profile", sorted(new_scope))
+    assert runner.silver_storage.load("workday/job-2").metadata.status == PostingStatus.REMOVED
+
+
+def test_subset_run_never_ages_entries_of_a_full_scope_run(tmp_path: Path) -> None:
+    times = [datetime(2026, 8, day, tzinfo=UTC) for day in range(1, 5)]
+    runner = lifecycle_runner(tmp_path, numbered_posting(times[0], 1))
+    runner.run(
+        collection_summary=target_summary(
+            "run-1", times[0], query_names=["data", "software"], observed=[1], full_scope=True
+        )
+    )
+    for run_id, at in (("run-2", times[1]), ("run-3", times[2])):
+        runner.run(
+            collection_summary=target_summary(
+                run_id, at, query_names=["data"], observed=[], full_scope=False
+            )
+        )
+
+    assert entry_states(runner)["external-1"][0] == "active"
 
 
 # Stable posting identity (refocus Part D, Task 11a): a board editing a title or location

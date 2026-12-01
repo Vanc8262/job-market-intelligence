@@ -298,3 +298,70 @@ def test_watchlist_fetch_failures_never_name_the_board(
     assert secret_name not in log
     assert secret_board not in log.casefold()
     assert "missing-404" not in log and "broken-500" not in log
+
+
+def test_watchlist_queries_are_never_named_in_logs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from loguru import logger
+
+    from utils.config import parse_watchlist, watchlist_label
+
+    query_name, query_text = "examplewatchquery", "Examplewatch Phrase"
+    registry = ExtractorRegistry(
+        targets=ExtractorTargetsConfig(),
+        watchlist=parse_watchlist(
+            {
+                "targets": [
+                    {
+                        "name": "example-watch-workday",
+                        "source": "workday",
+                        "company_name": "Example Watch Co",
+                        "host": "https://examplewatch.wd1.myworkdayjobs.com",
+                        "tenant": "examplewatch",
+                        "site": "careers",
+                    }
+                ],
+                "queries": [{"name": query_name, "query": query_text}],
+            }
+        ),
+        bronze_storage=BronzeStorage(tmp_path / "bronze"),
+        checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+    )
+    monkeypatch.setattr(registry.config.settings.scraping, "max_retries", 0)
+    create = registry.create
+
+    def unthrottled(*args: object, **kwargs: object) -> object:
+        extractor = create(*args, **kwargs)  # type: ignore[arg-type]
+        extractor._sleep = lambda _seconds: None  # type: ignore[attr-defined]
+        return extractor
+
+    monkeypatch.setattr(registry, "create", unthrottled)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if json.loads(request.content)["searchText"] == query_text:
+            # The error body quotes the search, as a real board's error page might.
+            return httpx.Response(500, json={"error": f"search failed: {query_text}"})
+        return httpx.Response(200, json={"jobPostings": [], "total": 0})
+
+    lines: list[str] = []
+    sink = logger.add(lines.append, serialize=True, level="DEBUG")
+    try:
+        result = CandidateCollectionRunner(
+            registry, gold_storage=GoldStorage(tmp_path / "gold")
+        ).run(client=httpx.Client(transport=httpx.MockTransport(handler)), run_id="watch-query")
+    finally:
+        logger.remove(sink)
+
+    queries = result.outcomes[0].queries
+    assert [query.query_name for query in queries][-1] == query_name
+    assert not queries[-1].succeeded
+    log = "\n".join(lines)
+    assert watchlist_label(query_name) in log  # the failed watchlist search is still visible
+    assert query_name not in log
+    assert query_text.casefold() not in log.casefold()
+    # The private run summary keeps the real query.
+    latest = GoldStorage(tmp_path / "gold").load("collection/latest")
+    assert latest["targets"][0]["queries"][-1]["query"] == query_text
