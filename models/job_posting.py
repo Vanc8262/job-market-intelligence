@@ -259,6 +259,13 @@ class PostingMetadata(BaseModel):
     cohort: str = "2026-10-original"
     watchlist: bool = False
     collection_mode: Literal["census", "queried"] = "queried"
+    # Stamped by processing with the routed target name, so (source, target, external_id)
+    # names a posting across title and location edits. ``superseded_by`` is the job_id that
+    # replaced this record after such an edit (the lifecycle sets it with status DUPLICATE,
+    # which tells it apart from a cross-source duplicate). Neither is part of content_hash,
+    # duplicate_hash or the semantic signature; older Silver files read with None.
+    target: str | None = None
+    superseded_by: str | None = None
 
     @model_validator(mode="after")
     def validate_dates_and_status(self) -> PostingMetadata:

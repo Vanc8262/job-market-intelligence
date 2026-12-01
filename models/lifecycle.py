@@ -24,6 +24,9 @@ class LifecycleEventType(StrEnum):
     MISSING = "missing"
     REMOVED = "removed"
     REACTIVATED = "reactivated"
+    # An edited title or location moved the entry to a new job_id; the event's job_id is
+    # the record that was retired.
+    SUPERSEDED = "superseded"
 
 
 class LifecycleEntry(BaseModel):

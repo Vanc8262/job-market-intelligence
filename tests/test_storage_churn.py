@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -413,3 +414,62 @@ def test_removed_posting_rerun_writes_silver_only_on_the_removal_run(tmp_path: P
     assert snapshots[removal_run] != snapshots[removal_run - 1]
     assert snapshots[removal_run + 1] == snapshots[removal_run]
     assert snapshots[removal_run + 2] == snapshots[removal_run]
+
+
+def test_reprocessing_keeps_superseded_record_inactive(tmp_path: Path) -> None:
+    # Review Focus 3: processing replays the pre-edit Bronze version every run.
+    runner, bronze, silver = build_runner(tmp_path)
+    gold = GoldStorage(tmp_path / "gold")
+    lifecycle = PostingLifecycleRunner(
+        silver_storage=silver, gold_storage=gold, lifecycle_config=LifecycleConfig()
+    )
+    t1, t2, t3 = (datetime(2026, 8, day, tzinfo=UTC) for day in (1, 2, 3))
+    bronze.save("lever/example-primary/job-1/version-1", lever_job("job-1"))
+    _touch_all(bronze.root, t1)
+    runner.run(run_id="run-1")
+    old_id = _only_silver(silver).metadata.job_id
+    lifecycle.run(collection_summary=_lever_summary("collect-1", t1, old_id))
+    # The board retitles the posting: a new Bronze version with a new job_id.
+    bronze.save(
+        "lever/example-primary/job-1/version-2",
+        {**lever_job("job-1"), "text": "Staff Data Scientist"},
+    )
+    _touch_all(bronze.root, t2)
+    runner.run(run_id="run-2")
+    (new_id,) = {
+        silver.load(path.relative_to(silver.root).with_suffix("").as_posix()).metadata.job_id
+        for path in silver.root.rglob("*.json")
+    } - {old_id}
+    lifecycle.run(collection_summary=_lever_summary("collect-2", t2, new_id))
+    before = _snapshot(silver.root)
+
+    _touch_all(bronze.root, t3)
+    replayed = runner.run(run_id="run-3")
+
+    old = silver.load(f"lever/{old_id}")
+    assert old.metadata.status == PostingStatus.DUPLICATE
+    assert old.metadata.superseded_by == new_id
+    assert silver.load(f"lever/{new_id}").metadata.first_seen_at == t1
+    assert replayed.silver_updated == 0
+    assert replayed.silver_files_written == 0
+    assert _snapshot(silver.root) == before
+
+
+def test_target_stamp_does_not_count_as_update(tmp_path: Path) -> None:
+    runner, bronze, silver = build_runner(tmp_path)
+    bronze.save("lever/example-primary/job-1/version-1", lever_job("job-1"))
+    runner.run(run_id="run-1")
+    path = next(silver.root.rglob("*.json"))
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert stored["metadata"]["target"] == "example-primary"
+    # Silver written before the field existed.
+    del stored["metadata"]["target"]
+    path.write_text(json.dumps(stored), encoding="utf-8")
+
+    rerun = runner.run(run_id="run-2")
+
+    assert rerun.silver_updated == 0
+    assert rerun.silver_files_written == 1
+    assert json.loads(path.read_text(encoding="utf-8"))["metadata"]["target"] == "example-primary"
+    third = runner.run(run_id="run-3")
+    assert (third.silver_updated, third.silver_files_written) == (0, 0)
