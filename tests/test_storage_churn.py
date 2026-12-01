@@ -473,3 +473,31 @@ def test_target_stamp_does_not_count_as_update(tmp_path: Path) -> None:
     assert json.loads(path.read_text(encoding="utf-8"))["metadata"]["target"] == "example-primary"
     third = runner.run(run_id="run-3")
     assert (third.silver_updated, third.silver_files_written) == (0, 0)
+
+
+def test_posted_salary_fields_do_not_count_as_update(tmp_path: Path) -> None:
+    runner, bronze, silver = build_runner(tmp_path)
+    payload = {
+        **lever_job("job-1"),
+        "salaryRange": {"min": 40, "max": 50, "currency": "USD", "interval": "per-hour-wage"},
+    }
+    bronze.save("lever/example-primary/job-1/version-1", payload)
+    runner.run(run_id="run-1")
+    path = next(silver.root.rglob("*.json"))
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    posted = ("posted_min_amount", "posted_max_amount", "posted_pay_period")
+    assert [stored["salary"][field] for field in posted] == [40, 50, "hourly"]
+    # Silver written before the fields existed.
+    for field in posted:
+        del stored["salary"][field]
+    path.write_text(json.dumps(stored), encoding="utf-8")
+
+    rerun = runner.run(run_id="run-2")
+
+    assert rerun.silver_updated == 0
+    assert rerun.silver_files_written == 1
+    rewritten = json.loads(path.read_text(encoding="utf-8"))["salary"]
+    assert [rewritten[field] for field in posted] == [40, 50, "hourly"]
+    assert (rewritten["min_amount"], rewritten["max_amount"]) == (83200, 104000)
+    third = runner.run(run_id="run-3")
+    assert (third.silver_updated, third.silver_files_written) == (0, 0)

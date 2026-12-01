@@ -159,6 +159,11 @@ class SalaryInfo(BaseModel):
     currency: str = Field(default="USD", min_length=3, max_length=3)
     pay_period: PayPeriod = PayPeriod.UNKNOWN
     raw_text: str | None = None
+    # As posted: the amounts after text parsing and before annualizing, and the period the
+    # source stated or the text names (never the configured default; None when unknown).
+    posted_min_amount: float | None = Field(default=None, ge=0)
+    posted_max_amount: float | None = Field(default=None, ge=0)
+    posted_pay_period: PayPeriod | None = None
 
     @field_validator("max_amount")
     @classmethod
