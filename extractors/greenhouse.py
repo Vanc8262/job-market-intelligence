@@ -159,14 +159,16 @@ class GreenhouseExtractor(BaseExtractor):
             self._job_cache[reference] = raw_job
             references.append(reference)
 
+        # A watchlist-only board's token must not reach any log sink, not even as an extra.
+        board = {} if self.redact_logs else {"board_token": self.board_token}
         log_event(
             "INFO",
             "Greenhouse search matched {count} postings",
             component="extractor",
             event="greenhouse_search_complete",
             source=self.source_name,
-            board_token=self.board_token,
             count=len(references),
+            **board,
         )
         return references
 

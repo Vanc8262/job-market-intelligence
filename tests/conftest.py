@@ -14,6 +14,8 @@ os.environ["JMIP_IGNORE_LOCAL_CONFIG"] = "1"
 # An empty value also stops a local .env from pointing tests at the real data repository
 # (python-dotenv never overrides a variable that is already set).
 os.environ["JMIP_PIPELINE_DATA_DIR"] = ""
+# Tests read config/extractors.yaml unless a test points this at its own file.
+os.environ["JMIP_EXTRACTOR_TARGETS_FILE"] = ""
 
 PRIVATE_DIR = Path(__file__).resolve().parents[1] / "data" / "private"
 

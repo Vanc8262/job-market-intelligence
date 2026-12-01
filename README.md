@@ -205,9 +205,9 @@ any working directory.
 
 | File | Purpose |
 | --- | --- |
-| `config/extractors.yaml` | Company targets, identifiers, enablement, and order |
+| `config/extractors.yaml` | Company targets, identifiers, enablement, and order; every target needs `cohort` (YYYY-MM-label), `added_on`, `industry` (from `collection.yaml` `industries`) and `size_band` (`<200`, `200-1k`, `1k-10k`, `10k+`) |
 | `config/sources.yaml` | Source endpoints, access policies, rate limits, and enablement |
-| `config/candidate_queries.yaml` | Named searches and default per-target limit |
+| `config/collection.yaml` | Technical families, census vs queried sources, named market queries, per-target caps |
 | `config/resume_profile.yaml` | Job-search preferences (roles, tiers, home bases, employment types), weights, bands, fallback skills |
 | `config/titles.yaml` | Title families, aliases, and seniority normalization |
 | `config/skills.yaml` | Skill taxonomy and aliases |
@@ -220,6 +220,33 @@ any working directory.
 | `config/ranking.yaml` | Priority sort: the share of 6.3 application fit blended with relevance (applied in the dashboard, never in Gold) |
 | `config/settings.yaml` | Paths, retries, and processing limits |
 | `config/logging.yaml` | Console and rotating file sinks |
+
+`collection.yaml` splits sources into two modes. Census sources (Greenhouse, Lever, Ashby)
+publish whole boards, so the market-wide census lists every posting on a board up to the
+census cap. Queried sources (Workday, Phenom, NextEra) only answer searches, so they are
+collected with the nine named market queries, round-robin, up to the queried cap
+(50 per target for now; the design target of 150 waits until a 50-board dry run shows the
+daily run fits in 120 minutes).
+
+**Private watchlist.** Employers tracked for the owner but kept out of the public market live
+only in the data repository, `<jmip-data>/config/watchlist.yaml` (same fields as
+`extractors.yaml`, cohort forced to `watchlist`); they are never listed in this repository,
+are merged in at run time, never enter market estimates, and appear in logs only as
+`watchlist#<hash>`.
+
+**Board health.** `gold/collection/board_health.json` counts each target's straight HTTP 404
+runs. After `disable_after_404s` (3) the board is disabled: later runs list it as
+`skipped: disabled` and under `disabled_targets` in the run summary, and its postings are not
+retired. To re-enable a board, a human bumps its `added_on` in `extractors.yaml` (or deletes
+its entry from `board_health.json`).
+
+**Targets file.** `JMIP_EXTRACTOR_TARGETS_FILE` (the `targets_file` input of the manual
+collect workflow) names a YAML file that replaces `config/extractors.yaml` for the run, for
+example a list of boards to try. It is not a sandbox: the run processes, rebuilds Gold and
+pushes to jmip-data like a normal run. The file must also include the current targets,
+otherwise their Bronze routes fail processing ("No configured extractor target matches
+Bronze route") and the run exits nonzero. Postings from boards listed only in the file stay in
+Silver afterwards (later runs bring no evidence to age them) as panel candidates.
 
 ### Job-search preferences
 
@@ -285,7 +312,7 @@ network access. The same gate runs in GitHub Actions (`.github/workflows/quality
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\collect_candidates.py `
-  --query-name data-engineering `
+  --query-name data `
   --target chewy-phenom `
   --limit-per-target 5
 ```
@@ -309,6 +336,11 @@ The first form runs all enabled targets and queries with the configured limit.
 ```
 
 Inspect `data/gold/data_quality/latest.json` before relying on refreshed Gold outputs.
+
+Census metrics in the report: `known_country_coverage` (share of market postings whose
+country was stated or matched, not defaulted; at least 0.85), `duplicate_share` (at most
+0.10), and `capped_boards` (census boards that hit the 2,000 cap; reported, not blocking).
+Thresholds are in `config/data_quality.yaml`.
 
 ### 5. Launch the dashboard
 
@@ -356,6 +388,14 @@ Collect Bronze only:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts\collect_candidates.py --skip-downstream
+```
+
+Dry-run check of a Greenhouse, Lever, or Ashby board before adding it (writes nothing). It
+exits 0 only when the board answers, has postings, and has some US postings; otherwise it
+exits 1 with the reason (`board did not answer`, `no postings`, `no US postings`):
+
+```powershell
+.\.venv\Scripts\python.exe scripts\check_board.py greenhouse <token> --company-name "Name"
 ```
 
 Run one query against selected extractors:

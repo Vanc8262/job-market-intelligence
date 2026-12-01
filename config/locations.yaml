@@ -1,3 +1,6 @@
+# Location normalization. Bump `version` when country, workplace or alias behavior changes.
+# 1.1.0: country_aliases, subdivision codes (ambiguous ones need evidence), country_source.
+version: "1.1.0"
 default_country: United States
 remote_keywords:
   - remote
@@ -15,9 +18,123 @@ regions:
     - Germany
     - France
     - Netherlands
+# Large US markets. Also the evidence that lets an ambiguous region code count ("Chicago, IL"
+# is Illinois although IL is also Israel); see ambiguous_subdivision_codes below.
 major_markets:
   - San Francisco, CA
   - New York, NY
   - Seattle, WA
   - Austin, TX
   - Boston, MA
+  - Chicago, IL
+  - Evanston, IL
+  - Denver, CO
+  - Boulder, CO
+  - Colorado Springs, CO
+  - Indianapolis, IN
+  - Wilmington, DE
+  - Boise, ID
+  - Little Rock, AR
+  - Bentonville, AR
+  - Nashville, TN
+  - Memphis, TN
+  - Knoxville, TN
+  - Chattanooga, TN
+  - San Juan, PR
+  - New Orleans, LA
+  - Baton Rouge, LA
+# Canonical country name -> other forms sources use (ISO-2, ISO-3, common spellings).
+# A stated country field is canonicalized by its whole value, case-insensitively. In raw
+# location text, names and dotted forms ("U.S.") match as whole phrases; letter codes
+# ("US", "GBR") match only as an entire uppercase token between separators such as
+# ", " or " - " ("Austin, US", "Remote - US"), never inside words ("Bus Station").
+# Names that are also common US place names (Georgia, Jordan, Holland, America) are left out.
+country_aliases:
+  United States: [US, USA, U.S., U.S.A., U.S, United States of America]
+  Canada: [CA, CAN]
+  United Kingdom: [GB, GBR, UK, U.K., Great Britain, England, Scotland, Wales, Northern Ireland]
+  Germany: [DE, DEU, Deutschland]
+  France: [FR, FRA]
+  Netherlands: [NL, NLD, The Netherlands]
+  Ireland: [IE, IRL]
+  Spain: [ES, ESP, España]
+  Portugal: [PT, PRT]
+  Italy: [IT, ITA]
+  Switzerland: [CH, CHE]
+  Austria: [AT, AUT]
+  Belgium: [BE, BEL]
+  Luxembourg: [LU, LUX]
+  Denmark: [DK, DNK]
+  Sweden: [SE, SWE]
+  Norway: ["NO", NOR]  # quoted: bare NO is a YAML boolean
+  Finland: [FI, FIN]
+  Iceland: [IS, ISL]
+  Poland: [PL, POL]
+  Czech Republic: [CZ, CZE, Czechia]
+  Slovakia: [SK, SVK]
+  Hungary: [HU, HUN]
+  Romania: [RO, ROU]
+  Bulgaria: [BG, BGR]
+  Greece: [GR, GRC]
+  Croatia: [HR, HRV]
+  Serbia: [RS, SRB]
+  Slovenia: [SI, SVN]
+  Estonia: [EE, EST]
+  Latvia: [LV, LVA]
+  Lithuania: [LT, LTU]
+  Ukraine: [UA, UKR]
+  Turkey: [TR, TUR, Türkiye, Turkiye]
+  Israel: [IL, ISR]
+  United Arab Emirates: [AE, ARE, UAE]
+  Saudi Arabia: [SA, SAU]
+  Egypt: [EG, EGY]
+  South Africa: [ZA, ZAF]
+  Nigeria: [NG, NGA]
+  Kenya: [KE, KEN]
+  India: [IN, IND]
+  Pakistan: [PK, PAK]
+  Singapore: [SG, SGP]
+  Malaysia: [MY, MYS]
+  Indonesia: [ID, IDN]
+  Philippines: [PH, PHL]
+  Thailand: [TH, THA]
+  Vietnam: [VN, VNM, Viet Nam]
+  China: [CN, CHN]
+  Hong Kong: [HK, HKG]
+  Taiwan: [TW, TWN]
+  Japan: [JP, JPN]
+  South Korea: [KR, KOR, Korea, Republic of Korea]
+  Australia: [AU, AUS]
+  New Zealand: [NZ, NZL]
+  Mexico: [MX, MEX, México]
+  Brazil: [BR, BRA, Brasil]
+  Argentina: [AR, ARG]
+  Chile: [CL, CHL]
+  Colombia: [CO, COL]
+  Peru: [PE, PER]
+  Costa Rica: [CR, CRI]
+  Uruguay: [UY, URY]
+# Two-letter state and province codes by country. In raw text "San Francisco, CA" means
+# California, so these codes are never read as a country code there (a stated country
+# field of "CA" still means Canada). A "City, ST" location whose region part is one of
+# these codes (exact uppercase) gives its country with country_source "matched".
+subdivision_codes:
+  United States: [
+    AL, AK, AZ, AR, CA, CO, CT, DE, DC, FL, GA, HI, ID, IL, IN, IA, KS, KY, LA, ME, MD,
+    MA, MI, MN, MS, MO, MT, NE, NV, NH, NJ, NM, NY, NC, ND, OH, OK, OR, PA, RI, SC, SD,
+    TN, TX, UT, VT, VA, WA, WV, WI, WY, PR
+  ]
+  Canada: [AB, BC, MB, NB, NL, NS, NT, NU, "ON", PE, QC, SK, YT]  # quoted: bare ON is a boolean
+# A region code is ambiguous when it is also a country alias above (DE Germany, IL Israel,
+# IN India, ID Indonesia, CO Colombia, AR Argentina, NL Netherlands, PE Peru, SK Slovakia,
+# CA Canada) or is listed here (TN Tamil Nadu, PR Parana, LA Lagos State). "Berlin, DE" must
+# not become a known US posting, so an ambiguous code gives its country only when it is in
+# subdivision_preferred or the "City, ST" pair is in major_markets; otherwise the country
+# falls to default_country with country_source "default".
+ambiguous_subdivision_codes: [TN, PR, LA]
+# "City, CA" is overwhelmingly California in this data, so CA counts despite Canada's code
+# ("Toronto, CA" therefore reads as US; Canadian boards give "ON" or a stated country).
+subdivision_preferred: [CA]
+# Place names that contain a country name but are not in that country; removed from raw
+# location text before country names are matched.
+non_country_places: [New Mexico, New England, New South Wales]

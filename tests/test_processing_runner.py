@@ -1,11 +1,14 @@
 """Tests for idempotent Bronze-to-Silver processing."""
 
+import json
 from pathlib import Path
 
 from extractors import ExtractorRegistry
 from models.job_posting import PostingStatus
 from pipeline import BronzeToSilverRunner
+from processors import JobPostingValidator
 from storage import BronzeStorage, SilverStorage
+from tests.support.targets import COHORT_FIELDS
 from utils.checkpoint import CheckpointManager
 from utils.config import Config, ExtractorTargetsConfig
 
@@ -35,12 +38,14 @@ def build_runner(tmp_path: Path) -> tuple[BronzeToSilverRunner, BronzeStorage, S
         {
             "targets": [
                 {
+                    **COHORT_FIELDS,
                     "name": "example-primary",
                     "source": "lever",
                     "company_name": "Example Corp",
                     "site": "example-primary",
                 },
                 {
+                    **COHORT_FIELDS,
                     "name": "example-secondary",
                     "source": "lever",
                     "company_name": "Example Corp",
@@ -149,3 +154,107 @@ def test_runner_rejects_unknown_target_and_invalid_limit(tmp_path: Path) -> None
             pass
         else:
             raise AssertionError("invalid processing arguments must fail fast")
+
+
+def test_watchlist_entry_matching_public_board_collects_once(tmp_path: Path) -> None:
+    from utils.config import parse_watchlist
+
+    targets = ExtractorTargetsConfig.model_validate(
+        {
+            "targets": [
+                {
+                    **COHORT_FIELDS,
+                    "name": "example-public",
+                    "source": "lever",
+                    "company_name": "Example Watch Co",
+                    "site": "examplewatch",
+                }
+            ]
+        }
+    )
+    # Same board (route compares case-insensitively), different name and no cohort.
+    watchlist = parse_watchlist(
+        {"targets": [{"name": "my-watch", "source": "lever", "site": "ExampleWatch"}]}
+    )
+    bronze = BronzeStorage(tmp_path / "bronze")
+    silver = SilverStorage(tmp_path / "silver")
+    registry = ExtractorRegistry(
+        config=Config(),
+        targets=targets,
+        watchlist=watchlist,
+        bronze_storage=bronze,
+        checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+    )
+
+    assert registry.configured_names == ["example-public"]
+    assert registry.cohort_for("example-public") == "2026-10-original"
+    assert registry.is_watchlist("example-public")
+    assert not registry.is_watchlist_only("example-public")
+
+    bronze.save("lever/examplewatch/job-1/version-1", lever_job("job-1"))
+    result = BronzeToSilverRunner(registry, silver_storage=silver).run(run_id="watch-run")
+    record = silver.load(
+        next(silver.root.rglob("*.json")).relative_to(silver.root).with_suffix("").as_posix()
+    )
+
+    assert result.failed == 0
+    assert result.silver_created == 1
+    assert record.metadata.cohort == "2026-10-original"
+    assert record.metadata.watchlist is True
+
+
+def test_watchlist_only_target_stamps_watchlist_cohort(tmp_path: Path) -> None:
+    from utils.config import parse_watchlist
+
+    runner, bronze, silver = build_runner(tmp_path)
+    registry = ExtractorRegistry(
+        config=Config(),
+        targets=runner.registry.targets,
+        watchlist=parse_watchlist(
+            {"targets": [{"name": "watch-only", "source": "lever", "site": "watch-only"}]}
+        ),
+        bronze_storage=bronze,
+        checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+    )
+    bronze.save("lever/watch-only/job-9/version-1", lever_job("job-9"))
+    bronze.save("lever/example-primary/job-1/version-1", lever_job("job-1"))
+
+    BronzeToSilverRunner(registry, silver_storage=silver).run()
+    records = {
+        record.source.external_id: record
+        for record in (
+            silver.load(path.relative_to(silver.root).with_suffix("").as_posix())
+            for path in silver.root.rglob("*.json")
+        )
+    }
+
+    assert records["job-9"].metadata.cohort == "watchlist"
+    assert records["job-9"].metadata.watchlist is True
+    assert records["job-1"].metadata.cohort == "2026-10-original"
+    assert records["job-1"].metadata.watchlist is False
+
+
+def test_new_metadata_fields_default_for_old_silver(tmp_path: Path) -> None:
+    runner, bronze, silver = build_runner(tmp_path)
+    bronze.save("lever/example-primary/job-1/version-1", lever_job("job-1"))
+    runner.run(run_id="first")
+    path = next(silver.root.rglob("*.json"))
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    content_hash = stored["metadata"]["content_hash"]
+    # A Silver file written before the fields existed.
+    del stored["metadata"]["cohort"]
+    del stored["metadata"]["watchlist"]
+    path.write_text(json.dumps(stored), encoding="utf-8")
+
+    old = JobPostingValidator().validate(stored)
+    assert old.metadata.cohort == "2026-10-original"
+    assert old.metadata.watchlist is False
+
+    rerun = runner.run(run_id="second")
+    assert rerun.silver_updated == 0
+    assert rerun.unchanged == 1
+    # The old file reads with the defaults, which equal the stamped values: nothing to write.
+    assert rerun.silver_files_written == 0
+    assert json.loads(path.read_text(encoding="utf-8"))["metadata"]["content_hash"] == (
+        content_hash
+    )

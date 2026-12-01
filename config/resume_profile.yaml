@@ -38,6 +38,8 @@ target_families:
   - machine_learning
   - data_engineering
   - software_engineering
+  - infrastructure
+  - data_analytics
 target_seniority:
   - entry
   - mid

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
+from datetime import date
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal, Self, TypeVar, cast
@@ -430,7 +432,7 @@ class ResumeProfileConfig(BaseModel):
 
 
 class CandidateQueryConfig(BaseModel):
-    """One role-focused search in a candidate collection profile."""
+    """One role-focused search in the collection profile."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -439,27 +441,6 @@ class CandidateQueryConfig(BaseModel):
     location: str | None = Field(default=None, min_length=1)
     enabled: bool = True
     targets: list[str] = Field(default_factory=list)
-
-
-class CandidateCollectionConfig(BaseModel):
-    """Validated multi-query collection profile."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    profile_name: str = Field(..., min_length=1)
-    per_target_limit: int = Field(default=25, ge=1, le=500)
-    target_names: list[str] = Field(default_factory=list)
-    queries: list[CandidateQueryConfig] = Field(..., min_length=1)
-
-    @model_validator(mode="after")
-    def validate_unique_query_names(self) -> CandidateCollectionConfig:
-        """Require case-insensitively unique candidate query names."""
-        names = [query.name.casefold() for query in self.queries]
-        if len(names) != len(set(names)):
-            raise ValueError("candidate query names must be unique")
-        if not any(query.enabled for query in self.queries):
-            raise ValueError("candidate collection requires an enabled query")
-        return self
 
 
 class DataQualityThresholds(BaseModel):
@@ -476,6 +457,11 @@ class DataQualityThresholds(BaseModel):
     skill_coverage: float = Field(default=0.50, ge=0, le=1)
     maximum_invalid_silver_rate: float = Field(default=0.01, ge=0, le=1)
     maximum_extraction_failure_rate: float = Field(default=0.05, ge=0, le=1)
+    # Share of market records whose country was stated by the source or matched in the
+    # location text (not filled from default_country); the US market filter needs it.
+    known_country_coverage: float = Field(default=0.85, ge=0, le=1)
+    # Duplicates / (market records + duplicates).
+    maximum_duplicate_share: float = Field(default=0.10, ge=0, le=1)
 
 
 class BayesianDiagnosticsConfig(BaseModel):
@@ -946,6 +932,67 @@ class LifecycleConfig(BaseModel):
     update_silver_status: bool = True
 
 
+class LocationsConfig(BaseModel):
+    """Location normalization: workplace keywords, configured countries and country aliases.
+
+    ``country_aliases`` maps a canonical country name to the other forms sources use for it
+    (ISO-2, ISO-3, "U.S.A."). A stated country is canonicalized by matching its whole value
+    case-insensitively. In raw location text, names and dotted forms match as whole phrases,
+    while letter codes (``US``, ``GBR``) match only as an entire uppercase token between
+    separators. ``subdivision_codes`` maps a country to its two-letter state or province
+    codes (``CA``, ``IN``, ``ON``): those are never read as a country code from raw text, and
+    a "City, ST" region part that is one of them gives that country, unless the code is
+    ambiguous. A code is ambiguous when it is also a country alias (``DE``, ``IL``, ``NL``) or
+    is listed in ``ambiguous_subdivision_codes`` (foreign states such as Tamil Nadu ``TN``);
+    an ambiguous code gives its country only when it is in ``subdivision_preferred`` or the
+    "City, ST" pair is one of ``major_markets``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: str = Field(default="1.0.0", min_length=1, max_length=20)
+    default_country: str | None = "United States"
+    remote_keywords: list[str] = Field(default_factory=list)
+    hybrid_keywords: list[str] = Field(default_factory=list)
+    regions: dict[str, list[str]] = Field(default_factory=dict)
+    major_markets: list[str] = Field(default_factory=list)
+    country_aliases: dict[str, list[str]] = Field(default_factory=dict)
+    subdivision_codes: dict[str, list[str]] = Field(default_factory=dict)
+    ambiguous_subdivision_codes: list[str] = Field(default_factory=list)
+    subdivision_preferred: list[str] = Field(default_factory=list)
+    non_country_places: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_aliases(self) -> LocationsConfig:
+        """Each alias names exactly one country, and subdivision codes are two letters."""
+        owners: dict[str, str] = {}
+        for canonical, aliases in self.country_aliases.items():
+            for value in [canonical, *aliases]:
+                key = value.strip().casefold()
+                if not key:
+                    raise ValueError(f"country_aliases.{canonical} contains an empty alias")
+                owner = owners.setdefault(key, canonical)
+                if owner != canonical:
+                    raise ValueError(
+                        f"country alias {value!r} is listed for both {owner} and {canonical}"
+                    )
+        seen: dict[str, str] = {}
+        for country, codes in self.subdivision_codes.items():
+            if country not in self.country_aliases:
+                raise ValueError(f"subdivision_codes country {country!r} is not in country_aliases")
+            for code in codes:
+                if len(code) != 2 or not code.isalpha() or not code.isupper():
+                    raise ValueError(f"subdivision code {code!r} must be two uppercase letters")
+                owner = seen.setdefault(code, country)
+                if owner != country:
+                    raise ValueError(f"subdivision code {code} is listed for {owner} and {country}")
+        for name in ("ambiguous_subdivision_codes", "subdivision_preferred"):
+            for code in getattr(self, name):
+                if code not in seen:
+                    raise ValueError(f"{name} code {code!r} is not in subdivision_codes")
+        return self
+
+
 class GenericYamlConfig(BaseModel):
     """Validated wrapper for extensible YAML configuration files."""
 
@@ -972,6 +1019,84 @@ class CanonicalTitleConfig(BaseModel):
     track: Literal["individual_contributor", "management"]
     aliases: list[str] = Field(default_factory=list)
     related_title_ids: list[str] = Field(default_factory=list)
+
+
+class PerTargetLimitConfig(BaseModel):
+    """Per-run reference caps by collection mode."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    census: int = Field(ge=1, le=5000)
+    queried: int = Field(ge=1, le=500)
+
+
+class CollectionConfig(BaseModel):
+    """Collection and market-filter settings (`collection.yaml`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+    technical_families: list[str] = Field(min_length=1)
+    profile_name: str = Field(min_length=1)
+    census_sources: list[str] = Field(default_factory=list)
+    queried_sources: list[str] = Field(default_factory=list)
+    per_target_limit: PerTargetLimitConfig
+    # A board whose search answers 404 on this many runs in a row is disabled until re-added
+    # (gold/collection/board_health.json; a new added_on re-enables it).
+    disable_after_404s: int = Field(default=3, ge=1)
+    # Industry labels a target may carry (`industry` in extractors.yaml / watchlist.yaml).
+    industries: list[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]] = Field(min_length=1)
+    # Empty means every enabled extractor target. Override with --target for staged runs.
+    target_names: list[str] = Field(default_factory=list)
+    queries: list[CandidateQueryConfig] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_collection(self) -> Self:
+        """Reject repeated families or queries, no enabled query, or overlapping modes."""
+        if len(self.technical_families) != len(set(self.technical_families)):
+            raise ValueError("technical_families must be unique")
+        if len(self.industries) != len(set(self.industries)):
+            raise ValueError("industries must be unique")
+        names = [query.name.casefold() for query in self.queries]
+        if len(names) != len(set(names)):
+            raise ValueError("collection query names must be unique")
+        if not any(query.enabled for query in self.queries):
+            raise ValueError("collection requires an enabled query")
+        overlap = set(self.census_sources) & set(self.queried_sources)
+        if overlap:
+            raise ValueError(
+                f"census_sources and queried_sources must be disjoint: {sorted(overlap)}"
+            )
+        return self
+
+
+def validate_collection_sources(collection: CollectionConfig, sources: SourcesConfig) -> None:
+    """Raise ConfigError when a census or queried source is unknown or may not be automated.
+
+    Each must be a family in sources.yaml whose access policy allows automated collection.
+    """
+    listed = [*collection.census_sources, *collection.queried_sources]
+    unknown = [item for item in listed if item not in sources.sources]
+    if unknown:
+        raise ConfigError(f"collection.yaml sources are not families in sources.yaml: {unknown}")
+    blocked = [
+        item
+        for item in listed
+        if not sources.sources[item].access_policy.allows_automated_collection
+    ]
+    if blocked:
+        raise ConfigError(
+            f"collection.yaml sources do not allow automated collection in sources.yaml: {blocked}"
+        )
+
+
+def validate_technical_families(collection: CollectionConfig, titles: TitleTaxonomyConfig) -> None:
+    """Raise ConfigError when a technical family is not a family in titles.yaml."""
+    unknown = [item for item in collection.technical_families if item not in titles.families]
+    if unknown:
+        raise ConfigError(
+            f"collection.yaml technical_families are not families in titles.yaml: {unknown}"
+        )
 
 
 class FamilyRuleConfig(BaseModel):
@@ -1060,14 +1185,39 @@ class TitleTaxonomyConfig(BaseModel):
         return self
 
 
+WATCHLIST_COHORT = "watchlist"
+SizeBand = Literal["<200", "200-1k", "1k-10k", "10k+"]
+
+
 class ExtractorTargetBase(BaseModel):
-    """Fields shared by all configured extractor targets."""
+    """Fields shared by all configured extractor targets.
+
+    ``cohort`` names the batch a target was added in (``YYYY-MM-label``) so trend panels can
+    hold the employer list fixed; ``watchlist`` marks private targets from jmip-data that never
+    enter market estimates. Cohort targets need ``added_on``, ``industry`` and ``size_band``.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(..., min_length=1, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
     enabled: bool = True
     company_name: str | None = Field(default=None, min_length=1)
+    cohort: str = Field(..., pattern=r"^(\d{4}-\d{2}-[a-z0-9-]+|watchlist)$")
+    added_on: date | None = None
+    industry: str | None = Field(default=None, min_length=1)
+    size_band: SizeBand | None = None
+
+    @model_validator(mode="after")
+    def validate_cohort_metadata(self) -> Self:
+        """Require added_on, industry and size_band unless the target is on the watchlist."""
+        if self.cohort == WATCHLIST_COHORT:
+            return self
+        missing = [
+            field for field in ("added_on", "industry", "size_band") if getattr(self, field) is None
+        ]
+        if missing:
+            raise ValueError(f"target {self.name} in cohort {self.cohort} needs {missing}")
+        return self
 
 
 class GreenhouseTarget(ExtractorTargetBase):
@@ -1143,6 +1293,66 @@ class ExtractorTargetsConfig(BaseModel):
         return self
 
 
+def watchlist_label(name: str) -> str:
+    """Return a stable public stand-in for a watchlist target name (logs, errors).
+
+    The CI console log is public, so a watchlist-only target is never named there; the label
+    is the same on every run, so one board's failures can still be followed.
+    """
+    digest = hashlib.sha256(name.casefold().encode("utf-8")).hexdigest()[:8]
+    return f"{WATCHLIST_COHORT}#{digest}"
+
+
+class WatchlistError(ValueError):
+    """A watchlist file is invalid; the message names entry indexes and fields, never values."""
+
+
+def parse_watchlist(data: dict[str, Any]) -> ExtractorTargetsConfig:
+    """Validate a watchlist mapping (``targets:``), forcing ``cohort: watchlist`` on each entry.
+
+    Errors name only the entry index, the field and the problem: Pydantic's own message quotes
+    input values (target names, board tokens), which must not reach a public log.
+    """
+    entries = data.get("targets") or []
+    if not isinstance(entries, list):
+        raise WatchlistError("watchlist targets must be a list")
+    forced = [
+        {**entry, "cohort": WATCHLIST_COHORT} if isinstance(entry, dict) else entry
+        for entry in entries
+    ]
+    try:
+        return ExtractorTargetsConfig.model_validate({**data, "targets": forced})
+    except ValidationError as exc:
+        problems = [
+            "{}: {}".format(".".join(str(part) for part in error["loc"]) or "file", error["type"])
+            for error in exc.errors(include_url=False, include_input=False, include_context=False)
+        ]
+        raise WatchlistError(f"invalid watchlist entries: {problems}") from None
+
+
+def validate_target_industries(
+    targets: ExtractorTargetsConfig,
+    collection: CollectionConfig,
+    filename: str,
+    *,
+    redact: bool = False,
+) -> None:
+    """Raise ConfigError when a target names an industry not listed in collection.yaml.
+
+    With ``redact`` (the watchlist) the message names entry indexes instead of targets.
+    """
+    allowed = set(collection.industries)
+    unknown = sorted(
+        {
+            f"targets.{index}.industry" if redact else f"{target.name}: {target.industry}"
+            for index, target in enumerate(targets.targets)
+            if target.industry is not None and target.industry not in allowed
+        }
+    )
+    if unknown:
+        raise ConfigError(f"{filename} targets name industries not in collection.yaml: {unknown}")
+
+
 class Config:
     """Singleton configuration manager that lazily loads validated project settings."""
 
@@ -1167,7 +1377,6 @@ class Config:
         self._sources: SourcesConfig | None = None
         self._skills: SkillsConfig | None = None
         self._resume_profile: ResumeProfileConfig | None = None
-        self._candidate_collection: CandidateCollectionConfig | None = None
         self._data_quality: DataQualityConfig | None = None
         self._bayesian: BayesianConfig | None = None
         self._comparison: ComparisonConfig | None = None
@@ -1177,10 +1386,12 @@ class Config:
         self._lifecycle: LifecycleConfig | None = None
         self._companies: GenericYamlConfig | None = None
         self._salary: GenericYamlConfig | None = None
-        self._locations: GenericYamlConfig | None = None
+        self._locations: LocationsConfig | None = None
         self._titles: TitleTaxonomyConfig | None = None
+        self._collection: CollectionConfig | None = None
         self._logging: GenericYamlConfig | None = None
         self._extractor_targets: ExtractorTargetsConfig | None = None
+        self._extractor_targets_path: Path | None = None
         self._initialized = True
 
     @property
@@ -1239,17 +1450,6 @@ class Config:
         if ignore not in {"1", "true", "yes"} and local.is_file():
             return LOCAL_RESUME_PROFILE
         return "resume_profile.yaml"
-
-    @property
-    def candidate_collection(self) -> CandidateCollectionConfig:
-        """Return the configured role-focused candidate search profile."""
-        if self._candidate_collection is None:
-            self._candidate_collection = self._validate(
-                CandidateCollectionConfig,
-                self._read_yaml("candidate_queries.yaml"),
-                "candidate_queries.yaml",
-            )
-        return self._candidate_collection
 
     @property
     def comparison(self) -> ComparisonConfig:
@@ -1342,11 +1542,11 @@ class Config:
         return self._companies
 
     @property
-    def locations(self) -> GenericYamlConfig:
+    def locations(self) -> LocationsConfig:
         """Return location normalization configuration."""
         if self._locations is None:
             self._locations = self._validate(
-                GenericYamlConfig, self._read_yaml("locations.yaml"), "locations.yaml"
+                LocationsConfig, self._read_yaml("locations.yaml"), "locations.yaml"
             )
         return self._locations
 
@@ -1360,6 +1560,18 @@ class Config:
         return self._titles
 
     @property
+    def collection(self) -> CollectionConfig:
+        """Return collection settings, checked against the title families."""
+        if self._collection is None:
+            collection = self._validate(
+                CollectionConfig, self._read_yaml("collection.yaml"), "collection.yaml"
+            )
+            validate_technical_families(collection, self.titles)
+            validate_collection_sources(collection, self.sources)
+            self._collection = collection
+        return self._collection
+
+    @property
     def logging(self) -> GenericYamlConfig:
         """Return logging sink configuration."""
         if self._logging is None:
@@ -1369,15 +1581,68 @@ class Config:
         return self._logging
 
     @property
+    def extractor_targets_path(self) -> Path:
+        """Return the public targets file: ``JMIP_EXTRACTOR_TARGETS_FILE`` or extractors.yaml.
+
+        A relative override resolves against the project root, like ``JMIP_PIPELINE_DATA_DIR``.
+        """
+        override = os.getenv("JMIP_EXTRACTOR_TARGETS_FILE", "").strip()
+        if not override:
+            return self._config_dir / "extractors.yaml"
+        return self._anchor(Path(override).expanduser())
+
+    @property
     def extractor_targets(self) -> ExtractorTargetsConfig:
-        """Return configured company and career-site extraction targets."""
-        if self._extractor_targets is None:
-            self._extractor_targets = self._validate(
-                ExtractorTargetsConfig,
-                self._read_yaml("extractors.yaml"),
-                "extractors.yaml",
-            )
+        """Return configured company and career-site extraction targets.
+
+        The public file may not hold watchlist targets (those live only in jmip-data), and every
+        industry must be listed in collection.yaml.
+        """
+        path = self.extractor_targets_path
+        if self._extractor_targets is None or self._extractor_targets_path != path:
+            targets = self._validate(ExtractorTargetsConfig, self._read_yaml_path(path), path.name)
+            watchlisted = [t.name for t in targets.targets if t.cohort == WATCHLIST_COHORT]
+            if watchlisted:
+                raise ConfigError(
+                    f"{path.name} may not contain cohort {WATCHLIST_COHORT} targets "
+                    f"(they belong in jmip-data config/watchlist.yaml): {watchlisted}"
+                )
+            validate_target_industries(targets, self.collection, path.name)
+            self._extractor_targets = targets
+            self._extractor_targets_path = path
         return self._extractor_targets
+
+    @property
+    def watchlist_path(self) -> Path | None:
+        """Return ``<JMIP_PIPELINE_DATA_DIR>/config/watchlist.yaml``, or None when unset."""
+        pipeline_dir = os.getenv("JMIP_PIPELINE_DATA_DIR", "").strip()
+        if not pipeline_dir:
+            return None
+        return self._anchor(Path(pipeline_dir).expanduser()) / "config" / "watchlist.yaml"
+
+    @property
+    def watchlist_targets(self) -> ExtractorTargetsConfig:
+        """Return the private watchlist targets (none when the path is unset or missing).
+
+        Read on every access (it is small) so a changed environment never serves a stale list.
+        """
+        path = self.watchlist_path
+        if path is None or not path.is_file():
+            return ExtractorTargetsConfig()
+        # Errors from this private file never quote it (no YAML snippet, no chained cause).
+        try:
+            data = self._read_yaml_path(path)
+        except ConfigError:
+            raise ConfigError(f"{path.name} is not a readable YAML mapping") from None
+        try:
+            targets = parse_watchlist(data)
+        except WatchlistError as exc:
+            raise ConfigError(f"Invalid configuration in {path.name}: {exc}") from None
+        validate_target_industries(targets, self.collection, path.name, redact=True)
+        return targets
+
+    def _anchor(self, path: Path) -> Path:
+        return path if path.is_absolute() else self.project_root / path
 
     def reload(self) -> None:
         """Clear cached configuration so files are loaded again on next access."""
@@ -1385,7 +1650,6 @@ class Config:
         self._sources = None
         self._skills = None
         self._resume_profile = None
-        self._candidate_collection = None
         self._data_quality = None
         self._bayesian = None
         self._comparison = None
@@ -1397,12 +1661,18 @@ class Config:
         self._salary = None
         self._locations = None
         self._titles = None
+        self._collection = None
         self._logging = None
         self._extractor_targets = None
+        self._extractor_targets_path = None
 
     def _read_yaml(self, filename: str) -> dict[str, Any]:
         """Read one YAML file from the configured config directory."""
-        path = self._config_dir / filename
+        return self._read_yaml_path(self._config_dir / filename)
+
+    @staticmethod
+    def _read_yaml_path(path: Path) -> dict[str, Any]:
+        """Read one YAML mapping from a path."""
         if not path.exists():
             raise ConfigError(f"Missing configuration file: {path}")
         try:

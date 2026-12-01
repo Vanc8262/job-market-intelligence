@@ -1,0 +1,45 @@
+version: 1
+# Families that count as technical roles in market estimates. Each must exist in
+# titles.yaml `families`; changing this list breaks trend continuity.
+technical_families: [software_engineering, data_science, machine_learning, data_engineering,
+  data_analytics, security, infrastructure, product_management]
+profile_name: us-technical-market
+# Census sources list every posting on a board (no query); queried sources are searched
+# with the queries below. Each must be a family in sources.yaml; the lists are disjoint.
+census_sources: [greenhouse, lever, ashby]
+queried_sources: [workday, phenom, nextera]
+per_target_limit:
+  census: 2000
+  # Van 2026-11-28: stays 50 until the 50-board dry run shows the daily run fits in 120 minutes;
+  # design target 150.
+  queried: 50
+# A board whose search answers HTTP 404 this many runs in a row is disabled (skipped, listed
+# in the run summary) until its added_on in extractors.yaml changes.
+disable_after_404s: 3
+# Industry labels a target may carry (extractors.yaml and the private watchlist). Each
+# target's `industry` must be one of these.
+industries: [software, fintech, financial_services, healthcare, biotech_pharma,
+  energy_utilities, retail_ecommerce, media_entertainment, consulting_services,
+  manufacturing_industrial, security, transportation_logistics, telecom, education,
+  government_nonprofit, real_estate_construction, consumer, other]
+# Empty means every enabled extractor target. Override with --target for staged runs.
+target_names: []
+queries:
+  - name: software
+    query: Software Engineer
+  - name: data
+    query: Data
+  - name: machine-learning
+    query: Machine Learning
+  - name: analyst
+    query: Analyst
+  - name: scientist
+    query: Scientist
+  - name: developer
+    query: Developer
+  - name: security
+    query: Security
+  - name: cloud
+    query: Cloud
+  - name: intern
+    query: Intern

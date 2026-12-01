@@ -17,6 +17,14 @@ on:
         description: "Override postings per employer (blank = configured limit)"
         type: string
         default: ""
+      # targets_file replaces config/extractors.yaml for this run. It is not a sandbox: the run
+      # processes, rebuilds Gold and pushes to jmip-data as usual. The file must include the
+      # current targets too, or their Bronze routes fail processing; boards listed only in the
+      # file keep their postings in Silver afterwards (panel candidates). See README.
+      targets_file:
+        description: "Targets file relative to the repository checkout, e.g. for a dry run (blank = config/extractors.yaml)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -58,10 +66,16 @@ jobs:
         id: collect
         env:
           LIMIT: ${{ inputs.limit_per_target }}
+          TARGETS_FILE: ${{ inputs.targets_file }}
         run: |
           started=$(date +%s)
           args=()
           if [ -n "$LIMIT" ]; then args+=(--limit-per-target "$LIMIT"); fi
+          # Config resolves a relative path against the project root (this checkout).
+          if [ -n "$TARGETS_FILE" ]; then
+            export JMIP_EXTRACTOR_TARGETS_FILE="$TARGETS_FILE"
+            echo "Using targets file $TARGETS_FILE"
+          fi
           set +e
           python scripts/collect_candidates.py "${args[@]}" > "$RUNNER_TEMP/collect.json"
           code=$?
@@ -94,7 +108,20 @@ jobs:
             exit 0
           fi
           git commit -q -m "Collection $(date -u +%Y-%m-%dT%H:%MZ) (${{ github.event_name }})"
-          git push -q origin HEAD:main
+          # Another push (a manual run, a local sync) may land first: rebase onto it and retry.
+          # The checkout is shallow, so rebase onto FETCH_HEAD rather than origin/main.
+          # Commands inside `if` conditions do not trip the shell's -e option.
+          for attempt in 1 2 3; do
+            if git fetch -q origin main && git rebase -q FETCH_HEAD && git push -q origin HEAD:main; then
+              echo "Pushed on attempt $attempt."
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            echo "Push attempt $attempt failed."
+            if [ "$attempt" -lt 3 ]; then sleep $(( attempt * 5 )); fi
+          done
+          echo "::error::Could not push collected data to jmip-data after 3 attempts"
+          exit 1
 
       - name: Fail if collection reported problems
         if: steps.collect.outputs.exit_code != '0'

@@ -1,14 +1,26 @@
 # Targets run in declaration order. Resume-aligned recommendations are listed
 # first, followed by the previously selected company career sites.
+# Every target names its cohort (the batch it was added in, YYYY-MM-label), the day it was
+# added, an industry from collection.yaml `industries` and a size band (<200, 200-1k, 1k-10k,
+# 10k+). Trend panels hold a cohort fixed. Private watchlist targets never go here: they live
+# in jmip-data config/watchlist.yaml and are merged at run time.
 targets:
 
   - name: palantir-lever
+    cohort: 2026-10-original
+    added_on: 2026-10-21
+    industry: software
+    size_band: "1k-10k"
     source: lever
     enabled: true
     company_name: Palantir
     site: palantir
 
   - name: modmed-workday
+    cohort: 2026-10-original
+    added_on: 2026-10-21
+    industry: healthcare
+    size_band: "1k-10k"
     source: workday
     enabled: true
     company_name: ModMed
@@ -18,6 +30,10 @@ targets:
     page_size: 20
 
   - name: nextera-energy
+    cohort: 2026-10-original
+    added_on: 2026-10-21
+    industry: energy_utilities
+    size_band: "10k+"
     source: nextera
     enabled: true
     company_name: NextEra Energy
@@ -25,6 +41,10 @@ targets:
     site: nextera-energy
 
   - name: chewy-phenom
+    cohort: 2026-10-original
+    added_on: 2026-10-21
+    industry: retail_ecommerce
+    size_band: "10k+"
     source: phenom
     enabled: true
     company_name: Chewy
@@ -35,18 +55,30 @@ targets:
     path_prefix: /us/en
 
   - name: cloudflare-greenhouse
+    cohort: 2026-10-original
+    added_on: 2026-10-21
+    industry: software
+    size_band: "1k-10k"
     source: greenhouse
     enabled: true
     company_name: Cloudflare
     board_token: cloudflare
 
   - name: datadog-greenhouse
+    cohort: 2026-10-original
+    added_on: 2026-10-21
+    industry: software
+    size_band: "1k-10k"
     source: greenhouse
     enabled: true
     company_name: Datadog
     board_token: datadog
 
   - name: ramp-ashby
+    cohort: 2026-10-original
+    added_on: 2026-10-21
+    industry: fintech
+    size_band: "1k-10k"
     source: ashby
     enabled: true
     company_name: Ramp
@@ -54,6 +86,10 @@ targets:
     include_unlisted: false
 
   - name: workday-careers
+    cohort: 2026-10-original
+    added_on: 2026-10-21
+    industry: software
+    size_band: "10k+"
     source: workday
     enabled: true
     company_name: Workday
@@ -63,18 +99,30 @@ targets:
     page_size: 20
 
   - name: chime-greenhouse
+    cohort: 2026-10-original
+    added_on: 2026-10-21
+    industry: fintech
+    size_band: "1k-10k"
     source: greenhouse
     enabled: true
     company_name: Chime
     board_token: chime
 
   - name: spotify-lever
+    cohort: 2026-10-original
+    added_on: 2026-10-21
+    industry: media_entertainment
+    size_band: "1k-10k"
     source: lever
     enabled: true
     company_name: Spotify
     site: spotify
 
   - name: owner-ashby
+    cohort: 2026-10-original
+    added_on: 2026-10-21
+    industry: software
+    size_band: "200-1k"
     source: ashby
     enabled: true
     company_name: Owner
@@ -85,24 +133,40 @@ targets:
   # checked first: Greenhouse's public Job Board API, and Workday robots.txt files that
   # allow the career site (same template as ModMed, only /refreshFacet/ disallowed).
   - name: voloridge-greenhouse
+    cohort: 2026-10-original
+    added_on: 2026-10-31
+    industry: financial_services
+    size_band: "200-1k"
     source: greenhouse
     enabled: true
     company_name: Voloridge Investment Management
     board_token: voloridgeinvestmentmanagement
 
   - name: wurl-greenhouse
+    cohort: 2026-10-original
+    added_on: 2026-10-31
+    industry: media_entertainment
+    size_band: "<200"
     source: greenhouse
     enabled: true
     company_name: Wurl
     board_token: wurljobs
 
   - name: guidepoint-greenhouse
+    cohort: 2026-10-original
+    added_on: 2026-10-31
+    industry: security
+    size_band: "200-1k"
     source: greenhouse
     enabled: true
     company_name: GuidePoint Security
     board_token: guidepointsecurity
 
   - name: fti-consulting-workday
+    cohort: 2026-10-original
+    added_on: 2026-10-31
+    industry: consulting_services
+    size_band: "1k-10k"
     source: workday
     enabled: true
     company_name: FTI Consulting
@@ -112,6 +176,10 @@ targets:
     page_size: 20
 
   - name: workiva-workday
+    cohort: 2026-10-original
+    added_on: 2026-10-31
+    industry: software
+    size_band: "1k-10k"
     source: workday
     enabled: true
     company_name: Workiva
@@ -121,6 +189,10 @@ targets:
     page_size: 20
 
   - name: chemours-workday
+    cohort: 2026-10-original
+    added_on: 2026-10-31
+    industry: manufacturing_industrial
+    size_band: "1k-10k"
     source: workday
     enabled: true
     company_name: Chemours
@@ -130,6 +202,10 @@ targets:
     page_size: 20
 
   - name: athena-workday
+    cohort: 2026-10-original
+    added_on: 2026-10-31
+    industry: other
+    size_band: "200-1k"
     source: workday
     enabled: true
     company_name: Athena

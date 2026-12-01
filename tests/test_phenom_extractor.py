@@ -11,6 +11,7 @@ from extractors import PhenomExtractor
 from extractors.ats_common import ATSResponseError
 from models.job_posting import EmploymentType, WorkplaceType
 from storage import BronzeStorage, SilverStorage
+from tests.support.targets import COHORT_FIELDS
 from utils.checkpoint import CheckpointManager
 from utils.config import Config, ExtractorTargetsConfig
 
@@ -163,6 +164,7 @@ def test_phenom_bronze_route_processes_into_silver(tmp_path: Path) -> None:
         {
             "targets": [
                 {
+                    **COHORT_FIELDS,
                     "name": "acme-phenom",
                     "source": "phenom",
                     "host": "https://careers.acme.example",
@@ -192,6 +194,45 @@ def test_phenom_bronze_route_processes_into_silver(tmp_path: Path) -> None:
     assert result.records_processed == 1
     assert result.silver_created == 1
     assert result.failed == 0
+
+
+def test_bronze_route_without_a_configured_target_is_a_named_failure(tmp_path: Path) -> None:
+    """A targets file that drops a board (e.g. a dry-run list) fails its Bronze clearly."""
+    from extractors import ExtractorRegistry
+    from pipeline import BronzeToSilverRunner
+
+    targets = ExtractorTargetsConfig.model_validate(
+        {
+            "targets": [
+                {
+                    **COHORT_FIELDS,
+                    "name": "acme-phenom",
+                    "source": "phenom",
+                    "host": "https://careers.acme.example",
+                    "tenant": "ACMEUS",
+                    "site": "acme",
+                    "company_name": "Acme, Inc.",
+                }
+            ]
+        }
+    )
+    bronze = BronzeStorage(tmp_path / "bronze")
+    payload = detail_job()
+    payload["raw_html"] = phenom_page(detail_ddo())
+    bronze.save("phenom/dropped/R123/version-1", payload)
+    registry = ExtractorRegistry(
+        config=Config(),
+        targets=targets,
+        bronze_storage=bronze,
+        checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+    )
+
+    result = BronzeToSilverRunner(registry, silver_storage=SilverStorage(tmp_path / "s")).run()
+
+    assert result.failed == 1
+    assert result.failures[0].record == "phenom/dropped/R123/version-1.json"
+    assert "No configured extractor target matches Bronze route" in result.failures[0].error
+    assert "dropped" in result.failures[0].error
 
 
 def test_phenom_rejects_malformed_ddo_and_cross_tenant_detail() -> None:

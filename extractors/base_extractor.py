@@ -79,6 +79,31 @@ class BaseExtractor(ABC):
         self.config = config or Config()
         self.bronze_storage = bronze_storage
         self.checkpoint_manager = checkpoint_manager
+        # Set by the registry for a watchlist-only target: logs then name the target only by
+        # this label and leave out references, board identifiers and error text (the CI
+        # console log is public). None logs everything, as for public targets.
+        self.log_label: str | None = None
+
+    @property
+    def redact_logs(self) -> bool:
+        """Return whether this extractor's logs must not identify its board."""
+        return self.log_label is not None
+
+    def log_error(self, error: BaseException) -> object:
+        """Return the error to log: just its type and HTTP status when logs are redacted."""
+        if not self.redact_logs:
+            return error
+        status = http_status(error)
+        return type(error).__name__ + (f" (HTTP {status})" if status is not None else "")
+
+    def log_reference(self, reference: str, position: int) -> str:
+        """Return the reference to log: its position in the batch when logs are redacted."""
+        return f"#{position}" if self.redact_logs else reference
+
+    @property
+    def log_source(self) -> str:
+        """Return the source to log, with the target label when logs are redacted."""
+        return f"{self.source_name} {self.log_label}" if self.log_label else self.source_name
 
     @property
     def source_definition(self) -> SourceDefinition | None:
@@ -216,7 +241,7 @@ class BaseExtractor(ABC):
 
         logger.info(
             "Starting extraction for {source}: {count} references",
-            source=self.source_name,
+            source=self.log_source,
             count=len(references),
         )
 
@@ -247,9 +272,9 @@ class BaseExtractor(ABC):
                     rate_limited_streak = 0
                 logger.error(
                     "Extractor {source} failed for reference {reference}: {error}",
-                    source=self.source_name,
-                    reference=reference,
-                    error=exc,
+                    source=self.log_source,
+                    reference=self.log_reference(reference, position),
+                    error=self.log_error(exc),
                 )
 
             if position % checkpoint_interval == 0:
@@ -274,7 +299,7 @@ class BaseExtractor(ABC):
             logger.warning(
                 "Skipped {count} {source} references after {streak} rate-limited fetches in a row",
                 count=len(skipped_references),
-                source=self.source_name,
+                source=self.log_source,
                 streak=rate_limit,
             )
 
@@ -342,3 +367,24 @@ class BaseExtractor(ABC):
 def is_rate_limited(error: Exception) -> bool:
     """Return whether a request failed with HTTP 429 after the shared retries."""
     return isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 429
+
+
+def http_status(error: BaseException) -> int | None:
+    """Return the HTTP status of the first ``httpx.HTTPStatusError`` in an exception chain.
+
+    Walks ``__cause__`` then ``__context__``, so an adapter that wraps the HTTP error in its
+    own exception still reports the status. Returns None when no response status is found.
+    """
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, httpx.HTTPStatusError):
+            return current.response.status_code
+        current = current.__cause__ or current.__context__
+    return None
+
+
+def is_not_found(error: BaseException) -> bool:
+    """Return whether a request failed because the board or page answered HTTP 404."""
+    return http_status(error) == 404

@@ -1,10 +1,13 @@
 taxonomy_id: jmip-title-taxonomy
-version: 1.0.0
+version: 2.1.0
 
 families:
   data_science:
-    label: Data Science and Analytics
-    description: Roles whose primary output is analysis, experimentation, inference, or decision support.
+    label: Data Science
+    description: Roles whose primary output is experimentation, statistical inference, modeling, or quantitative research.
+  data_analytics:
+    label: Data and BI Analytics
+    description: Data, business intelligence, and analytics roles whose primary output is reporting, dashboards, and decision support.
   machine_learning:
     label: Machine Learning and AI
     description: Roles whose primary output is a production ML or AI model, system, or research capability.
@@ -17,9 +20,45 @@ families:
   product_management:
     label: Product and Program Management
     description: Roles that own product, program, or project outcomes rather than build them.
+  security:
+    label: Security
+    description: Application, product, cloud, and information security engineering, detection and response, and testing.
+  infrastructure:
+    label: Infrastructure and Reliability
+    description: DevOps, site reliability, cloud, platform, systems, and network engineering that runs production infrastructure.
+  design:
+    label: Design and User Research
+    description: Product, UX, and visual design and user research.
+  physical_engineering:
+    label: Physical Engineering and Field Work
+    description: Mechanical, electrical, civil, energy, and field-service engineering and technician roles.
+  it_support:
+    label: IT Support
+    description: Help desk, desktop, and internal technical support roles.
+  sales:
+    label: Sales and Solutions
+    description: Account executives, business development, and pre-sales solutions, sales, and customer engineering.
+  finance:
+    label: Finance and Accounting
+    description: Accounting, financial analysis, FP&A, audit, and payroll roles.
+  operations:
+    label: Operations and Customer Success
+    description: Customer success and support, office, logistics, warehouse, and physical security roles.
+  people:
+    label: People and Recruiting
+    description: Recruiting, talent, human resources, and people operations roles.
+  marketing:
+    label: Marketing and Communications
+    description: Marketing, content, brand, and communications roles.
+  legal:
+    label: Legal
+    description: Legal counsel, paralegal, and legal operations roles.
+  healthcare:
+    label: Healthcare
+    description: Clinical, veterinary, and pharmacy roles.
   other:
     label: Other Roles
-    description: Everything else, including non-software engineering, operations, sales, and support.
+    description: Everything that no canonical title or keyword rule places in a family above.
 
 # Canonical titles identify occupations, not seniority. Keep employer, team, domain,
 # technology, employment type, and level modifiers in the observed source title.
@@ -32,13 +71,13 @@ canonical_titles:
     related_title_ids: [applied-scientist, machine-learning-engineer, data-analyst]
   - id: data-analyst
     title: Data Analyst
-    family: data_science
+    family: data_analytics
     track: individual_contributor
     aliases: [Analytics Analyst]
     related_title_ids: [business-intelligence-analyst, data-scientist, analytics-engineer]
   - id: business-intelligence-analyst
     title: Business Intelligence Analyst
-    family: data_science
+    family: data_analytics
     track: individual_contributor
     aliases: [BI Analyst, Business Intelligence Developer]
     related_title_ids: [data-analyst, analytics-engineer]
@@ -50,7 +89,7 @@ canonical_titles:
     related_title_ids: [data-scientist, research-scientist]
   - id: applied-scientist
     title: Applied Scientist
-    family: data_science
+    family: machine_learning
     track: individual_contributor
     aliases: []
     related_title_ids: [data-scientist, research-scientist, machine-learning-engineer]
@@ -143,25 +182,25 @@ canonical_titles:
     related_title_ids: [software-engineer, backend-engineer, frontend-engineer]
   - id: devops-engineer
     title: DevOps Engineer
-    family: software_engineering
+    family: infrastructure
     track: individual_contributor
     aliases: [Development Operations Engineer]
     related_title_ids: [platform-engineer, site-reliability-engineer, cloud-engineer]
   - id: platform-engineer
     title: Platform Engineer
-    family: software_engineering
+    family: infrastructure
     track: individual_contributor
     aliases: [Software Platform Engineer]
     related_title_ids: [devops-engineer, site-reliability-engineer, cloud-engineer]
   - id: site-reliability-engineer
     title: Site Reliability Engineer
-    family: software_engineering
+    family: infrastructure
     track: individual_contributor
     aliases: [SRE Engineer, SRE]
     related_title_ids: [platform-engineer, devops-engineer]
   - id: cloud-engineer
     title: Cloud Engineer
-    family: software_engineering
+    family: infrastructure
     track: individual_contributor
     aliases: [Cloud Infrastructure Engineer]
     related_title_ids: [platform-engineer, devops-engineer]
@@ -172,42 +211,126 @@ canonical_titles:
     aliases: [Software Development Engineer in Test, SDET, Test Automation Engineer]
     related_title_ids: [software-engineer]
 
+  - id: security-engineer
+    title: Security Engineer
+    family: security
+    track: individual_contributor
+    aliases: [Application Security Engineer, Security Analyst, Cybersecurity Engineer, Cybersecurity Analyst, Information Security Engineer]
+    related_title_ids: [software-engineer, cloud-engineer]
+  # Longer than "Software Engineer", so a security-team software role is classified security.
+  - id: security-software-engineer
+    title: Security Software Engineer
+    family: security
+    track: individual_contributor
+    aliases:
+      ["Software Engineer, Security", Software Engineer - Security, Software Engineer (Security)]
+    related_title_ids: [security-engineer, software-engineer]
+
+  - id: systems-administrator
+    title: Systems Administrator
+    family: infrastructure
+    track: individual_contributor
+    aliases: [System Administrator, Sysadmin]
+    related_title_ids: [network-engineer, cloud-engineer]
+  - id: network-engineer
+    title: Network Engineer
+    family: infrastructure
+    track: individual_contributor
+    aliases: [Network Administrator]
+    related_title_ids: [systems-administrator, cloud-engineer]
+
 # Titles that match no canonical title are classified by keyword: the first rule with a
 # keyword in the title wins, and anything left falls back to `other`. Source department
 # names (for example Lever's "Dev" or Greenhouse's "Leadership") are never used as
 # families, so every posting lands in one of the governed families above.
 fallback_family: other
+# Order matters. Tier 1: specific non-technical phrases (they must beat the generic
+# `engineer`/`architect`/`manager` words). Tier 2: technical families. Tier 3: broad
+# non-technical keywords, which only apply when no technical rule matched, so a title such
+# as "Machine Learning, Growth and Marketing" stays technical.
 family_rules:
-  # Physical-world and customer-facing engineering is not software engineering.
-  - family: other
+  - family: it_support
+    keywords: [help desk, helpdesk, service desk, it support, desktop support, it helpdesk]
+  - family: healthcare
+    keywords:
+      [nurse, veterinarian, veterinary, pharmacist, pharmacy, physician, dental, therapist,
+       medical assistant]
+  - family: physical_engineering
     keywords:
       [field engineer, field service, power generation, turbine, combustion, nuclear, solar,
        wind technician, battery, substation, transmission, electrical engineer,
-       mechanical engineer, civil engineer, controls engineer, control systems,
-       controls systems, safety engineer, maintenance, construction, pipeline engineering,
-       technician, machinist, sales engineer, solutions engineer, solutions architect,
-       solutions consultant, customer engineer, veterinarian, pharmacy]
+       electrical engineering, mechanical engineer, civil engineer, controls engineer,
+       control systems, controls systems, safety engineer, maintenance, construction,
+       pipeline engineering, process engineer, technician, machinist]
+  - family: sales
+    keywords:
+      [account executive, sales engineer, solutions engineer, solutions architect,
+       solutions consultant, customer engineer]
+  - family: finance
+    keywords:
+      [accountant, accounting, financial analyst, finance manager, FP&A, payroll, treasury,
+       auditor, financial controller, corporate controller]
+  - family: operations
+    keywords: [security guard, security officer, physical security]
   - family: product_management
     keywords:
       [product manager, product management, product owner, program manager,
        project manager, technical program, PM]
+  - family: operations
+    keywords:
+      [customer success, customer support, customer service, office manager,
+       administrative assistant, warehouse associate, warehouse worker, logistics]
   - family: machine_learning
     keywords:
       [machine learning, ML, AI engineer, AI research, AI/ML, artificial intelligence,
-       deep learning, LLM, MLOps, computer vision, NLP, agentic, generative AI]
+       deep learning, LLM, MLOps, computer vision, NLP, agentic, generative AI,
+       applied science, applied scientist]
   - family: data_engineering
     keywords:
       [data engineer, data engineering, data platform, data infrastructure, ETL,
        data pipeline, analytics engineer]
+  - family: security
+    keywords:
+      [security engineer, security engineering, security analyst, cybersecurity, cyber security,
+       information security, application security, appsec, product security, cloud security,
+       penetration, pentest, detection and response, detection & response, threat detection,
+       threat intelligence, security architect, security researcher, vulnerability,
+       SOC analyst, SOC engineer, security operations]
+  - family: infrastructure
+    keywords:
+      [site reliability, SRE, devops, dev ops, cloud engineer, cloud infrastructure,
+       cloud architect, platform engineer, infrastructure engineer, infrastructure engineering,
+       systems administrator, system administrator, sysadmin, network engineer,
+       network administrator, release engineer, IT systems engineer, "systems engineer, IT",
+       IT infrastructure]
+  - family: data_analytics
+    keywords:
+      [data analyst, data analytics, analytics, business intelligence, BI analyst,
+       BI developer, reporting analyst, business analyst, insights]
   - family: software_engineering
     keywords:
-      [software, engineer, engineering, developer, programmer, SRE, site reliability,
-       devops, dev ops, backend, back end, frontend, front end, full stack, fullstack,
-       architect, tech lead, CTO]
+      [software, engineer, engineering, developer, programmer, backend, back end, frontend,
+       front end, full stack, fullstack, architect, tech lead, CTO]
   - family: data_science
     keywords:
-      [data science, data scientist, analytics, analyst, applied science, decision science,
-       insights, quantitative, statistician, business intelligence, research scientist]
+      [data science, data scientist, decision science, quantitative, statistician,
+       research scientist]
+  - family: sales
+    keywords: [sales, business development, account manager]
+  - family: people
+    keywords:
+      [recruiter, recruiting, talent acquisition, HR, human resources, people operations,
+       people partner, HRBP]
+  - family: marketing
+    keywords:
+      [marketing, SEO, brand manager, communications manager, public relations, copywriter]
+  - family: legal
+    keywords: [paralegal, counsel, attorney, legal]
+  - family: design
+    keywords:
+      [designer, ux researcher, user researcher, user experience, product design, visual design]
+  - family: finance
+    keywords: [finance, controller]
 
 seniority_keywords:
   entry: [junior, jr, associate, new grad, new graduate, intern]

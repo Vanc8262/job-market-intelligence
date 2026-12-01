@@ -1,5 +1,7 @@
 """Tests for configuration-driven job posting normalization."""
 
+import pytest
+
 from models.job_posting import (
     CompanyInfo,
     DescriptionInfo,
@@ -14,6 +16,7 @@ from models.job_posting import (
     WorkplaceType,
 )
 from processors import JobPostingNormalizer
+from processors.market import is_us_market
 
 
 def posting_for_normalization() -> JobPosting:
@@ -236,7 +239,7 @@ def test_unmatched_titles_get_governed_families_not_departments() -> None:
         "Leadership",
     )
     assert _family_for("Associate Solar & Battery Field Engineer", "Engineering") == (
-        "other",
+        "physical_engineering",
         "Engineering",
     )
     assert _family_for("Product Manager - Data Platform", "Data and Analytics")[0] == (
@@ -244,8 +247,8 @@ def test_unmatched_titles_get_governed_families_not_departments() -> None:
     )
     assert _family_for("AI Research Engineer - DAIR", "Dev Eng")[0] == "machine_learning"
     assert _family_for("Head of Data Platform Engineering")[0] == "data_engineering"
-    assert _family_for("Senior GTM Analytics Manager", "Sales Ops")[0] == "data_science"
-    assert _family_for("Associate Veterinarian", "Veterinary") == ("other", "Veterinary")
+    assert _family_for("Senior GTM Analytics Manager", "Sales Ops")[0] == "data_analytics"
+    assert _family_for("Associate Veterinarian", "Veterinary") == ("healthcare", "Veterinary")
     assert _family_for("Category Specialist")[0] == "other"
     # A canonical title still wins, and an already-governed family is left alone.
     assert _family_for("Data Scientist", "Engineering") == ("data_science", "Engineering")
@@ -253,3 +256,183 @@ def test_unmatched_titles_get_governed_families_not_departments() -> None:
         "software_engineering",
         None,
     )
+
+
+def _location_for(location: LocationInfo) -> LocationInfo:
+    posting = posting_for_normalization()
+    posting.location = location
+    return JobPostingNormalizer().normalize(posting).location
+
+
+@pytest.mark.parametrize(
+    ("stated", "canonical"),
+    [
+        ("US", "United States"),
+        ("USA", "United States"),
+        ("us", "United States"),
+        ("U.S.A.", "United States"),
+        ("United States", "United States"),
+        ("GB", "United Kingdom"),
+        ("CA", "Canada"),
+        ("KR", "South Korea"),
+    ],
+)
+def test_stated_country_is_canonicalized_through_aliases(stated: str, canonical: str) -> None:
+    location = _location_for(LocationInfo(raw="Remote", country=stated))
+
+    assert location.country == canonical
+    assert location.country_source == "stated"
+
+
+def test_unknown_stated_country_is_kept_as_stated() -> None:
+    location = _location_for(LocationInfo(raw="Lagos", country="Nigeria-ish"))
+
+    assert location.country == "Nigeria-ish"
+    assert location.country_source == "stated"
+
+
+@pytest.mark.parametrize(
+    ("raw", "country"),
+    [
+        ("Austin, US", "United States"),
+        ("Remote - US", "United States"),
+        ("Remote (USA)", "United States"),
+        ("Remote US", "United States"),
+        ("Denver, CO, U.S.", "United States"),
+        ("Remote - United States", "United States"),
+        ("Toronto, Canada", "Canada"),
+        ("London, GB", "United Kingdom"),
+        ("New York, NY", "United States"),
+        ("Toronto, ON", "Canada"),
+    ],
+)
+def test_country_found_in_raw_text_is_matched(raw: str, country: str) -> None:
+    location = _location_for(LocationInfo(raw=raw))
+
+    assert location.country == country
+    assert location.country_source == "matched"
+
+
+def test_codes_inside_words_or_in_lowercase_text_do_not_match() -> None:
+    bus = _location_for(LocationInfo(raw="Bus Station"))
+    lowercase = _location_for(LocationInfo(raw="Field office near us"))
+
+    assert bus.city == "Bus Station"
+    assert bus.country_source == "default"
+    assert lowercase.country_source == "default"
+
+
+def test_state_codes_and_us_place_names_are_not_read_as_countries() -> None:
+    california = _location_for(LocationInfo(raw="San Francisco, CA"))
+    new_mexico = _location_for(LocationInfo(raw="Albuquerque, New Mexico"))
+
+    assert california.country == "United States"  # California, not Canada
+    assert california.region == "CA"
+    assert new_mexico.country == "United States"
+    assert new_mexico.country_source == "default"  # "Mexico" inside "New Mexico" is not Mexico
+
+
+def test_country_from_default_country_and_no_country() -> None:
+    lagos = _location_for(LocationInfo(raw="Lagos"))
+    remote = _location_for(LocationInfo(raw="Remote"))
+
+    assert lagos.city == "Lagos"
+    assert lagos.country == "United States"
+    assert lagos.country_source == "default"
+    assert remote.country is None
+    assert remote.country_source is None
+
+
+def test_country_source_survives_renormalization() -> None:
+    posting = posting_for_normalization()
+    posting.location = LocationInfo(raw="Lagos")
+
+    first = JobPostingNormalizer().normalize(posting)
+    second = JobPostingNormalizer().normalize(first)
+
+    assert second.location.country_source == "default"
+
+
+def test_review_focus_3_lagos_is_not_us_market() -> None:
+    posting = posting_for_normalization()
+    posting.location = LocationInfo(raw="Lagos")
+
+    normalized = JobPostingNormalizer().normalize(posting)
+
+    assert normalized.location.country_source == "default"
+    assert is_us_market(normalized) is False
+
+
+def test_us_market_needs_a_stated_or_matched_united_states() -> None:
+    stated = posting_for_normalization()
+    stated.location = LocationInfo(raw="Remote", country="USA")
+    matched = posting_for_normalization()
+    matched.location = LocationInfo(raw="Remote - US")
+    abroad = posting_for_normalization()
+    abroad.location = LocationInfo(raw="London", country="GB")
+
+    normalizer = JobPostingNormalizer()
+
+    assert is_us_market(normalizer.normalize(stated)) is True
+    assert is_us_market(normalizer.normalize(matched)) is True
+    assert is_us_market(normalizer.normalize(abroad)) is False
+
+
+def test_country_source_stays_out_of_content_and_duplicate_hashes() -> None:
+    posting = posting_for_normalization()
+    stated = posting.model_copy(
+        update={"location": LocationInfo(raw="Remote", country="United States")}
+    )
+    matched = posting.model_copy(update={"location": LocationInfo(raw="Remote")})
+    matched.location.country = "United States"
+    matched.location.country_source = "matched"
+    stated.location.country_source = "stated"
+
+    left = stated.with_derived_metadata().metadata
+    right = matched.with_derived_metadata().metadata
+
+    assert left.content_hash == right.content_hash
+    assert left.duplicate_hash == right.duplicate_hash
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "Berlin, DE",
+        "Amsterdam, NL",
+        "Tel Aviv, IL",
+        "Bangalore, IN",
+        "Jakarta, ID",
+        "Bogota, CO",
+        "Buenos Aires, AR",
+        "Lima, PE",
+        "Bratislava, SK",
+        "Chennai, TN",
+        "Curitiba, PR",
+        "Lagos, LA",
+    ],
+)
+def test_ambiguous_region_codes_do_not_match_a_country(raw: str) -> None:
+    posting = posting_for_normalization()
+    posting.location = LocationInfo(raw=raw)
+
+    normalized = JobPostingNormalizer().normalize(posting)
+
+    assert normalized.location.country_source == "default"
+    assert is_us_market(normalized) is False
+
+
+def test_preferred_and_configured_market_region_codes_still_match() -> None:
+    san_francisco = _location_for(LocationInfo(raw="San Francisco, CA"))
+    toronto_ca = _location_for(LocationInfo(raw="Toronto, CA"))
+    toronto_on = _location_for(LocationInfo(raw="Toronto, ON"))
+    chicago = _location_for(LocationInfo(raw="Chicago, IL"))
+    seattle = _location_for(LocationInfo(raw="Seattle, WA"))
+
+    assert (san_francisco.country, san_francisco.country_source) == ("United States", "matched")
+    # CA is listed in subdivision_preferred: "City, CA" is read as California.
+    assert (toronto_ca.country, toronto_ca.country_source) == ("United States", "matched")
+    assert (toronto_on.country, toronto_on.country_source) == ("Canada", "matched")
+    # IL is ambiguous (Israel); "Chicago, IL" is a configured major market.
+    assert (chicago.country, chicago.country_source) == ("United States", "matched")
+    assert (seattle.country, seattle.country_source) == ("United States", "matched")

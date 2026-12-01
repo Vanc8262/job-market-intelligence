@@ -8,6 +8,7 @@ import httpx
 from extractors import ExtractorRegistry
 from pipeline import ExtractionRunner
 from storage import BronzeStorage
+from tests.support.targets import COHORT_FIELDS
 from utils.checkpoint import CheckpointManager
 from utils.config import ExtractorTargetsConfig
 
@@ -57,7 +58,7 @@ def build_registry(tmp_path: Path, targets: list[dict]) -> ExtractorRegistry:
 def test_runner_extracts_and_preserves_raw_payload_in_bronze(tmp_path: Path) -> None:
     registry = build_registry(
         tmp_path,
-        [{"name": "acme-lever", "source": "lever", "site": "acme"}],
+        [{**COHORT_FIELDS, "name": "acme-lever", "source": "lever", "site": "acme"}],
     )
     client = httpx.Client(
         transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=[lever_payload()]))
@@ -78,7 +79,7 @@ def test_runner_extracts_and_preserves_raw_payload_in_bronze(tmp_path: Path) -> 
 def test_runner_is_idempotent_for_unchanged_raw_payloads(tmp_path: Path) -> None:
     registry = build_registry(
         tmp_path,
-        [{"name": "acme-lever", "source": "lever", "site": "acme"}],
+        [{**COHORT_FIELDS, "name": "acme-lever", "source": "lever", "site": "acme"}],
     )
     client = httpx.Client(
         transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=[lever_payload()]))
@@ -98,8 +99,8 @@ def test_runner_isolates_target_failure_and_continues(tmp_path: Path) -> None:
     registry = build_registry(
         tmp_path,
         [
-            {"name": "broken-lever", "source": "lever", "site": "broken"},
-            {"name": "acme-ashby", "source": "ashby", "job_board_name": "acme"},
+            {**COHORT_FIELDS, "name": "broken-lever", "source": "lever", "site": "broken"},
+            {**COHORT_FIELDS, "name": "acme-ashby", "source": "ashby", "job_board_name": "acme"},
         ],
     )
 
@@ -126,6 +127,7 @@ def test_runner_with_no_enabled_targets_returns_empty_success(tmp_path: Path) ->
         tmp_path,
         [
             {
+                **COHORT_FIELDS,
                 "name": "disabled-lever",
                 "source": "lever",
                 "site": "acme",

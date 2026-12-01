@@ -108,8 +108,8 @@ def test_config_loads_settings_and_sources() -> None:
     }
     assert config.resume_profile.scoring.allow_relocation is False
     assert config.resume_profile.scoring.strong_match_threshold == 80
-    assert config.candidate_collection.per_target_limit == 50
-    assert len(config.candidate_collection.queries) == 9
+    assert config.collection.per_target_limit.queried == 50
+    assert len(config.collection.queries) == 9
     assert config.data_quality.thresholds.valid_title_coverage == 0.99
     assert "usajobs" not in config.sources.sources
 
@@ -315,3 +315,47 @@ def test_pipeline_data_dir_moves_only_pipeline_layers(
     assert paths["gold_dir"] == str(tmp_path / "jmip-data" / "gold")
     assert paths["checkpoint_dir"] == str(tmp_path / "jmip-data" / "checkpoints")
     assert paths["private_dir"] == "data/private"
+
+
+def test_collection_config_round_trips_and_names_disjoint_sources() -> None:
+    from utils.config import CollectionConfig
+
+    collection = Config().collection
+    again = CollectionConfig.model_validate(collection.model_dump())
+    assert again == collection
+    assert collection.profile_name == "us-technical-market"
+    assert collection.census_sources == ["greenhouse", "lever", "ashby"]
+    assert collection.queried_sources == ["workday", "phenom", "nextera"]
+    assert collection.per_target_limit.census == 2000
+
+
+@pytest.mark.parametrize(
+    ("update", "message"),
+    [
+        ({"census_sources": ["greenhouse", "nowhere"]}, "not families in sources.yaml"),
+        ({"queried_sources": ["workday", "linkedin"]}, "do not allow automated collection"),
+    ],
+)
+def test_collection_sources_must_exist_and_allow_automation(
+    update: dict[str, list[str]], message: str
+) -> None:
+    from utils.config import ConfigError, validate_collection_sources
+
+    config = Config()
+    collection = config.collection.model_copy(update=update)
+    with pytest.raises(ConfigError, match=message):
+        validate_collection_sources(collection, config.sources)
+    validate_collection_sources(config.collection, config.sources)
+
+
+def test_collection_config_rejects_unknown_keys_and_overlapping_sources() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    from utils.config import CollectionConfig
+
+    data = Config().collection.model_dump()
+    with pytest.raises(ValidationError):
+        CollectionConfig.model_validate({**data, "surprise": 1})
+    with pytest.raises(ValidationError, match="disjoint"):
+        CollectionConfig.model_validate({**data, "queried_sources": ["lever", "workday"]})

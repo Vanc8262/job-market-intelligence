@@ -9,19 +9,11 @@ from pathlib import Path
 from uuid import uuid4
 
 from extractors.base_extractor import BaseExtractor
-from extractors.registry import ExtractorRegistry
+from extractors.registry import ExtractorRegistry, bronze_route
 from models.job_posting import JobPosting, PostingStatus
 from processors import JobPostingNormalizer, JobPostingValidator
 from storage import SilverStorage
 from storage.current_version import is_current_version_file, read_current_version
-from utils.config import (
-    AshbyTarget,
-    GreenhouseTarget,
-    LeverTarget,
-    NextEraTarget,
-    PhenomTarget,
-    WorkdayTarget,
-)
 from utils.logger import log_event
 from utils.volatile import without_volatile
 
@@ -227,6 +219,7 @@ class BronzeToSilverRunner:
                     parsed = extractor.parse_job(raw_payload)
                     posting = self.normalizer.normalize(parsed).with_derived_metadata()
                     posting = self._apply_observation(posting, snapshot.observed_at, active_run_id)
+                    posting = self._stamp_target(posting, snapshot.target_name)
 
                     job_id = posting.metadata.job_id
                     previous = existing.get(job_id)
@@ -277,9 +270,9 @@ class BronzeToSilverRunner:
                         event="bronze_record_failed",
                         source=snapshot.source_name,
                         run_id=active_run_id,
-                        target=snapshot.target_name,
-                        record=snapshot.relative_path,
-                        error=exc,
+                        target=self.registry.log_name(snapshot.target_name),
+                        record=self._log_record(snapshot),
+                        error=self.registry.log_error(snapshot.target_name, exc),
                     )
             written = self._write_changed(pending, on_disk)
         finally:
@@ -429,21 +422,7 @@ class BronzeToSilverRunner:
     def _configured_routes(self) -> dict[tuple[str, ...], str]:
         routes: dict[tuple[str, ...], str] = {}
         for target in self.registry.targets.targets:
-            route: tuple[str, ...]
-            if isinstance(target, GreenhouseTarget):
-                route = (target.source, target.board_token.casefold())
-            elif isinstance(target, LeverTarget):
-                route = (target.source, target.site.casefold())
-            elif isinstance(target, AshbyTarget):
-                route = (target.source, target.job_board_name.casefold())
-            elif isinstance(target, WorkdayTarget):
-                route = (target.source, target.tenant.casefold(), target.site.casefold())
-            elif isinstance(target, NextEraTarget):
-                route = (target.source, target.site.casefold())
-            elif isinstance(target, PhenomTarget):
-                route = (target.source, target.site.casefold())
-            else:
-                continue
+            route = bronze_route(target)
             if route in routes:
                 raise ValueError(f"Multiple extractor targets share Bronze route {route}")
             routes[route] = target.name
@@ -512,6 +491,33 @@ class BronzeToSilverRunner:
         if not isinstance(payload, dict):
             raise TypeError("Bronze job payload must be a JSON object")
         return payload
+
+    def _log_record(self, snapshot: _BronzeSnapshot) -> str:
+        """Return the Bronze path to log; a watchlist-only board's path names its token."""
+        label = self.registry.log_name(snapshot.target_name)
+        if label == snapshot.target_name:
+            return snapshot.relative_path
+        return f"{snapshot.source_name}/{label}/{Path(snapshot.relative_path).name}"
+
+    def _stamp_target(self, posting: JobPosting, target_name: str) -> JobPosting:
+        """Copy the routed target's cohort, watchlist flag and collection mode onto the posting.
+
+        Neither field feeds content_hash, duplicate_hash or the semantic signature, so a
+        newly stamped field rewrites a Silver file once without counting as an update.
+        """
+        metadata = posting.metadata.model_copy(
+            update={
+                "cohort": self.registry.cohort_for(target_name),
+                "watchlist": self.registry.is_watchlist(target_name),
+                "collection_mode": (
+                    "census"
+                    if self.registry.target(target_name).source
+                    in self.registry.config.collection.census_sources
+                    else "queried"
+                ),
+            }
+        )
+        return posting.model_copy(update={"metadata": metadata}, deep=True)
 
     @staticmethod
     def _apply_observation(posting: JobPosting, observed_at: datetime, run_id: str) -> JobPosting:

@@ -175,7 +175,7 @@ class ExtractionRunner:
                     event="extraction_target_completed",
                     source=extractor.source_name,
                     run_id=active_run_id,
-                    target=target_name,
+                    target=self.registry.log_name(target_name),
                     count=result.succeeded,
                     raw=result.raw_records_saved,
                 )
@@ -195,8 +195,8 @@ class ExtractionRunner:
                     event="extraction_target_failed",
                     source=source_name,
                     run_id=active_run_id,
-                    target=target_name,
-                    error=exc,
+                    target=self.registry.log_name(target_name),
+                    error=self.registry.log_error(target_name, exc),
                 )
             finally:
                 if extractor is not None:
