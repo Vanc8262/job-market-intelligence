@@ -118,7 +118,7 @@ These operations run in parallel with Milestone 3 (Van, 2026-12-01). Milestone 5
 
 ## Milestone 3: Feed for job-search-agent (Part D)
 
-Starts when: Van signs off the amended design section 9 ("Feed contract v1.0", 2026-12-01). It no longer waits for the Milestone 2 cohort (Van, 2026-12-01): it ships on the 18 original targets plus watchlist targets, and census boards join later as new target files with no consumer change. Milestone 2's code (PR #31: `cohort`, `collection_mode`, `country_source`, the watchlist merge) is already merged, so nothing else blocks it. A task-level plan for Tasks 11a to 11d is written from this section after sign-off, before Task 11a starts.
+Starts when: Van signs off the amended design section 9 ("Feed contract v1.0", 2026-12-01). It no longer waits for the Milestone 2 cohort (Van, 2026-12-01): it ships on the 18 original targets plus watchlist targets, and census boards join later as new target files with no consumer change. Milestone 2's code (PR #31: `cohort`, `collection_mode`, `country_source`, the watchlist merge) is already merged, so nothing else blocks it. Van signed off on 2026-12-01 (PR #33). Task-level plan: `docs/superpowers/plans/2026-12-01-milestone-3-feed-plan.md`.
 
 Order: 11a and 11b are independent; 11c needs both; 11d is independent of the feed and ships after 11c, so the first feed version is not held up by it. One PR per task. The first feed version (`"1.0"`) carries the agent's items 2 to 6 (identity, salary as posted, versioning, schema hash, `country_source`).
 

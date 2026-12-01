@@ -525,7 +525,7 @@ Nothing is lost by waiting: the census clock starts as early as possible either 
 
 ## 15. Open questions for Van
 
-Sign-off on the builder's calls in section 9, "Feed contract v1.0" (2026-12-01):
+Builder's calls in section 9, "Feed contract v1.0", all **approved by Van on 2026-12-01** (PR #33):
 
 1. Keep `posting_key` = `<source>:<target>:<external_id>` (target names frozen once in the
    feed), and the agent keys on it instead of `source:external_id`.
