@@ -195,7 +195,8 @@ Rules that keep the estimate honest:
 | Requirements | Line finding and kind classification run from `processors/requirements.py` and `config/requirements.yaml` with no comparison settings (`test_requirements.py`); automated: `test_lifted_requirements_match_comparison_on_fixtures` checks the lifted code against output of the pre-lift code frozen at 24eb5d4 on 14 synthetic postings (`tests/support/requirement_fixtures.py`, `requirement_golden.json`). Separately, a one-off laptop sanity check found byte-identical output before and after the move on 48 real postings (not in the suite) | In place (Part A2) |
 | Gold | Market summaries count only active, US, technical-family, non-watchlist postings; a fixture with one of each excluded kind proves it | Planned (Part B/F) |
 | Gold | `skills/weekly.json`: hand-computed counts and shares on a small synthetic panel | Planned (Part F) |
-| Feed | Every line validates against `gold/feed/schema.json`; `manifest.json` row count equals the lines written; files sorted by `job_id`; no field outside the public list | Planned (Part D) |
+| Feed | Every line validates against `gold/feed/schema.json` (a null `country` included); `manifest.json` row count equals the lines written; one line per `posting_key`, files sorted by `posting_key`; no field outside the public list | Planned (Part D) |
+| Stable posting id | A posting whose title or location text changes keeps one active Silver record; the superseded record is marked `duplicate`, not `removed`; the first-run repair retires existing duplicates (47 active records sharing a URL on 2026-11-28 drop to 0) | Planned (Part D, Task 11) |
 | Models | Diagnostics gate, LOO, sensitivity (section 4) | In place for B3; required for B2, B4, B5 |
 
 **When the owner reports a wrong result:** reproduce it on a synthetic fixture, find the

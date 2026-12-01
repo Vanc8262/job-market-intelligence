@@ -120,9 +120,12 @@ Starts when: Milestone 2 cohort is enabled (the feed can ship on the original ta
 
 **Files:** Create `analytics/feed.py`, `config/feed.yaml`, `tests/test_feed.py`; modify the Gold runner.
 
-**Interfaces:** `build_feed(postings: Iterable[JobPosting], lifecycle: LifecycleState, run: CollectionSummary, out: Path) -> FeedManifest`; files `manifest.json` (`feed_version`, `generated_at`, `collection_run_id`, `row_count`, `schema_hash`, `targets: [{name, last_successful_run}]`), `schema.json`, `postings/<target>.jsonl` sorted by `job_id`, fields per design section 9 minus `last_seen_at` and `lifecycle_status` (R2, approved 2026-11-28).
+**Interfaces:** `build_feed(postings: Iterable[JobPosting], lifecycle: LifecycleState, run: CollectionSummary, out: Path) -> FeedManifest`; files `manifest.json` (`feed_version`, `generated_at`, `collection_run_id`, `row_count`, `schema_hash`, `targets: [{name, last_successful_run}]`), `schema.json`, `postings/<target>.jsonl` with one line per `posting_key` (`<source>:<target>:<external_id>`), sorted by `posting_key`, fields per design section 9 plus `posting_key`, minus `last_seen_at` and `lifecycle_status` (R2, approved 2026-11-28). `country` is nullable in `schema.json` (Van, 2026-12-01).
 
-- [ ] Tests: `test_every_line_validates_against_schema`, `test_manifest_row_count_matches_lines`, `test_lines_sorted_by_job_id`, `test_feed_has_only_public_fields` (fails on any key not in `schema.json`), `test_unchanged_run_rewrites_no_feed_file` (Review Focus 4).
+**Stable posting id (Van, 2026-12-01; design section 9, "Feed contract decisions"):** also modify `pipeline/lifecycle.py` and `tests/test_lifecycle.py`. When an observed reference maps to a different `job_id` than its lifecycle entry, move the entry to the new id and mark the superseded Silver record `duplicate` (not `removed`). A one-time repair on the first run does the same for records that are already duplicated, and logs the counts. `job_id` hashing does not change.
+
+- [ ] Tests: `test_every_line_validates_against_schema`, `test_manifest_row_count_matches_lines`, `test_lines_sorted_by_posting_key`, `test_one_line_per_posting_key`, `test_null_country_validates`, `test_feed_has_only_public_fields` (fails on any key not in `schema.json`), `test_unchanged_run_rewrites_no_feed_file` (Review Focus 4), `test_retitled_posting_keeps_one_active_record`, `test_superseded_record_marked_duplicate_not_removed`, `test_repair_retires_existing_duplicates`.
+- [ ] Before/after on a real snapshot: active records sharing a URL (47 on 2026-11-28) drop to 0.
 - [ ] Implement, gate, commit `feat: versioned posting feed for job-search-agent`.
 - [ ] After merge: measure jmip-data `.git` growth over the first cohort week (> 50 MB a week moves the feed to a release asset). Tell the agent thread the feed is live so its Task 5 live step can run.
 

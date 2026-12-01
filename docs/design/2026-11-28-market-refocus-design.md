@@ -285,6 +285,36 @@ Market context (B1 skill shares per family, later B2 pay bands, B4 expected time
 separate file, `gold/feed/market_context.json`, keyed by family/seniority/region, so the
 posting lines stay stable as models are added.
 
+### Feed contract decisions (Van, 2026-12-01)
+
+From the job-search-agent Task 5 fact-finding report
+(project file `handoffs/jmip-task5-feed-report.md`):
+
+- **Closed jobs.** Feed lines carry no `lifecycle_status` (R2). Every line in
+  `postings/<target>.jsonl` is an active posting as of that target's
+  `last_successful_run` in `manifest.json`. A closed or removed posting drops out of its
+  file, about two successful runs after it leaves the board (`missing_runs_before_removed`).
+  The agent's adapter treats a missing `lifecycle_status` as open. JMIP adds no field for
+  this.
+- **Country may be null.** `country` is nullable in `schema.json`: null when the location
+  names no country (for example only "Remote" or "Hybrid"). About 8% of active postings on
+  2026-11-28. The value is the canonical English name from `config/locations.yaml`
+  (`United States`), not an ISO-2 code.
+- **Stable posting id.** `job_id` hashes the title and location text
+  (`utils/hashing.py` `generate_job_id`), so a board editing either creates a new `job_id`.
+  The lifecycle never moves its entry to the new id, so the old Silver record stays active
+  next to the new one: 47 URLs had two active records on 2026-11-28, mostly Ashby location
+  edits. Fix (in Task 11):
+  - Each feed line gets `posting_key` = `<source>:<target>:<external_id>`. It stays the same
+    across title and location edits, and it is the line's sort and dedupe key: one line per
+    `posting_key`, from the newest Silver version.
+  - The lifecycle moves an entry to the new `job_id` when an observed reference maps to a
+    different one. It marks the superseded Silver record `duplicate` (inactive), not
+    `removed`, so B4 survival does not count an edit as a closure.
+  - On its first run, a one-time repair applies the same rule to records that already have
+    duplicates, and logs the counts.
+  - `job_id` keeps its current hash, so Silver file names and history are unchanged.
+
 Access: the agent's cloud environment needs read access to jmip-data (a read-only deploy
 key or adding the repo to that environment). JMIP pushes nothing to the agent.
 
