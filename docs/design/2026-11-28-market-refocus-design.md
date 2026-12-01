@@ -4,6 +4,9 @@ Status: **draft for Van's review**, 2026-11-28. Decisions D1 to D6 and the famil
 items marked *Builder's call (Claude)* are proposals to check.
 Recommendations doc (accepted 2026-11-28): "JMIP refocus: market analysis recommendations"
 (Claude Docs). Data figures are from the laptop's jmip-data clone as of 2026-11-03.
+Amended 2026-12-01: section 9 "Feed contract v1.0" (job-search-agent requests, Van said yes
+to all seven; the builder's choices in it are marked and listed in section 15 for sign-off)
+and section 13 (the feed ships before the census cohort).
 
 ## 1. Intent
 
@@ -189,6 +192,8 @@ Ashby alone, which is why `industry` and `size_band` are required fields.
   jmip-data (private) as `config/watchlist.yaml`, which `collect.yml` already checks out;
   the extractor registry merges them at run time with `cohort: watchlist`, and nothing
   public names them (Gold market summaries exclude them; the feed is in private jmip-data).
+  Watchlist entries on queried sources also get their own watchlist-only queries (section 9,
+  "Feed contract v1.0", item 7).
 - Selection: stratified by `industry` and `size_band` from a hand-built candidate list of
   public boards. Each board is checked once with a dry run (`scripts/check_board.py`:
   board answers, posting count, at least some US postings) before it is added. A board
@@ -255,28 +260,34 @@ adapter maps it onto its own `Posting` (for example `pay` text from the salary f
 `deadline` from `expires_at`).
 
 - `postings/<target>.jsonl`: one file per target, one line per active posting (all
-  cohorts, US and non-US, all families; the agent filters), sorted by `job_id`,
-  uncompressed. *Builder's call (Claude):* a single daily `postings.jsonl.gz` would add a
+  cohorts, US and non-US, all families; the agent filters), sorted by `posting_key`
+  (amended 2026-12-01; was `job_id`), uncompressed. *Builder's call (Claude):* a single daily `postings.jsonl.gz` would add a
   new multi-MB blob to git history every day (gigabytes a year at census scale). Per-target
   sorted plain files change only where a board changed, and git's delta compression keeps
   the history small. The builder measures `.git` growth over the dry run and the first
   cohort week and records it in the PR; if it exceeds 50 MB a week, the feed moves to a
   release asset instead.
-- `schema.json`: JSON Schema of a line, with `feed_version` (start at 1; a breaking change
-  bumps it and keeps the old file for 4 weeks).
-- `manifest.json`: `generated_at`, `collection_run_id`, row count, schema hash, and the
-  list of targets with their last successful run, so the agent can tell stale boards.
+- `schema.json`: JSON Schema of a line, with `feed_version`. Amended 2026-12-01: the
+  version is a `"MAJOR.MINOR"` string starting at `"1.0"`, and a breaking change is shipped
+  as expand, then contract, instead of keeping an old file (see "Feed contract v1.0").
+- `manifest.json`: `feed_version`, `generated_at`, `collection_run_id`, `row_count`,
+  `schema_hash`, and `targets: [{name, last_successful_run}]`, so the agent can tell stale
+  boards.
+- `CHANGELOG.md`: one entry per `feed_version`, newest first (added 2026-12-01).
 
 Fields per posting (public data only):
 
 | Field | From |
 | --- | --- |
+| `posting_key` | `<source>:<target>:<external_id>`, the line's identity (2026-12-01) |
 | `job_id`, `source`, `external_id`, `url` | Silver metadata/source |
 | `company`, `title`, `location`, `country`, `region`, `city`, `workplace_type` | Silver |
+| `country_source` | Silver `location.country_source`: `stated`, `matched`, `default`, null when `country` is null (2026-12-01) |
 | `description` | Silver `clean_text` (HTML stripped), matching the agent's `Posting.description` |
 | `employment_type`, `experience_level`, `seniority`, `family` | Silver normalization |
-| `salary_min`, `salary_max`, `salary_currency`, `salary_period` | Silver, null when not stated |
-| `posted_at`, `expires_at`, `first_seen_at`, `last_seen_at`, `lifecycle_status` | Silver + lifecycle |
+| `salary_min`, `salary_max`, `salary_currency`, `salary_period` | Silver, annualized (for B2); all four null when no amount is stated |
+| `salary_min_posted`, `salary_max_posted`, `salary_period_posted` | Silver, the amounts and period as posted (2026-12-01) |
+| `posted_at`, `expires_at`, `first_seen_at` | Silver + lifecycle (`last_seen_at` and `lifecycle_status` dropped from lines by R2) |
 | `skills` | `skills_in_text()` result |
 | `requirement_lines` | `processors/requirements.py` (text + kind) |
 | `collection_mode`, `cohort` | section 7 |
@@ -315,8 +326,129 @@ From the job-search-agent Task 5 fact-finding report
     duplicates, and logs the counts.
   - `job_id` keeps its current hash, so Silver file names and history are unchanged.
 
-Access: the agent's cloud environment needs read access to jmip-data (a read-only deploy
-key or adding the repo to that environment). JMIP pushes nothing to the agent.
+### Feed contract v1.0 (Van, 2026-12-01)
+
+job-search-agent's follow-up to the Task 5 report (project upload "jmip-task5-asks.md")
+made seven requests; Van said yes to all of them on 2026-12-01. Not requested, because the
+agent handles them itself: ISO-2 country codes, a constant `lifecycle_status`, a stated-hours
+field, filling `expires_at`, and any schedule change. *Builder's call (Claude)* marks a
+choice the requests left open; each one is listed in section 15 for Van's sign-off.
+
+1. **Ship now on the original targets.** Part D ships before the census cohort, on the 18
+   original targets plus any watchlist targets. Census boards join later as new
+   `postings/<target>.jsonl` files and new `targets` entries in `manifest.json`. Adding
+   targets or cohorts does not change `feed_version`, so the agent changes nothing when the
+   census starts. Section 13 shows the new order.
+
+2. **Stable identity.** The rules above ("Stable posting id") stand, with two additions:
+   - The line key stays `<source>:<target>:<external_id>`, as PR #32 recorded. The agent
+     asked for `source:external_id`. *Builder's call (Claude):* keep the target in the key,
+     because external ids are unique per board, not per source: a Workday requisition id
+     such as `R12618` can repeat across tenants. The agent keys on `posting_key`, and
+     `source` and `external_id` stay on every line. A target's `name` is frozen once it
+     appears in the feed: renaming one changes the keys of its lines, which is a MAJOR change.
+   - *Builder's call (Claude):* `first_seen_at` on a line is the earliest `first_seen_at`
+     among the Silver records that share its `posting_key`. Without this, an edited title
+     or location would look like a new posting to the agent ("new since my last run"), and
+     B4 survival would count the posting from the edit, not from when it opened.
+
+3. **Salary as posted.** The annualized fields stay, because B2 needs one unit. Next to
+   them, each line gets `salary_min_posted`, `salary_max_posted` (numbers as stated) and
+   `salary_period_posted` (`hourly`, `monthly` or `yearly` as stated or found in the salary
+   text). Rules:
+   - No amount stated: all seven salary fields are null, including `salary_currency` and
+     `salary_period`. Today Silver defaults currency to `USD` and period to `yearly` even
+     with no salary; the feed writer stops passing those defaults on. Silver keeps them,
+     since its consumers read the amounts first.
+   - An amount stated with no period: `salary_period_posted` is null, and the annualized
+     fields assume `normalization.default_period` (`yearly`) as they do today.
+   - An amount stated with no currency: `salary_currency` is the configured default
+     (`currencies.default` in `config/salary.yaml`, `USD`), as today.
+   - The posted values are kept in Silver `SalaryInfo` (new fields
+     `posted_min_amount`, `posted_max_amount`, `posted_pay_period`), set by the normalizer
+     before it annualizes. They come from the same payload, so they stay out of
+     `content_hash` and the semantic signature, and the one-time rewrite of old Silver
+     files does not count as an update (the R7 pattern from Milestone 2).
+
+4. **Versioning.** `feed_version` is a `"MAJOR.MINOR"` string, starting at `"1.0"`, in
+   `manifest.json` (the value the agent checks) and in `schema.json`.
+   - MAJOR (breaking): a field removed or renamed; a field's type changed, including a
+     field becoming nullable; a field's meaning or unit changed (for example salary no
+     longer annualized); an enum value removed or renamed; the `posting_key` format
+     changed; the file layout or path changed.
+   - MINOR (additive): a field added; an enum value added; a new file in `gold/feed/` (for
+     example `market_context.json`); a nullable field becoming always filled. The agent's
+     tolerant reader ignores unknown fields; it must also map an unknown enum value to its
+     own "unknown" (to be confirmed by the agent).
+   - No version change: new targets or cohorts, changed values from tuning
+     (`skills.yaml`, `titles.yaml`, requirement rules), and data fixes within a field's
+     existing meaning. Tuning that moves values a lot is noted in `CHANGELOG.md` without a
+     version bump.
+   - `gold/feed/CHANGELOG.md` holds one short entry per version, newest first: version,
+     date, what changed, and what a consumer must do. Its source is
+     `config/feed/CHANGELOG.md` in this repo; the Gold build copies it byte for byte, so it
+     changes in jmip-data only when edited here.
+   - **Retention.** *Builder's call (Claude):* a breaking change ships as **expand, then
+     contract**, instead of keeping an old file. The new field (or new meaning under a new
+     field name) ships first as a MINOR version next to the old one; `schema.json` marks
+     the old field `"deprecated": true` with its removal date; at least 4 weeks later the
+     old field is removed in the MAJOR version. Before the first collect run that writes
+     the MAJOR version, the last old-format jmip-data commit is tagged `feed-v<MAJOR>-final`
+     (for example `feed-v1-final`), which a consumer can still read by sparse clone at that
+     tag. Options considered:
+
+     | Option | `.git` cost for the 4 weeks | What the consumer reads meanwhile |
+     | --- | --- | --- |
+     | (a) Parallel `v1/` and `v2/` folders, both written daily | Every changed line written twice; the working tree doubles (about 70 to 140 MB of feed at census scale), straining the 50 MB-a-week budget | Live data in both formats |
+     | (b) Old files frozen in `gold/feed/v1/` | About zero: git reuses the same blobs | Stale data, ageing by the day |
+     | (c) Expand, then contract, plus a tag (recommended) | Only the duplicated fields, for 4 weeks; the tag costs nothing | Live data; nothing breaks for 4 weeks |
+
+     A change that cannot be expressed as a new field (a file layout change, such as the
+     move to a release asset in the bloat rule above) is the exception: it writes both
+     layouts for 4 weeks, and the builder measures the `.git` cost first.
+
+5. **Schema hash.** `schema_hash` is `"sha256:"` followed by the lowercase hex SHA-256 of
+   the exact bytes of `gold/feed/schema.json`. *Builder's call (Claude):* the prefix is
+   kept, so the algorithm can change later without a new field. The writer serializes
+   `schema.json` deterministically (UTF-8, sorted keys, 2-space indent, LF line endings,
+   one trailing newline), so the hash changes only when the schema does; jmip-data's
+   `.gitattributes` (`* text=auto eol=lf`) keeps the bytes the same on a Windows checkout.
+
+6. **Country source.** Each line carries `country_source` (`stated`, `matched`,
+   `default`; null when `country` is null), from PR #31, so a defaulted `United States`
+   can be told apart from a stated one.
+
+7. **Watchlist-only queries.** Watchlist entries on queried sources (Workday, Phenom,
+   NextEra) get extra queries such as "part time", "research assistant" and "student",
+   because part-time and lab roles there rarely match the 9 market queries.
+   - *Builder's call (Claude):* the queries live in jmip-data `config/watchlist.yaml`
+     under a new `queries:` list (same fields as `collection.yaml` queries), not in the
+     public `config/collection.yaml`. They describe the kind of job Van looks for, which is
+     personal like the watchlist itself, and the agent can propose changes to them in the
+     same watchlist PR.
+     Public CI logs name them only as `watchlist#<hash>`, like watchlist targets.
+   - They run only on **watchlist-only** targets (cohort `watchlist`), which market
+     estimates already exclude. A public board that is also on the watchlist does not get
+     them, so no query outside the 9 market queries ever adds postings to a market target.
+   - They share the target's per-run queried cap (50 today), filled round-robin with the
+     market queries, and the Workday 429 skip rules apply to them as to any query.
+   - Run time: three more searches per watchlist Workday, Phenom or NextEra target per run,
+     within the 100-minute estimate rule.
+
+**Landing time, consumer facts.** The feed is written by the Gold build inside the daily
+collect job and pushed when the job ends. Since 2026-11-16 (Workday 429 backoff), runs on
+the agent's Mon/Wed/Fri days finished between 3:12 PM and 7:24 PM ET; Mondays start latest
+(Nov 23 at 5:58 PM, Nov 30 at 7:24 PM). Census runs will take longer by an amount the
+50-board dry run will measure. A 5 PM ET read therefore often sees the previous run on a
+Monday; the agent checks `manifest.generated_at` and its 8 AM ET catch-up run picks up late
+collections. The schedule stays at 10:17 UTC. The agent is a tolerant reader; its required
+fields are `company`, `title`, `url`, `description`, `workplace_type`, `country` (nullable)
+and `first_seen_at`.
+
+Access (decided 2026-12-01): the agent's scheduled runs read `gold/feed/` through a sparse,
+shallow clone with a fine-grained token (Contents read-only, jmip-data only) that Van
+creates. Watchlist changes are pull requests from an interactive chat. JMIP pushes nothing
+to the agent.
 
 Because D6 is (a), the agent's plan Task 5 becomes `jobsearch/sources/jmip.py` reading the
 feed into its `Posting`, plus its existing `check_url` for employer-page verification.
@@ -370,10 +502,15 @@ the agent has no code yet and JMIP's shortlist is the only working search tool u
 Nothing is lost by waiting: the census clock starts as early as possible either way.
 
 1. A1 tag, A2 lift-outs, Part C churn fix (independent, can be parallel PRs).
-2. Part B config and runner change, `check_board.py`, 50-board dry run (manual workflow
-   dispatch), then the first cohort. Families (section 7) are settled before this ships,
-   because changing them after the first cohort breaks trend continuity.
-3. Part D feed.
+2. Part B config and runner change, `check_board.py` (merged, PR #31). Then, in parallel:
+   - Part D feed on the original targets (amended 2026-12-01, Van): stable identity,
+     as-posted salary, the feed writer, then watchlist-only queries. It waits only on
+     Van's sign-off of the amended section 9.
+   - The candidate board list, 50-board dry run (manual workflow dispatch), then the first
+     cohort. Families (section 7) are settled before this ships, because changing them
+     after the first cohort breaks trend continuity. Census boards join the feed with no
+     consumer change.
+3. (Was "Part D feed"; moved into step 2.)
 4. A3 dashboard, A4 delete, A5 docs, once the agent's `jmip.py` adapter reads the feed
    (or Van says to go ahead sooner).
 5. Part E family labels, then Part F weekly skills.
@@ -388,4 +525,13 @@ Nothing is lost by waiting: the census clock starts as early as possible either 
 
 ## 15. Open questions for Van
 
-None blocking. The builder check below may add some.
+Sign-off on the builder's calls in section 9, "Feed contract v1.0" (2026-12-01):
+
+1. Keep `posting_key` = `<source>:<target>:<external_id>` (target names frozen once in the
+   feed), and the agent keys on it instead of `source:external_id`.
+2. A line's `first_seen_at` is the earliest among records sharing its `posting_key`.
+3. Retention by expand, then contract, plus a `feed-v<MAJOR>-final` tag in jmip-data,
+   instead of a kept old file.
+4. `schema_hash` written as `sha256:<hex>`.
+5. Watchlist-only queries live in private `config/watchlist.yaml` and run only on
+   watchlist-only targets.
