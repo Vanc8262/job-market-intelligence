@@ -19,7 +19,7 @@
 - Technical families (Van, 2026-11-28): `software_engineering`, `data_science`, `machine_learning`, `data_engineering`, `data_analytics`, `security`, `infrastructure`, `product_management`.
 - Size bands: `<200`, `200-1k`, `1k-10k`, `10k+`. Existing targets get `cohort: 2026-10-original`.
 - Watchlist targets never appear in this public repo; they live in jmip-data `config/watchlist.yaml` with `cohort: watchlist` and never enter market estimates.
-- Feed: `feed_version` starts at 1; a breaking change bumps it and keeps the old file 4 weeks. Public fields only.
+- Feed (amended 2026-12-01, design section 9 "Feed contract v1.0"): `feed_version` is a `"MAJOR.MINOR"` string starting at `"1.0"`; a breaking change ships as expand (MINOR, old field deprecated) then contract (MAJOR, at least 4 weeks later, last old-format jmip-data commit tagged `feed-v<MAJOR>-final`). `schema_hash` is `sha256:<hex>` over the exact bytes of `schema.json`. Public fields only. The feed ships on the original targets before the census cohort.
 - No trend verdicts ("rising", "falling") before B5.
 - One PR per task unless a task says otherwise. Every PR body carries before/after counts on a real snapshot when it changes data.
 - Gate between milestones: Van reviews and merges; do not start a milestone whose "Starts when" is not met.
@@ -30,7 +30,9 @@
 2. **A board larger than the cap.** Expect the first 2,000 references by sorted reference, a `capped: true` flag in the run summary, and capped board-runs excluded from panel shares. Test in Task 8 and Task 13.
 3. **A posting whose only location is a non-US city not in the country list.** Expect `country_source: default`, excluded from the US market filter. Test in Task 10.
 4. **Re-running a collect with no board changes.** Expect zero Bronze files, zero Silver files and zero feed files changed. Test in Task 4 and Task 11.
-5. **A watchlist target that is also a public panel board.** Expect one collection, posting tagged with both, and the posting excluded from market estimates only when its target entry is watchlist-only. Test in Task 7.
+5. **A watchlist target that is also a public panel board.** Expect one collection, posting tagged with both, and the posting excluded from market estimates only when its target entry is watchlist-only. Test in Task 7. Watchlist-only queries never run on such a board (Task 11d).
+6. **A board edits a posting's title, then its location, across three runs.** Expect one feed line throughout, with the same `posting_key` and the original `first_seen_at`; the superseded Silver records marked `duplicate`, never `removed`. Test in Task 11a and Task 11c.
+7. **A posting with no salary, and one paid "$20 an hour".** Expect all seven salary fields null on the first (no `USD`, no `yearly`), and on the second `salary_min_posted: 20`, `salary_period_posted: "hourly"`, `salary_min: 41600`, `salary_period: "yearly"`, `salary_currency: "USD"`. Test in Task 11b and Task 11c.
 
 ---
 
@@ -112,26 +114,56 @@ Starts when: Tasks 2 and 4 are merged. Tasks 5 to 10 are one PR each, in order.
 - [ ] 50-board dry run by manual dispatch: record run time, failure rate, Bronze and `.git` growth in the PR. Stop if over 100 minutes estimated for the full cohort.
 - [ ] Enable cohort `2026-12-panel` (target: first week of December 2026). The census clock starts here.
 
+These operations run in parallel with Milestone 3 (Van, 2026-12-01). Milestone 5 still waits on the cohort.
+
 ## Milestone 3: Feed for job-search-agent (Part D)
 
-Starts when: Milestone 2 cohort is enabled (the feed can ship on the original targets earlier if the agent is ready first).
+Starts when: Van signs off the amended design section 9 ("Feed contract v1.0", 2026-12-01). It no longer waits for the Milestone 2 cohort (Van, 2026-12-01): it ships on the 18 original targets plus watchlist targets, and census boards join later as new target files with no consumer change. Milestone 2's code (PR #31: `cohort`, `collection_mode`, `country_source`, the watchlist merge) is already merged, so nothing else blocks it. A task-level plan for Tasks 11a to 11d is written from this section after sign-off, before Task 11a starts.
 
-### Task 11: `gold/feed/` writer
+Order: 11a and 11b are independent; 11c needs both; 11d is independent of the feed and ships after 11c, so the first feed version is not held up by it. One PR per task. The first feed version (`"1.0"`) carries the agent's items 2 to 6 (identity, salary as posted, versioning, schema hash, `country_source`).
 
-**Files:** Create `analytics/feed.py`, `config/feed.yaml`, `tests/test_feed.py`; modify the Gold runner.
+### Task 11a: Stable posting identity (lifecycle)
 
-**Interfaces:** `build_feed(postings: Iterable[JobPosting], lifecycle: LifecycleState, run: CollectionSummary, out: Path) -> FeedManifest`; files `manifest.json` (`feed_version`, `generated_at`, `collection_run_id`, `row_count`, `schema_hash`, `targets: [{name, last_successful_run}]`), `schema.json`, `postings/<target>.jsonl` with one line per `posting_key` (`<source>:<target>:<external_id>`), sorted by `posting_key`, fields per design section 9 plus `posting_key`, minus `last_seen_at` and `lifecycle_status` (R2, approved 2026-11-28). `country` is nullable in `schema.json` (Van, 2026-12-01).
+**Files:** Modify `pipeline/lifecycle.py`, `models/lifecycle.py` if the entry needs a field, `tests/test_lifecycle.py`.
 
-**Stable posting id (Van, 2026-12-01; design section 9, "Feed contract decisions"):** also modify `pipeline/lifecycle.py` and `tests/test_lifecycle.py`. When an observed reference maps to a different `job_id` than its lifecycle entry, move the entry to the new id and mark the superseded Silver record `duplicate` (not `removed`). A one-time repair on the first run does the same for records that are already duplicated, and logs the counts. `job_id` hashing does not change.
+**Rules (design section 9, "Stable posting id" and "Feed contract v1.0" item 2):** when an observed reference maps to a different `job_id` than its lifecycle entry, move the entry to the new id and mark the superseded Silver record `duplicate` (not `removed`). A one-time repair on the first run does the same for records that are already duplicated, and logs the counts. `job_id` hashing does not change. A retitled or relocated posting keeps its original `first_seen_at` (the earliest among records sharing its `posting_key`).
 
-- [ ] Tests: `test_every_line_validates_against_schema`, `test_manifest_row_count_matches_lines`, `test_lines_sorted_by_posting_key`, `test_one_line_per_posting_key`, `test_null_country_validates`, `test_feed_has_only_public_fields` (fails on any key not in `schema.json`), `test_unchanged_run_rewrites_no_feed_file` (Review Focus 4), `test_retitled_posting_keeps_one_active_record`, `test_superseded_record_marked_duplicate_not_removed`, `test_repair_retires_existing_duplicates`.
-- [ ] Before/after on a real snapshot: active records sharing a URL (47 on 2026-11-28) drop to 0.
+- [ ] Tests: `test_retitled_posting_keeps_one_active_record`, `test_relocated_posting_keeps_one_active_record`, `test_superseded_record_marked_duplicate_not_removed`, `test_edited_posting_keeps_original_first_seen_at`, `test_repair_retires_existing_duplicates`, `test_repair_is_idempotent` (a second run changes no Silver file), `test_edit_does_not_count_as_removal_for_survival` (Review Focus 6).
+- [ ] Before/after on a real snapshot: active records sharing a URL (47 on 2026-11-28) drop to 0; removed count unchanged by the repair.
+- [ ] Gate, commit `fix: an edited posting keeps one active record and its first-seen time`.
+
+### Task 11b: Salary as posted (Silver)
+
+**Files:** Modify `models/job_posting.py` (`SalaryInfo.posted_min_amount`, `posted_max_amount`, `posted_pay_period`, all nullable), `processors/normalizer.py` `_normalize_salary` (set them before annualizing; period only when stated or found in the text), `tests/test_normalizer.py`, `tests/test_storage_churn.py`.
+
+- [ ] Tests: `test_hourly_salary_keeps_posted_amounts_and_period` (Review Focus 7), `test_monthly_salary_keeps_posted_amounts`, `test_salary_without_period_has_null_posted_period`, `test_no_salary_has_null_posted_fields`, `test_posted_salary_fields_do_not_count_as_update` (old Silver rewrites once with `silver_updated == 0`; the fields stay out of `content_hash` and the semantic signature).
+- [ ] Before/after on a real snapshot: rows with posted amounts by period (`hourly`, `monthly`, `yearly`, null); annualized values unchanged on every row.
+- [ ] Gate, commit `feat: keep salary amounts and period as posted next to the annualized ones`.
+
+### Task 11c: `gold/feed/` writer
+
+**Files:** Create `analytics/feed.py`, `config/feed.yaml`, `config/feed/CHANGELOG.md`, `tests/test_feed.py`; modify the Gold runner, `utils/config.py` (`FeedConfig`).
+
+**Interfaces:** `build_feed(postings: Iterable[JobPosting], lifecycle: LifecycleState, run: CollectionSummary, out: Path) -> FeedManifest`; files `manifest.json` (`feed_version` `"1.0"`, `generated_at`, `collection_run_id`, `row_count`, `schema_hash` `sha256:<hex>`, `targets: [{name, last_successful_run}]`), `schema.json` (carries `feed_version`; written deterministically: UTF-8, sorted keys, 2-space indent, LF, one trailing newline), `CHANGELOG.md` (copied byte for byte from `config/feed/CHANGELOG.md`), `postings/<target>.jsonl` with one line per `posting_key` (`<source>:<target>:<external_id>`), sorted by `posting_key`, fields per design section 9, minus `last_seen_at` and `lifecycle_status` (R2, approved 2026-11-28). Nullable in `schema.json`: `country` and `country_source` (Van, 2026-12-01), and all seven salary fields. The writer sets `salary_currency` and `salary_period` to null when no amount is stated (Silver keeps its `USD`/`yearly` defaults). `last_successful_run` carries forward across runs in which the target failed.
+
+- [ ] Tests: `test_every_line_validates_against_schema`, `test_manifest_row_count_matches_lines`, `test_lines_sorted_by_posting_key`, `test_one_line_per_posting_key`, `test_null_country_validates`, `test_country_source_on_every_line_with_a_country`, `test_no_salary_line_has_null_currency_and_period` (Review Focus 7), `test_posted_salary_fields_in_lines`, `test_feed_has_only_public_fields` (fails on any key not in `schema.json`), `test_unchanged_run_rewrites_no_feed_file` (Review Focus 4; `manifest.json` excepted, since `generated_at` and `collection_run_id` change every run), `test_feed_version_is_major_minor_string`, `test_schema_hash_matches_schema_file_bytes`, `test_schema_bytes_are_deterministic`, `test_changelog_top_entry_matches_feed_version`, `test_edited_posting_keeps_key_and_first_seen_in_feed` (Review Focus 6), `test_failed_target_keeps_last_successful_run`, `test_new_target_adds_a_file_without_version_change`.
+- [ ] Before/after on a real snapshot: lines per target, lines with a null `country`, `country_source` counts, lines with salary, feed size in MB.
 - [ ] Implement, gate, commit `feat: versioned posting feed for job-search-agent`.
-- [ ] After merge: measure jmip-data `.git` growth over the first cohort week (> 50 MB a week moves the feed to a release asset). Tell the agent thread the feed is live so its Task 5 live step can run.
+- [ ] After merge: measure jmip-data `.git` growth over the first feed week on the original targets, and again over the first cohort week (> 50 MB a week moves the feed to a release asset). Tell the agent thread the feed is live, with its first `generated_at`, so its Task 5 live step can run.
+
+### Task 11d: Watchlist-only queries
+
+**Files:** Modify `utils/config.py` (`parse_watchlist` accepts an optional `queries:` list of `CandidateQueryConfig`; names must not clash with the market queries), `extractors/registry.py` or `pipeline/candidate_collection.py` (watchlist queries apply only to watchlist-only targets on queried sources), `tests/test_census_collection.py`, `tests/test_extractor_registry.py`, README (watchlist section, synthetic example only).
+
+**Rules (design section 9, "Feed contract v1.0" item 7):** the queries live in jmip-data `config/watchlist.yaml`, never in this repo (the existing `test_no_watchlist_cohort_in_repo_config` scan is extended to `queries` under a watchlist). They run only on targets with cohort `watchlist` and a queried source; they share the target's per-run queried cap, round-robin with the market queries; 429 skip rules apply. Watchlist query names and strings never reach public CI logs: they are redacted like watchlist target names (`watchlist#<hash>`), with a test (`test_watchlist_queries_are_never_named_in_logs`).
+
+- [ ] Tests: `test_watchlist_queries_run_only_on_watchlist_only_targets`, `test_shared_public_board_never_gets_watchlist_queries` (Review Focus 5), `test_watchlist_queries_share_the_queried_cap`, `test_watchlist_queries_skip_census_sources`, `test_watchlist_query_postings_stay_out_of_market_summaries`, `test_watchlist_query_name_clash_is_rejected`.
+- [ ] Before/after: one manual collect with a synthetic or Van-provided watchlist on Van's laptop, postings found per watchlist query (counts only, no employer names in the PR), run time added.
+- [ ] Gate, commit `feat: watchlist-only queries for queried sources`.
 
 ## Milestone 4: Retire the resume side (Part A3 to A5)
 
-Starts when: the agent's `jobsearch/sources/jmip.py` reads the live feed, or Van says to go sooner.
+Starts when: the agent's `jobsearch/sources/jmip.py` reads the live feed, or Van says to go sooner. Since the feed now ships before the census cohort (2026-12-01), this can come before Milestone 5.
 
 | Task | PR | Done when |
 | --- | --- | --- |
@@ -163,4 +195,4 @@ Each stage: design doc with baseline, posterior predictive check and sensitivity
 
 ## Execution
 
-Recommended: subagent-driven for Milestones 1 to 3 (the tasks share interfaces across `extractors/`, `pipeline/` and Gold, and a shipped mistake in collection costs trend continuity), native for Milestones 4 and 5. Milestones 2 to 5 get a detailed task-level plan (this format) written from this one before each starts.
+Recommended (Van's standing rule, 2026-11-28: subagent-driven with a review after every task): subagent-driven for Milestones 1 to 3 (the tasks share interfaces across `extractors/`, `pipeline/` and Gold, and a shipped mistake in collection costs trend continuity), native for Milestones 4 and 5. Milestones 2 to 5 get a detailed task-level plan (this format) written from this one before each starts.
