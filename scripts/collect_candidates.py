@@ -13,7 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from analytics import SilverToGoldRunner
+from analytics import SilverToGoldRunner, build_configured_feed
 from pipeline import (
     BronzeToSilverRunner,
     CandidateCollectionRunner,
@@ -75,17 +75,31 @@ def main(argv: list[str] | None = None) -> int:
     lifecycle = PostingLifecycleRunner().run(collection_summary=collection.summary())
     profile, source = resolve_resume_profile(config)
     gold = SilverToGoldRunner(config, resume_profile=profile, profile_source=source).run()
+    # The feed for job-search-agent is written on the same run, so collect.yml pushes it
+    # with the rest of Gold. A feed failure fails the run like any other stage.
+    try:
+        feed_summary = build_configured_feed(config).summary()
+    except Exception as exc:  # the type only: a message may hold a path, and CI logs are public
+        feed_summary = {"failures": [f"feed build: {type(exc).__name__}"]}
     quality = DataQualityGateway().run(collection_summary=collection.summary())
     output.update(
         {
             "processing": processing.summary(),
             "lifecycle": lifecycle.summary(),
             "gold": gold.summary(),
+            "feed": feed_summary,
             "quality": quality.summary(),
         }
     )
     print(json.dumps(output, indent=2, sort_keys=True))
-    return 1 if processing.failed or lifecycle.failures or gold.failed or not quality.passed else 0
+    failed = (
+        processing.failed
+        or lifecycle.failures
+        or gold.failed
+        or feed_summary.get("failures")
+        or not quality.passed
+    )
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

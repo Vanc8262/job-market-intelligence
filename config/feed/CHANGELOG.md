@@ -1,0 +1,51 @@
+# JMIP posting feed changelog
+
+One entry per `feed_version`, newest first: the version, the date, what changed, and what a
+consumer must do. `feed_version` is a `"MAJOR.MINOR"` string, in `manifest.json` (the value
+to check) and in `schema.json`.
+
+- **MAJOR** (breaking): a field removed or renamed; a field's type changed, including a
+  field becoming nullable; a field's meaning or unit changed; an enum value removed or
+  renamed; the `posting_key` format changed; the file layout or path changed. A breaking
+  change ships as expand, then contract: the new field first, in a MINOR version, with the
+  old one marked `"deprecated": true` in `schema.json`, and the old one removed no sooner
+  than 4 weeks later. The last old-format commit is tagged `feed-v<MAJOR>-final`.
+- **MINOR** (additive): a field added; an enum value added; a new file in `gold/feed/`; a
+  nullable field becoming always filled.
+- **No version change:** new targets or cohorts, values moved by tuning (skills, titles,
+  requirement rules), and data fixes within a field's existing meaning. Tuning that moves
+  values a lot is noted here without a version bump.
+
+## 1.0 (2026-12-01)
+
+First version.
+
+Files: `postings/<target>.jsonl` (one file per target, one line per active posting, sorted
+by `posting_key`), `schema.json` (JSON Schema of a line), `manifest.json` (`feed_version`,
+`generated_at`, `collection_run_id`, `row_count`, `schema_hash`,
+`targets: [{name, last_successful_run}]`), and this file.
+
+Line fields: `posting_key`, `job_id`, `source`, `external_id`, `url`, `company`, `title`,
+`location`, `country`, `country_source`, `region`, `city`, `workplace_type`, `description`,
+`employment_type`, `experience_level`, `seniority`, `family`, `salary_min`, `salary_max`,
+`salary_currency`, `salary_period`, `salary_min_posted`, `salary_max_posted`,
+`salary_period_posted`, `posted_at`, `expires_at`, `first_seen_at`, `skills`,
+`requirement_lines` (`{text, kind, required}`), `collection_mode`, `cohort`.
+
+Consumer notes:
+
+- Read tolerantly: ignore fields you do not know, and map an enum value you do not know to
+  your own "unknown".
+- `posting_key` (`<source>:<target>:<external_id>`) is the line's identity. It stays the
+  same when a board edits a title or location; `job_id` may change then. `first_seen_at` is
+  the earliest time any version of the posting was seen.
+- Every line is an active posting as of its target's `last_successful_run`. A closed
+  posting drops out of its file; there is no `lifecycle_status` field.
+- `country` (canonical English name, for example `United States`) and `country_source`
+  (`stated`, `matched`, `default`) are null when the location names no country.
+- Salary: `salary_min`, `salary_max` are annualized, with `salary_period` `yearly`;
+  `salary_min_posted`, `salary_max_posted`, `salary_period_posted` are as posted
+  (`salary_period_posted` is null when the posting names no period). With no amount stated,
+  all seven salary fields are null.
+- `schema_hash` is `sha256:` plus the hex SHA-256 of `schema.json`'s bytes; it changes only
+  when the schema does.

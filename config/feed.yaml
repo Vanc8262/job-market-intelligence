@@ -1,0 +1,10 @@
+# Versioned posting feed for job-search-agent, written to <gold root>/<output_dir> after
+# Gold (design section 9, "Feed contract v1.0"). feed_version is the contract version the
+# agent checks: MAJOR for a breaking change, MINOR for an additive one; new targets,
+# cohorts and tuning do not change it. Every change gets an entry in
+# config/feed/CHANGELOG.md, which the build copies byte for byte.
+version: 1
+feed_version: "1.0"
+output_dir: feed
+# Most requirement lines (processors/requirements.py) kept on one feed line.
+requirement_lines_limit: 40

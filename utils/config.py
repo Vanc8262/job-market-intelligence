@@ -889,6 +889,20 @@ class PriorityConfig(BaseModel):
     respect_score_caps: bool = True
 
 
+class FeedConfig(BaseModel):
+    """Validated contents of feed.yaml: the versioned posting feed for job-search-agent."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(default=1, ge=1)
+    # The feed contract version, "MAJOR.MINOR" (design section 9, "Feed contract v1.0").
+    feed_version: str = Field(..., pattern=r"^\d+\.\d+$")
+    # Folder under the Gold root that holds the feed.
+    output_dir: str = Field(default="feed", min_length=1, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+    # Most requirement lines kept per feed line.
+    requirement_lines_limit: int = Field(default=40, ge=1, le=200)
+
+
 class RankingConfig(BaseModel):
     """Validated contents of ranking.yaml (dashboard ranking views, read time only)."""
 
@@ -1383,6 +1397,7 @@ class Config:
         self._requirements: RequirementsConfig | None = None
         self._labels: LabelsConfig | None = None
         self._ranking: RankingConfig | None = None
+        self._feed: FeedConfig | None = None
         self._lifecycle: LifecycleConfig | None = None
         self._companies: GenericYamlConfig | None = None
         self._salary: GenericYamlConfig | None = None
@@ -1491,6 +1506,13 @@ class Config:
             data = self._read_yaml("ranking.yaml") if path.exists() else {}
             self._ranking = self._validate(RankingConfig, data, "ranking.yaml")
         return self._ranking
+
+    @property
+    def feed(self) -> FeedConfig:
+        """Return the posting feed settings (``feed.yaml``)."""
+        if self._feed is None:
+            self._feed = self._validate(FeedConfig, self._read_yaml("feed.yaml"), "feed.yaml")
+        return self._feed
 
     @property
     def bayesian(self) -> BayesianConfig:
@@ -1656,6 +1678,7 @@ class Config:
         self._requirements = None
         self._labels = None
         self._ranking = None
+        self._feed = None
         self._lifecycle = None
         self._companies = None
         self._salary = None

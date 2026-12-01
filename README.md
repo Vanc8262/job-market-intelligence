@@ -240,6 +240,14 @@ runs. After `disable_after_404s` (3) the board is disabled: later runs list it a
 retired. To re-enable a board, a human bumps its `added_on` in `extractors.yaml` (or deletes
 its entry from `board_health.json`).
 
+**Posting feed.** Each collection run (and `scripts/build_feed.py`) writes `gold/feed/` for
+the separate job-search-agent project: `postings/<target>.jsonl` with one line per active
+posting (public fields only, keyed by `posting_key` = `<source>:<target>:<external_id>`),
+`schema.json`, `manifest.json` (`feed_version`, `row_count`, `schema_hash`, each target's last
+successful run) and `CHANGELOG.md`, copied from `config/feed/CHANGELOG.md`. Settings are in
+`config/feed.yaml`; a file is rewritten only when its bytes change. Changing the line format
+follows the MAJOR/MINOR rule in that changelog.
+
 **Targets file.** `JMIP_EXTRACTOR_TARGETS_FILE` (the `targets_file` input of the manual
 collect workflow) names a YAML file that replaces `config/extractors.yaml` for the run, for
 example a list of boards to try. It is not a sandbox: the run processes, rebuilds Gold and
@@ -748,6 +756,7 @@ in `docs/`; install the optional `docs` extra (`pip install -e ".[docs]"`) first
 | Lifecycle state and events | `data/gold/lifecycle/` |
 | Current-opportunities mart | `data/gold/current_opportunities/mart.json` |
 | Gold build manifest | `data/gold/manifest/latest.json` |
+| Posting feed for job-search-agent | `data/gold/feed/` |
 | Latest quality report | `data/gold/data_quality/latest.json` |
 | Application tracking | `data/application_tracking/state.json` |
 | Candidate database and resumes | `data/private/candidates.sqlite3`, `data/private/resumes/` |

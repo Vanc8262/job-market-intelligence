@@ -1,0 +1,475 @@
+"""Tests for the versioned posting feed (`gold/feed/`) read by job-search-agent."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from collections.abc import Iterable, Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from analytics.feed import FeedLine, FeedResult, build_feed, feed_line, schema_bytes, schema_hash
+from models.job_posting import (
+    CompanyInfo,
+    DescriptionInfo,
+    EmploymentType,
+    JobPosting,
+    LocationInfo,
+    PayPeriod,
+    PositionInfo,
+    PostingMetadata,
+    PostingStatus,
+    SalaryInfo,
+    SkillInfo,
+    SourceInfo,
+    SourceType,
+    WorkplaceType,
+)
+from utils.config import Config, FeedConfig
+
+GENERATED_AT = datetime(2026, 12, 1, 18, 0, tzinfo=UTC)
+FIRST_SEEN = datetime(2026, 11, 2, 10, 30, tzinfo=UTC)
+CHANGELOG_SOURCE = Path(__file__).resolve().parents[1] / "config" / "feed" / "CHANGELOG.md"
+PRIVATE_FIELDS = {"last_seen_at", "lifecycle_status", "target", "watchlist", "superseded_by"}
+
+
+def silver(
+    job_id: str,
+    *,
+    target: str | None = "example-greenhouse",
+    source: str = "greenhouse",
+    external_id: str | None = None,
+    title: str = "Data Analyst",
+    location: str = "Austin, TX",
+    country: str | None = "United States",
+    country_source: str | None = "matched",
+    status: PostingStatus = PostingStatus.ACTIVE,
+    salary: SalaryInfo | None = None,
+    first_seen_at: datetime = FIRST_SEEN,
+    updated_at: datetime = datetime(2026, 11, 30, tzinfo=UTC),
+    superseded_by: str | None = None,
+    description: str = "Requirements\n- 2+ years of experience with Python and SQL",
+) -> JobPosting:
+    """Return a synthetic Silver posting as processing and the lifecycle leave it."""
+    return JobPosting(
+        metadata=PostingMetadata(
+            job_id=job_id,
+            status=status,
+            first_seen_at=first_seen_at,
+            target=target,
+            superseded_by=superseded_by,
+            cohort="2026-10-original",
+            collection_mode="queried",
+        ),
+        source=SourceInfo(
+            name=source,
+            source_type=SourceType.ATS,
+            external_id=external_id if external_id is not None else f"ext-{job_id}",
+            url=f"https://jobs.example.com/{job_id}",
+        ),
+        company=CompanyInfo(name="Example Co", normalized_name="example co"),
+        position=PositionInfo(
+            title=title, normalized_title=title, family="data_analytics", seniority="mid"
+        ),
+        location=LocationInfo(
+            raw=location,
+            city="Austin" if country else None,
+            region="TX" if country else None,
+            country=country,
+            country_source=country_source,  # type: ignore[arg-type]
+            workplace_type=WorkplaceType.HYBRID,
+        ),
+        salary=salary or SalaryInfo(),
+        employment_type=EmploymentType.FULL_TIME,
+        description=DescriptionInfo(clean_text=description),
+        skills=SkillInfo(explicit=["python", "sql"]),
+        created_at=datetime(2026, 11, 1, tzinfo=UTC),
+        updated_at=updated_at,
+    )
+
+
+def summary(
+    *targets: tuple[str, bool], finished_at: str = "2026-12-01T15:00:00+00:00"
+) -> dict[str, object]:
+    """Return a collection summary shaped like ``CandidateCollectionResult.summary()``."""
+    return {
+        "run_id": "run-20261201",
+        "finished_at": finished_at,
+        "targets": [{"target": name, "succeeded": ok} for name, ok in targets],
+    }
+
+
+def settings() -> FeedConfig:
+    return FeedConfig(version=1, feed_version="1.0", output_dir="feed", requirement_lines_limit=40)
+
+
+def build(
+    postings: Iterable[JobPosting],
+    out: Path,
+    collection: Mapping[str, object] | None = None,
+    *,
+    generated_at: datetime = GENERATED_AT,
+) -> FeedResult:
+    return build_feed(
+        postings,
+        collection if collection is not None else summary(("example-greenhouse", True)),
+        settings(),
+        out,
+        generated_at=generated_at,
+    )
+
+
+def lines(out: Path, target: str = "example-greenhouse") -> list[dict[str, Any]]:
+    path = out / "postings" / f"{target}.jsonl"
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def all_lines(out: Path) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for path in sorted((out / "postings").glob("*.jsonl")):
+        found.extend(json.loads(line) for line in path.read_text(encoding="utf-8").splitlines())
+    return found
+
+
+def manifest(out: Path) -> dict[str, Any]:
+    return dict(json.loads((out / "manifest.json").read_text(encoding="utf-8")))
+
+
+def written_schema(out: Path) -> dict[str, Any]:
+    return dict(json.loads((out / "schema.json").read_text(encoding="utf-8")))
+
+
+def hourly_salary() -> SalaryInfo:
+    return SalaryInfo(
+        min_amount=41600,
+        max_amount=52000,
+        currency="USD",
+        pay_period=PayPeriod.YEARLY,
+        raw_text="$20 - $25 per hour",
+        posted_min_amount=20,
+        posted_max_amount=25,
+        posted_pay_period=PayPeriod.HOURLY,
+    )
+
+
+def test_every_line_validates_against_schema(tmp_path: Path) -> None:
+    postings = [
+        silver("a1"),
+        silver("a2", salary=hourly_salary()),
+        silver("a3", country=None, country_source=None, location="Remote"),
+    ]
+    build(postings, tmp_path)
+
+    validator = Draft202012Validator(written_schema(tmp_path))
+    found = all_lines(tmp_path)
+    assert len(found) == 3
+    for line in found:
+        validator.validate(line)
+
+
+def test_null_country_validates(tmp_path: Path) -> None:
+    build([silver("a1", country=None, country_source=None, location="Remote")], tmp_path)
+
+    (line,) = lines(tmp_path)
+    assert line["country"] is None
+    assert line["country_source"] is None
+    Draft202012Validator(written_schema(tmp_path)).validate(line)
+
+
+def test_country_source_on_every_line_with_a_country(tmp_path: Path) -> None:
+    postings = [
+        silver("a1", country_source="stated"),
+        silver("a2", country_source="matched"),
+        silver("a3", country_source="default"),
+    ]
+    build(postings, tmp_path)
+
+    found = all_lines(tmp_path)
+    assert {line["country_source"] for line in found} == {"stated", "matched", "default"}
+    assert all(line["country_source"] for line in found if line["country"] is not None)
+
+
+def test_manifest_row_count_matches_lines(tmp_path: Path) -> None:
+    postings = [silver("a1"), silver("a2"), silver("b1", target="example-lever", source="lever")]
+    result = build(
+        postings, tmp_path, summary(("example-greenhouse", True), ("example-lever", True))
+    )
+
+    assert manifest(tmp_path)["row_count"] == len(all_lines(tmp_path)) == 3
+    assert result.manifest["row_count"] == 3
+
+
+def test_lines_sorted_by_posting_key(tmp_path: Path) -> None:
+    postings = [silver("a1", external_id="300"), silver("a2", external_id="100")]
+    postings.append(silver("a3", external_id="200"))
+    build(postings, tmp_path)
+
+    keys = [line["posting_key"] for line in lines(tmp_path)]
+    assert keys == sorted(keys)
+    assert keys == [
+        "greenhouse:example-greenhouse:100",
+        "greenhouse:example-greenhouse:200",
+        "greenhouse:example-greenhouse:300",
+    ]
+
+
+def test_one_line_per_posting_key(tmp_path: Path) -> None:
+    older = silver("a1", external_id="77", updated_at=datetime(2026, 11, 20, tzinfo=UTC))
+    newer = silver(
+        "a2",
+        external_id="77",
+        title="Senior Data Analyst",
+        updated_at=datetime(2026, 11, 25, tzinfo=UTC),
+    )
+    result = build([older, newer], tmp_path)
+
+    found = lines(tmp_path)
+    assert len(found) == 1
+    assert found[0]["job_id"] == "a2"
+    assert found[0]["title"] == "Senior Data Analyst"
+    assert result.collapsed_duplicates == 1
+
+
+def test_posting_key_format(tmp_path: Path) -> None:
+    posting = silver("w1", target="example-workday", source="workday", external_id="R12618")
+    line = feed_line(posting, 40)
+
+    assert line is not None
+    assert line.posting_key == "workday:example-workday:R12618"
+
+
+def test_same_external_id_on_two_targets_gives_two_keys(tmp_path: Path) -> None:
+    postings = [
+        silver("w1", target="example-workday", source="workday", external_id="R12618"),
+        silver("w2", target="sample-workday", source="workday", external_id="R12618"),
+    ]
+    result = build(postings, tmp_path, summary(("example-workday", True), ("sample-workday", True)))
+
+    keys = sorted(line["posting_key"] for line in all_lines(tmp_path))
+    assert keys == ["workday:example-workday:R12618", "workday:sample-workday:R12618"]
+    assert result.collapsed_duplicates == 0
+
+
+def test_unkeyed_posting_is_counted_not_written(tmp_path: Path) -> None:
+    postings = [silver("a1"), silver("a2", target=None), silver("a3", external_id="")]
+    result = build(postings, tmp_path)
+
+    assert [line["job_id"] for line in all_lines(tmp_path)] == ["a1"]
+    assert result.unkeyed_postings == 2
+    assert result.summary()["unkeyed_postings"] == 2
+    assert feed_line(silver("a2", target=None), 40) is None
+
+
+def test_no_salary_line_has_null_currency_and_period(tmp_path: Path) -> None:
+    posting = silver("a1")
+    assert posting.salary.currency == "USD"  # Silver's default, not stated by the posting
+    build([posting], tmp_path)
+
+    (line,) = lines(tmp_path)
+    salary_fields = [
+        "salary_min",
+        "salary_max",
+        "salary_currency",
+        "salary_period",
+        "salary_min_posted",
+        "salary_max_posted",
+        "salary_period_posted",
+    ]
+    assert {name: line[name] for name in salary_fields} == dict.fromkeys(salary_fields)
+
+
+def test_posted_salary_fields_in_lines(tmp_path: Path) -> None:
+    build([silver("a1", salary=hourly_salary())], tmp_path)
+
+    (line,) = lines(tmp_path)
+    assert line["salary_min_posted"] == 20
+    assert line["salary_max_posted"] == 25
+    assert line["salary_period_posted"] == "hourly"
+    assert line["salary_min"] == 41600
+    assert line["salary_max"] == 52000
+    assert line["salary_period"] == "yearly"
+    assert line["salary_currency"] == "USD"
+
+
+def test_feed_has_only_public_fields(tmp_path: Path) -> None:
+    postings = [silver("a1", salary=hourly_salary()), silver("a2", country=None)]
+    build(postings, tmp_path)
+
+    properties = set(written_schema(tmp_path)["properties"])
+    assert properties == set(FeedLine.model_fields)
+    for line in all_lines(tmp_path):
+        assert set(line) == properties
+        assert not set(line) & PRIVATE_FIELDS
+        for requirement in line["requirement_lines"]:
+            assert set(requirement) == {"text", "kind", "required"}
+
+
+def test_unchanged_run_rewrites_no_feed_file(tmp_path: Path) -> None:
+    postings = [silver("a1"), silver("a2", salary=hourly_salary())]
+    first = build(postings, tmp_path)
+    assert first.files_written > 0
+    tracked = [tmp_path / "postings" / "example-greenhouse.jsonl"]
+    tracked += [tmp_path / "schema.json", tmp_path / "CHANGELOG.md"]
+    old_time = 1_700_000_000
+    for path in tracked:
+        os.utime(path, (old_time, old_time))
+    before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in tracked}
+
+    second = build(postings, tmp_path, generated_at=datetime(2026, 12, 2, 18, 0, tzinfo=UTC))
+
+    assert second.files_written == 0
+    assert second.files_unchanged == len(tracked)
+    assert {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in tracked} == before
+    assert manifest(tmp_path)["generated_at"] == "2026-12-02T18:00:00+00:00"
+
+
+def test_feed_version_is_major_minor_string(tmp_path: Path) -> None:
+    build([silver("a1")], tmp_path)
+
+    assert manifest(tmp_path)["feed_version"] == "1.0"
+    assert written_schema(tmp_path)["feed_version"] == "1.0"
+    assert written_schema(tmp_path)["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    assert Config().feed.feed_version == "1.0"
+    with pytest.raises(ValueError):
+        FeedConfig(version=1, feed_version="1", output_dir="feed", requirement_lines_limit=40)
+
+
+def test_schema_hash_matches_schema_file_bytes(tmp_path: Path) -> None:
+    build([silver("a1")], tmp_path)
+
+    path = tmp_path / "schema.json"
+    expected = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    assert manifest(tmp_path)["schema_hash"] == expected
+    assert schema_hash(path.read_bytes()) == expected
+
+
+def test_schema_bytes_are_deterministic() -> None:
+    first = schema_bytes("1.0")
+    second = schema_bytes("1.0")
+
+    assert first == second
+    assert first.endswith(b"}\n")
+    assert not first.endswith(b"}\n\n")
+    assert b"\r" not in first
+    assert b'\n  "$schema"' in first  # 2-space indent, sorted keys ("$" sorts first)
+
+
+def test_changelog_top_entry_matches_feed_version(tmp_path: Path) -> None:
+    text = CHANGELOG_SOURCE.read_text(encoding="utf-8")
+    headings = [line for line in text.splitlines() if line.startswith("## ")]
+
+    assert headings, "config/feed/CHANGELOG.md has no version entry"
+    assert headings[0].startswith(f"## {Config().feed.feed_version} ")
+    build([silver("a1")], tmp_path)
+    assert (tmp_path / "CHANGELOG.md").read_bytes() == CHANGELOG_SOURCE.read_bytes()
+
+
+def test_edited_posting_keeps_key_and_first_seen_in_feed(tmp_path: Path) -> None:
+    # Silver as Task 11a leaves an edit: the old record superseded (DUPLICATE), the new one
+    # active with the original first_seen_at carried over.
+    old = silver(
+        "old",
+        external_id="55",
+        title="Data Analyst",
+        status=PostingStatus.DUPLICATE,
+        superseded_by="new",
+        first_seen_at=FIRST_SEEN,
+        updated_at=datetime(2026, 11, 20, tzinfo=UTC),
+    )
+    new = silver(
+        "new",
+        external_id="55",
+        title="Data Analyst II",
+        first_seen_at=FIRST_SEEN,
+        updated_at=datetime(2026, 11, 28, tzinfo=UTC),
+    )
+    result = build([old, new], tmp_path)
+
+    (line,) = lines(tmp_path)
+    assert line["posting_key"] == "greenhouse:example-greenhouse:55"
+    assert line["job_id"] == "new"
+    assert line["title"] == "Data Analyst II"
+    assert datetime.fromisoformat(line["first_seen_at"]) == FIRST_SEEN
+    assert result.collapsed_duplicates == 0
+
+
+def test_failed_target_keeps_last_successful_run(tmp_path: Path) -> None:
+    t0 = "2026-11-30T15:00:00+00:00"
+    build([silver("a1", target="T1")], tmp_path, summary(("T1", True), finished_at=t0))
+    assert manifest(tmp_path)["targets"] == [{"name": "T1", "last_successful_run": t0}]
+
+    build(
+        [silver("a1", target="T1")],
+        tmp_path,
+        summary(("T1", False), ("T2", False), finished_at="2026-12-01T15:00:00+00:00"),
+    )
+
+    assert manifest(tmp_path)["targets"] == [
+        {"name": "T1", "last_successful_run": t0},
+        {"name": "T2", "last_successful_run": None},
+    ]
+
+
+def test_new_target_adds_a_file_without_version_change(tmp_path: Path) -> None:
+    build([silver("a1")], tmp_path)
+    schema_before = (tmp_path / "schema.json").read_bytes()
+    first = manifest(tmp_path)
+
+    postings = [silver("a1"), silver("b1", target="example-ashby", source="ashby")]
+    build(postings, tmp_path, summary(("example-greenhouse", True), ("example-ashby", True)))
+
+    assert (tmp_path / "postings" / "example-ashby.jsonl").exists()
+    second = manifest(tmp_path)
+    assert second["feed_version"] == first["feed_version"] == "1.0"
+    assert second["schema_hash"] == first["schema_hash"]
+    assert (tmp_path / "schema.json").read_bytes() == schema_before
+    assert [target["name"] for target in second["targets"]] == [
+        "example-ashby",
+        "example-greenhouse",
+    ]
+
+
+def test_removed_target_file_is_deleted(tmp_path: Path) -> None:
+    postings = [silver("a1"), silver("b1", target="example-lever", source="lever")]
+    build(postings, tmp_path, summary(("example-greenhouse", True), ("example-lever", True)))
+    stale = tmp_path / "postings" / "example-lever.jsonl"
+    assert stale.exists()
+
+    closed = silver("b1", target="example-lever", source="lever", status=PostingStatus.REMOVED)
+    result = build(
+        [silver("a1"), closed],
+        tmp_path,
+        summary(("example-greenhouse", True), ("example-lever", True)),
+    )
+
+    assert not stale.exists()
+    assert result.files_removed == 1
+    assert manifest(tmp_path)["row_count"] == 1
+
+
+def test_inactive_and_superseded_postings_are_left_out(tmp_path: Path) -> None:
+    postings = [
+        silver("a1"),
+        silver("a2", status=PostingStatus.REMOVED),
+        silver("a3", status=PostingStatus.EXPIRED),
+        silver("a4", status=PostingStatus.UNKNOWN),
+        silver("a5", status=PostingStatus.DUPLICATE, superseded_by="a1"),
+    ]
+    build(postings, tmp_path)
+
+    assert [line["job_id"] for line in all_lines(tmp_path)] == ["a1"]
+
+
+def test_requirement_lines_come_from_the_description(tmp_path: Path) -> None:
+    build([silver("a1")], tmp_path)
+
+    (line,) = lines(tmp_path)
+    assert line["skills"] == ["python", "sql"]
+    assert line["requirement_lines"] == [
+        {"text": "2+ years of experience with Python and SQL", "kind": "skill", "required": True}
+    ]
