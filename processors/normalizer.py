@@ -293,6 +293,9 @@ class JobPostingNormalizer:
 
         # As posted: before the default period and annualizing. A second pass over an already
         # normalized salary keeps the first pass's values (normalization is idempotent).
+        # The carry assumes extractors never set posted_*: any posted amount on the input is
+        # taken to come from an earlier pass. A caller that copies a normalized posting with
+        # a new salary must clear posted_* first, or the old posted values are kept.
         if salary.posted_min_amount is not None or salary.posted_max_amount is not None:
             posted_min, posted_max = salary.posted_min_amount, salary.posted_max_amount
             posted_period = salary.posted_pay_period

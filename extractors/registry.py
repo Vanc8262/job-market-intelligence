@@ -147,7 +147,7 @@ class ExtractorRegistry:
     def query_log_name(self, target_name: str, query_name: str) -> str:
         """Return the name to log for one query searched on a target.
 
-        A watchlist query describes the jobs Van looks for, so it appears only as
+        A watchlist query describes the jobs the owner looks for, so it appears only as
         ``watchlist#<hash>``; market queries (public config) keep their names. Watchlist
         queries only ever run on watchlist-only targets; the label depends on the query alone.
         """

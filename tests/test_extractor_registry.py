@@ -474,7 +474,7 @@ def test_no_watchlist_cohort_in_repo_config() -> None:
     ]
     assert offenders == []
     assert not (config_dir / "watchlist.yaml").exists()
-    # Watchlist queries describe the jobs Van looks for: they live only in jmip-data.
+    # Watchlist queries describe the jobs the owner looks for: they live only in jmip-data.
     query_list = re.compile(r"^\s*queries\s*:", re.MULTILINE)
     with_queries = [
         path.relative_to(config_dir).as_posix()

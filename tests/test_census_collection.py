@@ -446,10 +446,16 @@ def test_query_subset_run_is_not_full_scope(
         [workday_target("example-watch-workday", "examplewatch")],
         monkeypatch,
     )
-    targets = collect(tmp_path, registry, WorkdayBoards(), query_names=["data"])
+    boards = WorkdayBoards()
+    targets = collect(tmp_path, registry, boards, query_names=["data"])
 
     assert targets["example-public-workday"]["full_scope"] is False
     assert targets["example-watch-workday"]["full_scope"] is False
+    # A subset run is a debugging tool: it searches only what was asked for, so watchlist
+    # queries never spend run time or the 429 budget there.
+    assert boards.searches == {"examplepublic": ["Data"], "examplewatch": ["Data"]}
+    watch_queries = targets["example-watch-workday"]["queries"]
+    assert [query["query_name"] for query in watch_queries] == ["data"]  # type: ignore[attr-defined]
 
 
 def test_watchlist_query_postings_carry_watchlist_cohort(

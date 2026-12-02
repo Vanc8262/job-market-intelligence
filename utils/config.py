@@ -1326,7 +1326,7 @@ class WatchlistConfig(BaseModel):
     """The private watchlist (jmip-data ``config/watchlist.yaml``): targets and their queries.
 
     ``queries`` run only on watchlist-only targets of queried sources, next to the market
-    queries. They describe the jobs Van looks for, so like the targets they never appear in
+    queries. They describe the jobs the owner looks for, so like the targets they never appear in
     this repo or in public logs (``watchlist#<hash>`` only).
     """
 

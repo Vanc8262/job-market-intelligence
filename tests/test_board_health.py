@@ -303,10 +303,11 @@ def test_watchlist_fetch_failures_never_name_the_board(
 def test_watchlist_queries_are_never_named_in_logs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import json
+    from urllib.parse import quote, quote_plus
 
     from loguru import logger
 
+    from tests.test_phenom_extractor import phenom_page, search_ddo
     from utils.config import parse_watchlist, watchlist_label
 
     query_name, query_text = "examplewatchquery", "Examplewatch Phrase"
@@ -314,14 +315,16 @@ def test_watchlist_queries_are_never_named_in_logs(
         targets=ExtractorTargetsConfig(),
         watchlist=parse_watchlist(
             {
+                # Phenom searches with GET and the query in the URL, so an unreduced
+                # HTTPStatusError message would carry the query text into the log.
                 "targets": [
                     {
-                        "name": "example-watch-workday",
-                        "source": "workday",
+                        "name": "example-watch-phenom",
+                        "source": "phenom",
                         "company_name": "Example Watch Co",
-                        "host": "https://examplewatch.wd1.myworkdayjobs.com",
-                        "tenant": "examplewatch",
-                        "site": "careers",
+                        "host": "https://careers.examplewatch.example",
+                        "tenant": "EXAMPLEWATCH",
+                        "site": "examplewatch",
                     }
                 ],
                 "queries": [{"name": query_name, "query": query_text}],
@@ -341,10 +344,9 @@ def test_watchlist_queries_are_never_named_in_logs(
     monkeypatch.setattr(registry, "create", unthrottled)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if json.loads(request.content)["searchText"] == query_text:
-            # The error body quotes the search, as a real board's error page might.
-            return httpx.Response(500, json={"error": f"search failed: {query_text}"})
-        return httpx.Response(200, json={"jobPostings": [], "total": 0})
+        if request.url.params.get("keywords") == query_text:
+            return httpx.Response(500, text="search failed")
+        return httpx.Response(200, text=phenom_page(search_ddo([], 0)))
 
     lines: list[str] = []
     sink = logger.add(lines.append, serialize=True, level="DEBUG")
@@ -361,7 +363,8 @@ def test_watchlist_queries_are_never_named_in_logs(
     log = "\n".join(lines)
     assert watchlist_label(query_name) in log  # the failed watchlist search is still visible
     assert query_name not in log
-    assert query_text.casefold() not in log.casefold()
+    for form in (query_text, quote_plus(query_text), quote(query_text)):
+        assert form.casefold() not in log.casefold()  # raw, or as the GET URL encodes it
     # The private run summary keeps the real query.
     latest = GoldStorage(tmp_path / "gold").load("collection/latest")
     assert latest["targets"][0]["queries"][-1]["query"] == query_text

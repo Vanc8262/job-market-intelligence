@@ -237,7 +237,8 @@ are merged in at run time, never enter market estimates, and appear in logs only
 The same file can hold a `queries:` list (the fields of `collection.yaml` queries, without
 `targets`). These extra searches run only on watchlist-only targets of queried sources
 (Workday, Phenom, NextEra), after the nine market queries and sharing the same queried cap
-and 429 rules; a public board that is also watchlisted never gets them. A name that repeats
+and 429 rules; a public board that is also watchlisted never gets them, and a
+`--query-name` subset run (a debugging tool) skips them. A name that repeats
 a market query name is rejected, and logs name each one only as `watchlist#<hash>`. An
 illustration of the format (invented entries, not a real list):
 
@@ -258,6 +259,8 @@ queries:
 
 A run that searches every enabled query (no `--query-name` subset) reports `full_scope` per
 target, so lifecycle still ages postings recorded under an earlier set of watchlist queries.
+A full run likewise ages entries recorded by earlier `--query-name` subset runs, or found only
+by a query that has since been disabled in `collection.yaml`.
 
 **Board health.** `gold/collection/board_health.json` counts each target's straight HTTP 404
 runs. After `disable_after_404s` (3) the board is disabled: later runs list it as
@@ -268,10 +271,15 @@ its entry from `board_health.json`).
 **Posting feed.** Each collection run (and `scripts/build_feed.py`) writes `gold/feed/` for
 the separate job-search-agent project: `postings/<target>.jsonl` with one line per active
 posting (public fields only, keyed by `posting_key` = `<source>:<target>:<external_id>`),
-`schema.json`, `manifest.json` (`feed_version`, `row_count`, `schema_hash`, each target's last
-successful run) and `CHANGELOG.md`, copied from `config/feed/CHANGELOG.md`. Settings are in
-`config/feed.yaml`; a file is rewritten only when its bytes change. Changing the line format
-follows the MAJOR/MINOR rule in that changelog.
+`schema.json` and `CHANGELOG.md`, copied byte for byte from `config/feed/schema-<feed_version>.json`
+and `config/feed/CHANGELOG.md`, and `manifest.json` (`feed_version`, `row_count`,
+`schema_hash`, each target's last successful run). Settings are in `config/feed.yaml`; a file
+is rewritten only when its bytes change. If any posting of a target fails to become a line,
+that target's published file is left as it was (the run reports the failure), so a bug never
+reads as closures. Changing the line format follows the MAJOR/MINOR rule in that changelog;
+`tests/test_feed.py` fails when `FeedLine` no longer matches the committed schema. CI owns
+the feed: a local `scripts/build_feed.py` run writes into the `jmip-data` clone, and the next
+`scripts/sync_data.py` resets it to what CI published.
 
 **Targets file.** `JMIP_EXTRACTOR_TARGETS_FILE` (the `targets_file` input of the manual
 collect workflow) names a YAML file that replaces `config/extractors.yaml` for the run, for

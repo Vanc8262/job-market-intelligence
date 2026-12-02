@@ -515,7 +515,7 @@ class CandidateCollectionRunner:
                 if not query.targets
                 or target_name.casefold() in {name.casefold() for name in query.targets}
             ]
-            applicable.extend(self._watchlist_queries(target_name))
+            applicable.extend(self._watchlist_queries(target_name, full_scope=full_scope))
             rate_limit = self.config.settings.scraping.rate_limited_search_limit
             rate_limited_streak = 0
             rate_limited: str | None = None
@@ -627,16 +627,21 @@ class CandidateCollectionRunner:
                 if callable(close):
                     close()
 
-    def _watchlist_queries(self, target_name: str) -> list[CandidateQueryConfig]:
+    def _watchlist_queries(
+        self, target_name: str, *, full_scope: bool
+    ) -> list[CandidateQueryConfig]:
         """Return the private watchlist queries a target also searches (usually none).
 
         Only a watchlist-only target of a queried source gets them: a public board that is
         also watchlisted does not, so no query outside the market queries ever adds postings
         to a market target. They share the target's cap and 429 rules with the market queries.
+        A ``--query-name`` subset run (``full_scope`` False) is a debugging tool and searches
+        only the queries it names, so it gets none.
         """
         target = self.registry.target(target_name)
         if (
-            not self.registry.is_watchlist_only(target_name)
+            not full_scope
+            or not self.registry.is_watchlist_only(target_name)
             or target.source not in self.profile.queried_sources
         ):
             return []
