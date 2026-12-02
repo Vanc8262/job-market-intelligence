@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -40,7 +41,8 @@ class ExtractionResult:
     raw_records_saved: int = 0
     successful_references: list[str] = field(default_factory=list)
     failed_references: dict[str, str] = field(default_factory=dict)
-    # References not fetched because the source kept answering HTTP 429; reason by reference.
+    # References not fetched (the source kept answering HTTP 429, or the caller's stop rule
+    # said to stop); reason by reference.
     skipped_references: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -83,6 +85,10 @@ class BaseExtractor(ABC):
         # this label and leave out references, board identifiers and error text (the CI
         # console log is public). None logs everything, as for public targets.
         self.log_label: str | None = None
+        # Requests in a row that needed at least one HTTP 429 retry (``PublicATSExtractor``
+        # counts them; a source that never retries keeps 0). The collection runner stops a
+        # watchlist-only target once this reaches its configured limit.
+        self.throttled_streak = 0
 
     @property
     def redact_logs(self) -> bool:
@@ -223,11 +229,14 @@ class BaseExtractor(ABC):
         references: list[str],
         *,
         preserve_raw: bool = True,
+        stop: Callable[[], str | None] | None = None,
     ) -> ExtractionResult:
         """Fetch and parse a prepared set of source references.
 
         Multi-query collection can union and deduplicate search results before
         invoking the same preservation, parsing, failure, and checkpoint logic.
+        ``stop`` is asked before each fetch; once it returns a reason, that reference and
+        every remaining one are skipped with that reason and no more fetches are sent.
         """
         postings: list[JobPosting] = []
         successful_references: list[str] = []
@@ -238,6 +247,7 @@ class BaseExtractor(ABC):
         rate_limit = self.config.settings.scraping.rate_limited_fetch_limit
         rate_limited_streak = 0
         rate_limited: str | None = None
+        stopped: str | None = None
 
         logger.info(
             "Starting extraction for {source}: {count} references",
@@ -246,6 +256,11 @@ class BaseExtractor(ABC):
         )
 
         for position, reference in enumerate(references, start=1):
+            if stopped is None and stop is not None:
+                stopped = stop()
+            if stopped is not None:
+                skipped_references[reference] = f"Skipped: {stopped}"
+                continue
             if rate_limited_streak >= rate_limit:
                 # Each 429 already waited out the retry backoff (about a minute); past the
                 # limit, more fetches only collect 429s and stretch the run toward its timeout.
@@ -295,7 +310,14 @@ class BaseExtractor(ABC):
             },
         )
 
-        if skipped_references:
+        if stopped is not None:
+            logger.warning(
+                "Skipped {count} {source} references: {reason}",
+                count=len(skipped_references),
+                source=self.log_source,
+                reason=stopped,
+            )
+        elif skipped_references:
             logger.warning(
                 "Skipped {count} {source} references after {streak} rate-limited fetches in a row",
                 count=len(skipped_references),

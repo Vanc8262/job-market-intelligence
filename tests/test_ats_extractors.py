@@ -6,6 +6,7 @@ from pathlib import Path
 import httpx
 
 from extractors import AshbyExtractor, LeverExtractor, WorkdayExtractor
+from extractors.base_extractor import SearchRequest
 from models.job_posting import EmploymentType, PayPeriod, WorkplaceType
 from processors import JobPostingNormalizer
 from storage import BronzeStorage
@@ -297,3 +298,81 @@ def test_shared_ats_http_retries_transient_errors() -> None:
 
     assert extractor.search_jobs("data") == ["lever-101"]
     assert attempts == 2
+
+
+def test_throttled_streak_counts_requests_that_needed_a_429_retry() -> None:
+    statuses = iter([429, 200, 429, 429, 200, 200, 503, 200, 429, 200])
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        status = next(statuses)
+        return httpx.Response(status, json=[lever_job()] if status == 200 else {"error": "x"})
+
+    extractor = LeverExtractor(
+        "acme",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _seconds: None,
+    )
+    assert extractor.throttled_streak == 0
+    extractor.search_jobs("data")  # 429 then 200
+    assert extractor.throttled_streak == 1
+    extractor.search_jobs("data")  # 429, 429 then 200
+    assert extractor.throttled_streak == 2
+    extractor.search_jobs("data")  # clean request resets it
+    assert extractor.throttled_streak == 0
+    extractor.search_jobs("data")  # a 503 retry is not throttling
+    assert extractor.throttled_streak == 0
+    extractor.search_jobs("data")
+    assert extractor.throttled_streak == 1
+
+
+def test_throttled_streak_counts_a_request_that_fails_after_429_retries() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, json={"error": "Too Many Requests"})
+
+    extractor = LeverExtractor(
+        "acme",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _seconds: None,
+    )
+    for expected in (1, 2):
+        try:
+            extractor.search_jobs("data")
+        except httpx.HTTPStatusError:
+            pass
+        else:
+            raise AssertionError("an exhausted 429 must raise")
+        assert extractor.throttled_streak == expected
+
+
+def test_extract_references_stop_skips_the_rest() -> None:
+    fetched: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        job_id = request.url.path.rsplit("/", 1)[-1]
+        fetched.append(job_id)
+        return httpx.Response(200, json={**lever_job(), "id": job_id})
+
+    extractor = LeverExtractor(
+        "acme",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _seconds: None,
+    )
+    calls = 0
+
+    def stop() -> str | None:
+        nonlocal calls
+        calls += 1
+        return "budget reached" if len(fetched) >= 2 else None
+
+    result = extractor.extract_references(
+        SearchRequest(query="data"), ["a", "b", "c", "d"], preserve_raw=False, stop=stop
+    )
+
+    assert fetched == ["a", "b"]
+    assert result.successful_references == ["a", "b"]
+    assert result.skipped_references == {
+        "c": "Skipped: budget reached",
+        "d": "Skipped: budget reached",
+    }
+    # Asked before each fetch until it gives a reason, then not again.
+    assert calls == 3

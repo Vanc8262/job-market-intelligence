@@ -478,3 +478,387 @@ def test_watchlist_query_postings_carry_watchlist_cohort(
     assert metadata["cohort"] == "watchlist"
     assert metadata["watchlist"] is True
     assert metadata["target"] == "example-watch-workday"
+
+
+# Watchlist run budget: watchlist-only targets run last and are bounded by the clock and by
+# throttling, so a throttling board cannot push the run past its timeout.
+
+WATCH_NAME = "example-watch-workday"
+WATCH_TENANT = "examplewatch"
+BUDGET = Config().collection.watchlist_budget
+
+
+class FakeClock:
+    """A monotonic clock (seconds) that only moves when a test or a mock request moves it."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class TimedBoards(WorkdayBoards):
+    """Workday boards whose searches and fetches advance a fake clock per tenant."""
+
+    def __init__(
+        self,
+        clock: FakeClock,
+        results: dict[str, list[str]] | None = None,
+        *,
+        search_seconds: dict[str, float] | None = None,
+        fetch_seconds: dict[str, float] | None = None,
+    ) -> None:
+        super().__init__(results)
+        self.clock = clock
+        self.search_seconds = search_seconds or {}
+        self.fetch_seconds = fetch_seconds or {}
+        self.fetches: dict[str, list[str]] = {}
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        tenant = request.url.host.split(".", 1)[0]
+        if request.method == "POST":
+            self.clock.now += self.search_seconds.get(tenant, 0.0)
+        else:
+            self.fetches.setdefault(tenant, []).append(request.url.path.rsplit("/", 1)[-1])
+            self.clock.now += self.fetch_seconds.get(tenant, 0.0)
+        return super().handler(request)
+
+
+def budget_collect(
+    tmp_path: Path,
+    registry: ExtractorRegistry,
+    boards: TimedBoards,
+    run_id: str = "budget-test",
+    **kwargs: object,
+) -> dict[str, object]:
+    runner = CandidateCollectionRunner(
+        registry, gold_storage=GoldStorage(tmp_path / "gold"), clock=boards.clock
+    )
+    result = runner.run(
+        client=httpx.Client(transport=httpx.MockTransport(boards.handler)),
+        run_id=run_id,
+        **kwargs,  # type: ignore[arg-type]
+    )
+    summary = result.summary()
+    assert isinstance(summary, dict)
+    return summary
+
+
+def by_target(summary: dict[str, object]) -> dict[str, dict[str, object]]:
+    return {target["target"]: target for target in summary["targets"]}  # type: ignore[attr-defined, index]
+
+
+def test_watchlist_budget_config_defaults_and_loads_without_the_block() -> None:
+    from utils.config import CollectionConfig, WatchlistBudgetConfig
+
+    assert (BUDGET.stop_after_minutes, BUDGET.target_minutes, BUDGET.throttled_request_limit) == (
+        95,
+        10,
+        4,
+    )
+    data = Config().collection.model_dump()
+    del data["watchlist_budget"]
+    legacy = CollectionConfig.model_validate(data)
+    assert legacy.watchlist_budget == WatchlistBudgetConfig()
+    data["watchlist_budget"] = {
+        "stop_after_minutes": 60,
+        "target_minutes": 7.5,
+        "throttled_request_limit": 2,
+    }
+    assert CollectionConfig.model_validate(data).watchlist_budget.target_minutes == 7.5
+    for bad in (
+        {"stop_after_minutes": 0},
+        {"target_minutes": -1},
+        {"throttled_request_limit": 0},
+        {"unknown": 1},
+    ):
+        with pytest.raises(ValueError):
+            CollectionConfig.model_validate({**data, "watchlist_budget": bad})
+
+
+def test_watchlist_only_targets_run_after_market_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = watch_registry(
+        tmp_path,
+        [
+            workday_target("example-public-a", "examplepublica"),
+            workday_target("example-public-b", "examplepublicb"),
+        ],
+        [
+            workday_target("example-watch-a", "examplewatcha"),
+            workday_target("example-watch-b", "examplewatchb"),
+        ],
+        monkeypatch,
+    )
+    boards = TimedBoards(FakeClock())
+    summary = budget_collect(
+        tmp_path,
+        registry,
+        boards,
+        target_names=["example-watch-a", "example-public-a", "example-watch-b", "example-public-b"],
+    )
+
+    order = [target["target"] for target in summary["targets"]]  # type: ignore[attr-defined, index]
+    assert order[:2] == ["example-public-a", "example-public-b"]
+    assert sorted(order[2:]) == ["example-watch-a", "example-watch-b"]
+    assert list(boards.searches)[:2] == ["examplepublica", "examplepublicb"]
+    assert summary["budget_skipped_targets"] == []
+
+
+def test_watchlist_only_targets_rotate_by_run_date(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import date, timedelta
+
+    watch = ["example-watch-a", "example-watch-b", "example-watch-c"]
+    registry = watch_registry(
+        tmp_path,
+        [workday_target("example-public-a", "examplepublica")],
+        [workday_target(name, name.replace("-", "")) for name in watch],
+        monkeypatch,
+    )
+    runner = CandidateCollectionRunner(registry, gold_storage=GoldStorage(tmp_path / "gold"))
+    targets = [watch[0], "example-public-a", watch[1], watch[2]]
+    day = date(2026, 12, 2)
+    for offset in range(3):
+        run_date = day + timedelta(days=offset)
+        shift = run_date.toordinal() % 3
+        assert runner._ordered_targets(targets, run_date) == [
+            "example-public-a",
+            *watch[shift:],
+            *watch[:shift],
+        ]
+    # Three consecutive days put a different watchlist target last each day.
+    lasts = {runner._ordered_targets(targets, day + timedelta(days=n))[-1] for n in range(3)}
+    assert lasts == set(watch)
+    # One or no watchlist-only target: nothing to rotate.
+    assert runner._ordered_targets([watch[0], "example-public-a"], day) == [
+        "example-public-a",
+        watch[0],
+    ]
+    assert runner._ordered_targets(["example-public-a"], day) == ["example-public-a"]
+
+
+def test_watchlist_target_past_the_run_deadline_is_skipped_not_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from utils.logger import logger
+
+    registry = watch_registry(
+        tmp_path,
+        [workday_target("example-public-workday", "examplepublic")],
+        [workday_target(WATCH_NAME, WATCH_TENANT)],
+        monkeypatch,
+    )
+    clock = FakeClock()
+    # The market target alone uses up the whole watchlist run budget.
+    per_search = BUDGET.stop_after_minutes * 60 / len(MARKET_QUERIES)
+    boards = TimedBoards(clock, search_seconds={"examplepublic": per_search})
+    lines: list[str] = []
+    sink = logger.add(lines.append, serialize=True, level="DEBUG")
+    try:
+        summary = budget_collect(tmp_path, registry, boards)
+    finally:
+        logger.remove(sink)
+
+    watch = by_target(summary)[WATCH_NAME]
+    assert WATCH_TENANT not in boards.searches
+    assert watch["outcome"] == "skipped: budget"
+    assert watch["succeeded"] is False
+    assert watch["budget_stop"] == "watchlist run budget of 95 minutes reached"
+    assert summary["budget_skipped_targets"] == [WATCH_NAME]
+    assert summary["targets_attempted"] == 1
+    assert summary["targets_failed"] == 0
+    assert summary["extraction_failure_rate"] == 0.0
+    health = GoldStorage(tmp_path / "gold").load("collection/board_health")
+    assert health["example-public-workday"]["last_status"] == "ok"
+    # The disabled check keeps a blank entry for every target; no run result is recorded.
+    assert health[WATCH_NAME]["last_status"] is None
+    logged = "\n".join(lines)
+    assert "candidate_target_skipped_budget" in logged
+    assert "watchlist#" in logged
+    assert WATCH_NAME not in logged
+    assert WATCH_TENANT not in logged
+
+
+def test_target_budget_cuts_remaining_searches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from utils.logger import logger
+
+    registry = watch_registry(tmp_path, [], [workday_target(WATCH_NAME, WATCH_TENANT)], monkeypatch)
+    clock = FakeClock()
+    # Each search takes half the target budget, so the third search is never sent.
+    boards = TimedBoards(
+        clock,
+        {"Software Engineer": ["R-1"]},
+        search_seconds={WATCH_TENANT: BUDGET.target_minutes * 60 / 2},
+    )
+    lines: list[str] = []
+    sink = logger.add(lines.append, serialize=True, level="DEBUG")
+    try:
+        summary = budget_collect(tmp_path, registry, boards)
+    finally:
+        logger.remove(sink)
+
+    watch = by_target(summary)[WATCH_NAME]
+    assert boards.searches[WATCH_TENANT] == MARKET_QUERIES[:2]
+    queries = watch["queries"]
+    assert [query["skipped"] for query in queries] == [False, False] + [True] * 8  # type: ignore[attr-defined]
+    reason = "watchlist target budget of 10 minutes reached"
+    assert all(query["error"] == f"Skipped: {reason}" for query in queries[2:])  # type: ignore[index]
+    assert watch["budget_stop"] == reason
+    # The budget is spent, so the reference found is not fetched either; it stays discovered.
+    assert WATCH_TENANT not in boards.fetches
+    assert watch["postings_skipped"] == 1
+    assert watch["outcome"] == "succeeded"
+    assert summary["searches_skipped"] == 8
+    assert summary["targets_failed"] == 0
+    assert summary["budget_skipped_targets"] == []
+    logged = "\n".join(lines)
+    assert "candidate_target_budget_stop" in logged
+    assert WATCH_NAME not in logged
+    assert WATCH_TENANT not in logged
+
+
+def test_target_budget_cuts_remaining_fetches_and_keeps_fetched_postings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = watch_registry(tmp_path, [], [workday_target(WATCH_NAME, WATCH_TENANT)], monkeypatch)
+    clock = FakeClock()
+    boards = TimedBoards(
+        clock,
+        {"Data": ["R-1", "R-2", "R-3"]},
+        fetch_seconds={WATCH_TENANT: BUDGET.target_minutes * 60 / 2},
+    )
+    summary = budget_collect(tmp_path, registry, boards)
+
+    watch = by_target(summary)[WATCH_NAME]
+    assert len(boards.searches[WATCH_TENANT]) == 10
+    assert boards.fetches[WATCH_TENANT] == ["R-1", "R-2"]
+    assert watch["postings_extracted"] == 2
+    assert watch["postings_skipped"] == 1
+    assert watch["outcome"] == "succeeded"
+    assert watch["budget_stop"] == "watchlist target budget of 10 minutes reached"
+    assert summary["postings_skipped"] == 1
+    assert summary["searches_skipped"] == 0
+
+
+def test_run_deadline_inside_a_target_cuts_every_search_and_skips_the_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = watch_registry(tmp_path, [], [workday_target(WATCH_NAME, WATCH_TENANT)], monkeypatch)
+    clock = FakeClock()
+    runner = CandidateCollectionRunner(
+        registry, gold_storage=GoldStorage(tmp_path / "gold"), clock=clock
+    )
+    create = registry.create
+
+    def slow_create(*args: object, **kwargs: object) -> object:
+        # The deadline passes between the start check and the first search.
+        clock.now += BUDGET.stop_after_minutes * 60
+        return create(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(registry, "create", slow_create)
+    boards = WorkdayBoards()
+    result = runner.run(
+        client=httpx.Client(transport=httpx.MockTransport(boards.handler)), run_id="deadline"
+    )
+    summary = result.summary()
+
+    watch = by_target(summary)[WATCH_NAME]
+    assert boards.searches == {}
+    assert watch["outcome"] == "skipped: budget"
+    assert all(query["skipped"] for query in watch["queries"])  # type: ignore[attr-defined]
+    assert summary["targets_attempted"] == 0
+    assert summary["targets_failed"] == 0
+    assert summary["budget_skipped_targets"] == [WATCH_NAME]
+    health = GoldStorage(tmp_path / "gold").load("collection/board_health")
+    assert health[WATCH_NAME]["last_status"] is None
+
+
+def throttling_registry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[ExtractorRegistry, dict[str, int]]:
+    """Registry whose extractors report every search as throttled (a 429 retry then success)."""
+    registry = watch_registry(
+        tmp_path,
+        [workday_target("example-public-workday", "examplepublic")],
+        [workday_target(WATCH_NAME, WATCH_TENANT)],
+        monkeypatch,
+    )
+    searches: dict[str, int] = {}
+    create = registry.create
+
+    def throttled(*args: object, **kwargs: object) -> object:
+        extractor = create(*args, **kwargs)  # type: ignore[arg-type]
+        search = extractor.search_jobs  # type: ignore[attr-defined]
+        name = str(args[0])
+
+        def search_jobs(query: str, location: str | None = None) -> list[str]:
+            searches[name] = searches.get(name, 0) + 1
+            found = search(query, location)
+            # The mock's request was clean (streak 0); report it as throttled instead.
+            extractor.throttled_streak = searches[name]  # type: ignore[attr-defined]
+            return found  # type: ignore[no-any-return]
+
+        extractor.search_jobs = search_jobs  # type: ignore[attr-defined]
+        return extractor
+
+    monkeypatch.setattr(registry, "create", throttled)
+    return registry, searches
+
+
+def test_throttled_streak_stops_a_watchlist_target_but_not_a_market_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, searches = throttling_registry(tmp_path, monkeypatch)
+    summary = budget_collect(tmp_path, registry, TimedBoards(FakeClock()))
+
+    limit = BUDGET.throttled_request_limit
+    targets = by_target(summary)
+    assert searches["example-public-workday"] == 9
+    assert targets["example-public-workday"]["budget_stop"] is None
+    assert searches[WATCH_NAME] == limit
+    watch = targets[WATCH_NAME]
+    assert watch["budget_stop"] == f"{limit} throttled requests in a row"
+    skipped = [query for query in watch["queries"] if query["skipped"]]  # type: ignore[attr-defined]
+    assert len(skipped) == 10 - limit
+    assert skipped[0]["error"] == "Skipped: 4 throttled requests in a row"
+    assert watch["outcome"] == "succeeded"
+
+
+def test_lifecycle_does_not_age_a_watchlist_target_whose_searches_were_cut(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline import PostingLifecycleRunner
+    from utils.config import LifecycleConfig
+
+    registry = watch_registry(tmp_path, [], [workday_target(WATCH_NAME, WATCH_TENANT)], monkeypatch)
+    silver = SilverStorage(tmp_path / "silver")
+    gold = GoldStorage(tmp_path / "gold")
+    lifecycle = PostingLifecycleRunner(
+        silver_storage=silver,
+        gold_storage=gold,
+        lifecycle_config=LifecycleConfig(missing_runs_before_removed=1),
+    )
+    # Run 1: the whole target is searched and its one posting (found by the last query) kept.
+    first = budget_collect(
+        tmp_path, registry, TimedBoards(FakeClock(), {"Part Time": ["R-1"]}), run_id="run-1"
+    )
+    BronzeToSilverRunner(registry, silver_storage=silver).run(run_id="process-1")
+    assert lifecycle.run(collection_summary=first).current_counts["active"] == 1
+
+    # Run 2: the target budget cuts the searches before the one that finds the posting.
+    clock = FakeClock()
+    boards = TimedBoards(
+        clock, {"Part Time": ["R-1"]}, search_seconds={WATCH_TENANT: BUDGET.target_minutes * 60}
+    )
+    second = budget_collect(tmp_path, registry, boards, run_id="run-2")
+    assert by_target(second)[WATCH_NAME]["budget_stop"] is not None
+    result = lifecycle.run(collection_summary=second)
+
+    assert result.events == []
+    assert result.current_counts["active"] == 1

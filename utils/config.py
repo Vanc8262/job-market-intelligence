@@ -1046,6 +1046,20 @@ class PerTargetLimitConfig(BaseModel):
     queried: int = Field(ge=1, le=500)
 
 
+class WatchlistBudgetConfig(BaseModel):
+    """Run-time limits for watchlist-only targets (they run after every market target)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Minutes after the collection starts past which no watchlist-only target starts and a
+    # running one stops searching and fetching.
+    stop_after_minutes: float = Field(default=95, gt=0)
+    # Minutes one watchlist-only target may spend before its remaining work is skipped.
+    target_minutes: float = Field(default=10, gt=0)
+    # Requests in a row that needed an HTTP 429 retry before a watchlist-only target stops.
+    throttled_request_limit: int = Field(default=4, ge=1)
+
+
 class CollectionConfig(BaseModel):
     """Collection and market-filter settings (`collection.yaml`)."""
 
@@ -1065,6 +1079,7 @@ class CollectionConfig(BaseModel):
     # Empty means every enabled extractor target. Override with --target for staged runs.
     target_names: list[str] = Field(default_factory=list)
     queries: list[CandidateQueryConfig] = Field(min_length=1)
+    watchlist_budget: WatchlistBudgetConfig = Field(default_factory=WatchlistBudgetConfig)
 
     @model_validator(mode="after")
     def validate_collection(self) -> Self:

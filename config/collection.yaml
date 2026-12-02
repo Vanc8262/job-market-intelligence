@@ -1,4 +1,4 @@
-version: 1
+version: 2
 # Families that count as technical roles in market estimates. Each must exist in
 # titles.yaml `families`; changing this list breaks trend continuity.
 technical_families: [software_engineering, data_science, machine_learning, data_engineering,
@@ -16,6 +16,15 @@ per_target_limit:
 # A board whose search answers HTTP 404 this many runs in a row is disabled (skipped, listed
 # in the run summary) until its added_on in extractors.yaml changes.
 disable_after_404s: 3
+# Watchlist-only targets run after every market target and are bounded so a throttling
+# board cannot push the run past its 120-minute timeout (run #45: one throttled Workday
+# request took about 75 s). After stop_after_minutes no watchlist-only target starts and a
+# running one stops; each may spend target_minutes, and stops after throttled_request_limit
+# requests in a row that needed an HTTP 429 retry. 95 minutes leaves room for processing.
+watchlist_budget:
+  stop_after_minutes: 95
+  target_minutes: 10
+  throttled_request_limit: 4
 # Industry labels a target may carry (extractors.yaml and the private watchlist). Each
 # target's `industry` must be one of these.
 industries: [software, fintech, financial_services, healthcare, biotech_pharma,
