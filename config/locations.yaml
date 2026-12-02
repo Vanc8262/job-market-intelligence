@@ -1,6 +1,8 @@
 # Location normalization. Bump `version` when country, workplace or alias behavior changes.
 # 1.1.0: country_aliases, subdivision codes (ambiguous ones need evidence), country_source.
-version: "1.1.0"
+# 1.2.0: onsite_keywords are workplace words (not places); ";" "/" "|" trimmed from the ends;
+#        a country can come from the source's office list (office_locations).
+version: "1.2.0"
 default_country: United States
 remote_keywords:
   - remote
@@ -9,6 +11,12 @@ remote_keywords:
 hybrid_keywords:
   - hybrid
   - onsite required
+onsite_keywords:
+  - in-office
+  - in office
+  - on-site
+  - onsite
+  - office-based
 regions:
   north_america:
     - United States

@@ -212,6 +212,7 @@ class GreenhouseExtractor(BaseExtractor):
             ),
             location=LocationInfo(
                 raw=location_raw,
+                office_locations=self._office_locations(raw_job.get("offices")),
                 workplace_type=self._workplace_type(location_raw),
             ),
             employment_type=self._employment_type(raw_job),
@@ -425,6 +426,22 @@ class GreenhouseExtractor(BaseExtractor):
                 if name:
                     names.append(name)
         return names
+
+    @staticmethod
+    def _office_locations(value: object) -> list[str]:
+        """Each office's location text (else its name), in order, without duplicates."""
+        places: list[str] = []
+        if not isinstance(value, list):
+            return places
+        for item in value:
+            if not isinstance(item, dict):
+                continue
+            place = GreenhouseExtractor._optional_text(
+                item.get("location")
+            ) or GreenhouseExtractor._optional_text(item.get("name"))
+            if place and place not in places:
+                places.append(place)
+        return places
 
     @staticmethod
     def _nested_text(payload: dict[str, Any], key: str, nested_key: str) -> str | None:

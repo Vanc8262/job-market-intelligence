@@ -145,6 +145,9 @@ class LocationInfo(BaseModel):
     # parsed parts ("matched"), or config default_country ("default"). Not hashed.
     country_source: Literal["stated", "matched", "default"] | None = None
     workplace_type: WorkplaceType = WorkplaceType.UNKNOWN
+    # Office places the source lists (Greenhouse "offices"), used only to find a country when
+    # the raw text names none. Not hashed; older Silver files read with [].
+    office_locations: list[str] = Field(default_factory=list)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
 
