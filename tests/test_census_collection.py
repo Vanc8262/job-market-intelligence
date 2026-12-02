@@ -875,7 +875,7 @@ class FailingWatchBoards(WorkdayBoards):
 
 def failure_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, public_fails: bool = False
-) -> tuple[CandidateCollectionRunner, httpx.Client, dict[str, object]]:
+) -> dict[str, object]:
     registry = watch_registry(
         tmp_path,
         [workday_target("example-public-a", "examplepublica")],
@@ -886,9 +886,8 @@ def failure_run(
     if public_fails:
         boards.handler = lambda request: httpx.Response(500)  # type: ignore[method-assign]
     runner = CandidateCollectionRunner(registry, gold_storage=GoldStorage(tmp_path / "gold"))
-    client = httpx.Client(transport=httpx.MockTransport(boards.handler))
-    summary = runner.run(client=client, run_id="split-test").summary()
-    return runner, client, summary
+    with httpx.Client(transport=httpx.MockTransport(boards.handler)) as client:
+        return runner.run(client=client, run_id="split-test").summary()
 
 
 def test_watchlist_only_failures_stay_out_of_the_market_failure_rate(
@@ -952,14 +951,14 @@ def test_skip_downstream_exits_zero_when_only_a_watchlist_target_failed(
 def test_market_failures_still_fail_the_market_rate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _, _, summary = failure_run(tmp_path, monkeypatch, public_fails=True)
+    summary = failure_run(tmp_path, monkeypatch, public_fails=True)
 
     assert summary["market_operations"]["targets_failed"] == 1  # type: ignore[index]
     assert summary["market_operations"]["extraction_failure_rate"] > 0  # type: ignore[index]
     assert (
         summary["extraction_failure_rate"]
-        == summary["market_operations"]["extraction_failure_rate"]
-    )  # type: ignore[index]
+        == summary["market_operations"]["extraction_failure_rate"]  # type: ignore[index]
+    )
 
 
 def test_budget_skipped_watchlist_targets_are_counted_in_the_watchlist_block(

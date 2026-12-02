@@ -443,6 +443,13 @@ choice the requests left open; each one is listed in section 15 for Van's sign-o
      market queries, and the Workday 429 skip rules apply to them as to any query.
    - Run time: three more searches per watchlist Workday, Phenom or NextEra target per run,
      within the 100-minute estimate rule.
+   - Run time, watchlist budget (*Builder's call (Claude), 2026-12-02*): watchlist-only
+     targets run after every market target, rotated daily by run date; no watchlist-only
+     target starts after 95 minutes, and a running one stops after 10 minutes or 4
+     throttled requests in a row (`watchlist_budget` in `collection.yaml`). Run #45
+     (2026-12-02) hit the 120-minute timeout with nothing saved because watchlist Workday
+     targets got HTTP 429 on almost every request and succeeded only after about 75 seconds
+     of retries, so the failed-search streak rule never fired.
 
 **Removed and dead boards (approved by Van, 2026-12-02).** Until the dead-board rule is
 built, a board that is removed from config, disabled by `board_health`, or still in its dry
