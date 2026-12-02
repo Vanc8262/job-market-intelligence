@@ -223,6 +223,8 @@ class PostingLifecycleRunner:
                 continue  # a cross-source duplicate; its owner is tracked instead
             key = self._entry_key(evidence.target_name, reference)
             entry = state.entries.get(key)
+            if entry is None:
+                entry = self._rekey_edited_entry(state, evidence, reference, posting, key)
             was_inactive = entry is not None and entry.status != LifecycleStatus.ACTIVE
             if entry is not None and entry.job_id != job_id:
                 # The board edited the title or location, which hashes to a new job_id:
@@ -340,6 +342,44 @@ class PostingLifecycleRunner:
                     )
                 )
         return superseded
+
+    def _rekey_edited_entry(
+        self,
+        state: LifecycleState,
+        evidence: _TargetEvidence,
+        reference: str,
+        posting: JobPosting,
+        key: str,
+    ) -> LifecycleEntry | None:
+        """Move an edited posting's entry onto its new reference, or return None.
+
+        Workday and NextEra references embed the title and location slug, so an edit there
+        changes the observed reference as well as the job_id. The entry is moved only when
+        exactly one entry of the target has the posting's external id and that entry's own
+        reference was not seen in this run: a requisition listed in several locations at once
+        stays one entry per location. The caller then supersedes the entry's old record when
+        the job_id changed too; a reference that changed alone just moves the entry.
+        """
+        external_id = posting.source.external_id
+        if not external_id:
+            return None
+        matches = [
+            (old_key, entry)
+            for old_key, entry in state.entries.items()
+            if entry.target_name == evidence.target_name and entry.external_id == external_id
+        ]
+        if len(matches) != 1:
+            return None
+        old_key, entry = matches[0]
+        if (
+            entry.source_reference in evidence.discovered_references
+            or entry.source_reference in evidence.observations
+        ):
+            return None
+        del state.entries[old_key]
+        entry.source_reference = reference
+        state.entries[key] = entry
+        return entry
 
     def _repair_orphans(
         self,

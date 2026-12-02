@@ -240,7 +240,11 @@ class BronzeToSilverRunner:
                         stats.duplicates_marked += 1
                     else:
                         duplicate_hash = posting.metadata.duplicate_hash
-                        if duplicate_hash:
+                        # A superseded record is retired by _merge_existing below; like at
+                        # run start (_duplicate_owners), it never owns a hash, so the result
+                        # does not depend on the order snapshots are replayed in.
+                        superseded = previous is not None and previous.metadata.superseded_by
+                        if duplicate_hash and not superseded:
                             duplicate_owners[duplicate_hash] = job_id
 
                     posting = self._merge_existing(posting, previous)

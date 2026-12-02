@@ -408,7 +408,7 @@ def test_changed_watchlist_queries_still_age_old_entries(tmp_path: Path) -> None
             full_scope=True,
         )
     )
-    # Van edits the private watchlist queries: the same profile, a new query set.
+    # The owner edits the private watchlist queries: the same profile, a new query set.
     new_scope = [*market, "lab"]
     for run_id, at in (("run-2", times[1]), ("run-3", times[2])):
         runner.run(
@@ -626,7 +626,11 @@ def test_edit_then_close_leaves_no_active_record(tmp_path: Path) -> None:
     assert silver_record(runner, "job-B").metadata.status == PostingStatus.DUPLICATE
     assert only_entry(runner)["status"] == "missing"
 
-    removed = runner.run(collection_summary=edit_summary("run-3", DAYS[2], target_outcome(None)))
+    misses = runner.lifecycle.missing_runs_before_removed
+    for day in range(2, misses + 1):
+        removed = runner.run(
+            collection_summary=edit_summary(f"run-{day + 1}", DAYS[day], target_outcome(None))
+        )
 
     assert removed.event_counts["removed"] == 1
     assert removed.repaired == 0
@@ -743,3 +747,129 @@ def test_cross_source_duplicate_is_still_skipped(tmp_path: Path) -> None:
     assert result.tracked_postings == 0
     assert result.events == []
     assert silver_bytes(runner) == before
+
+
+# Workday and NextEra references embed the title and location slug, so an edit there also
+# changes the observed reference. The lifecycle re-keys the entry with the same external id.
+
+WD_OLD = "/job/New-York/Data-Engineer_R-101"
+WD_RETITLED = "/job/New-York/Senior-Data-Engineer_R-101"
+WD_RELOCATED = "/job/Austin/Data-Engineer_R-101"
+
+
+def workday_version(job_id: str, at: datetime, **changes: str) -> JobPosting:
+    """Return one Silver version of a Workday-style posting with requisition R-101."""
+    return version(
+        job_id, at, target="example-wd", source="workday", external_id="R-101", **changes
+    )
+
+
+def workday_outcome(*observed: tuple[str, str]) -> dict[str, object]:
+    """Return one Workday-style target's evidence for (reference, job_id) observations."""
+    return {
+        "target": "example-wd",
+        "source": "workday",
+        "succeeded": True,
+        "collection_mode": "queried",
+        "queries": [{"query_name": "data-engineering", "succeeded": True}],
+        "discovered_references": [reference for reference, _ in observed],
+        "observations": [
+            {"reference": reference, "job_id": job_id} for reference, job_id in observed
+        ],
+    }
+
+
+def workday_entries(runner: PostingLifecycleRunner) -> dict[str, tuple[str, str]]:
+    """Return (status, job_id) per source reference."""
+    entries = runner.gold_storage.load("lifecycle/state")["entries"].values()
+    return {entry["source_reference"]: (entry["status"], entry["job_id"]) for entry in entries}
+
+
+def run_workday_edit(tmp_path: Path, edited: JobPosting, reference: str) -> PostingLifecycleRunner:
+    """Observe job-A on day 1, then the edited record under its new reference for 3 runs."""
+    runner = lifecycle_runner(tmp_path, workday_version("job-A", DAYS[0]))
+    runner.run(
+        collection_summary=edit_summary("run-1", DAYS[0], workday_outcome((WD_OLD, "job-A")))
+    )
+    runner.silver_storage.save(f"workday/{edited.metadata.job_id}", edited)
+    for day in range(1, 4):
+        result = runner.run(
+            collection_summary=edit_summary(
+                f"run-{day + 1}", DAYS[day], workday_outcome((reference, "job-B"))
+            )
+        )
+        assert result.event_counts["removed"] == 0
+    return runner
+
+
+def assert_workday_moved_to_b(runner: PostingLifecycleRunner, reference: str) -> None:
+    """One active entry under the new reference, pointing to job-B with the first sighting."""
+    assert workday_entries(runner) == {reference: ("active", "job-B")}
+    old, new = silver_record(runner, "job-A", "workday"), silver_record(runner, "job-B", "workday")
+    assert old.metadata.status == PostingStatus.DUPLICATE
+    assert old.metadata.superseded_by == "job-B"
+    assert new.metadata.status == PostingStatus.ACTIVE
+    assert new.metadata.first_seen_at == DAYS[0]
+    assert only_entry(runner)["first_seen_at"] == DAYS[0].isoformat().replace("+00:00", "Z")
+    assert active_records(runner, "R-101") == ["job-B"]
+
+
+def test_workday_retitle_with_new_reference_keeps_one_active_record(tmp_path: Path) -> None:
+    edited = workday_version("job-B", DAYS[1], title="Senior Data Engineer")
+
+    runner = run_workday_edit(tmp_path, edited, WD_RETITLED)
+
+    assert_workday_moved_to_b(runner, WD_RETITLED)
+
+
+def test_workday_relocation_with_new_reference_keeps_one_active_record(tmp_path: Path) -> None:
+    edited = workday_version("job-B", DAYS[1], location="Austin, TX")
+
+    runner = run_workday_edit(tmp_path, edited, WD_RELOCATED)
+
+    assert_workday_moved_to_b(runner, WD_RELOCATED)
+
+
+def test_workday_requisition_listed_in_two_locations_stays_two_entries(tmp_path: Path) -> None:
+    # One requisition listed in New York and Austin at once: both references are observed
+    # in the same run, so neither is an edit of the other.
+    runner = lifecycle_runner(
+        tmp_path,
+        workday_version("job-A", DAYS[0]),
+        workday_version("job-B", DAYS[0], location="Austin, TX"),
+    )
+    runner.run(
+        collection_summary=edit_summary("run-1", DAYS[0], workday_outcome((WD_OLD, "job-A")))
+    )
+
+    result = runner.run(
+        collection_summary=edit_summary(
+            "run-2", DAYS[1], workday_outcome((WD_OLD, "job-A"), (WD_RELOCATED, "job-B"))
+        )
+    )
+
+    assert (result.superseded, result.repaired) == (0, 0)
+    assert workday_entries(runner) == {
+        WD_OLD: ("active", "job-A"),
+        WD_RELOCATED: ("active", "job-B"),
+    }
+    assert active_records(runner, "R-101") == ["job-A", "job-B"]
+
+
+def test_workday_edit_then_close_leaves_no_active_record(tmp_path: Path) -> None:
+    # The edited record was processed under its new reference but the board closed the
+    # requisition before the lifecycle observed it.
+    runner = lifecycle_runner(tmp_path, workday_version("job-A", DAYS[0]))
+    runner.run(
+        collection_summary=edit_summary("run-1", DAYS[0], workday_outcome((WD_OLD, "job-A")))
+    )
+    runner.silver_storage.save(
+        "workday/job-B", workday_version("job-B", DAYS[1], title="Senior Data Engineer")
+    )
+
+    for day in range(1, runner.lifecycle.missing_runs_before_removed + 1):
+        runner.run(collection_summary=edit_summary(f"run-{day + 1}", DAYS[day], workday_outcome()))
+
+    assert workday_entries(runner) == {WD_OLD: ("removed", "job-A")}
+    assert silver_record(runner, "job-B", "workday").metadata.superseded_by == "job-A"
+    assert active_records(runner, "R-101") == []
