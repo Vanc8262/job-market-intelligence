@@ -436,9 +436,12 @@ class GreenhouseExtractor(BaseExtractor):
         for item in value:
             if not isinstance(item, dict):
                 continue
-            place = GreenhouseExtractor._optional_text(
-                item.get("location")
-            ) or GreenhouseExtractor._optional_text(item.get("name"))
+            place = ""
+            for key in ("location", "name"):
+                candidate = item.get(key)
+                if isinstance(candidate, str) and candidate.strip():
+                    place = candidate.strip()
+                    break
             if place and place not in places:
                 places.append(place)
         return places

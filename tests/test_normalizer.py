@@ -573,9 +573,17 @@ def test_office_locations_do_not_change_identity_hashes() -> None:
     with_offices = plain.model_copy(deep=True)
     with_offices.location = LocationInfo(raw="Hybrid", office_locations=["Austin, TX"])
 
-    first = JobPostingNormalizer().normalize(plain)
-    second = JobPostingNormalizer().normalize(with_offices)
+    first = JobPostingNormalizer().normalize(plain).with_derived_metadata()
+    second = JobPostingNormalizer().normalize(with_offices).with_derived_metadata()
 
+    assert first.metadata.job_id
+    assert first.metadata.content_hash
+    assert first.metadata.duplicate_hash
     assert first.metadata.job_id == second.metadata.job_id
     assert first.metadata.content_hash == second.metadata.content_hash
     assert first.metadata.duplicate_hash == second.metadata.duplicate_hash
+
+
+@pytest.mark.parametrize("raw", ["Austin office", "Zürich office"])
+def test_places_ending_in_onsite_lookalikes_keep_their_city(raw: str) -> None:
+    assert _location_for(LocationInfo(raw=raw)).city == raw

@@ -465,7 +465,7 @@ class JobPostingNormalizer:
         for keyword in sorted(keywords, key=len, reverse=True):
             pattern = re.escape(keyword)
             if keyword.casefold() in onsite:
-                pattern = rf"(?<![A-Za-z0-9]){pattern}(?![A-Za-z0-9])"
+                pattern = rf"(?<!\w){pattern}(?!\w)"
             cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE)
         return cleaned.strip(" ,-();/|")
 
