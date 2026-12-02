@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Literal
 
 from models.job_posting import JobPosting
 from processors.requirement_vocabulary import RequirementsVocabulary
@@ -192,6 +193,11 @@ CONTINUATION = re.compile(r"^[a-z]")
 SENTENCE_END = re.compile(r"[.!?;:]\s*$")
 _MAX_HEADING_WORDS = 9
 
+# Every kind a requirement line can have. The feed line model (analytics/feed.py) uses this
+# same type, so a new kind changes the feed schema: bump feed_version (MINOR) and add a
+# config/feed/CHANGELOG.md entry along with it.
+RequirementKind = Literal["skill", "years", "degree", "graduation", "concept", "trait", "text"]
+
 
 @dataclass
 class Requirement:
@@ -199,7 +205,7 @@ class Requirement:
 
     text: str
     required: bool
-    kind: str  # "skill" | "years" | "degree" | "graduation" | "concept" | "trait" | "text"
+    kind: RequirementKind
     skills: list[str] = field(default_factory=list)
     concepts: list[str] = field(default_factory=list)
     fields: list[str] = field(default_factory=list)

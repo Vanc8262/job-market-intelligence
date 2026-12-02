@@ -1,0 +1,3 @@
+# The feed build publishes these files byte for byte (analytics/feed.py), and schema_hash is
+# over the schema's bytes: keep them LF on every checkout, Windows included.
+config/feed/* text eol=lf

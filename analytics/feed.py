@@ -9,7 +9,8 @@ unchanged run leaves every posting file, ``schema.json`` and ``CHANGELOG.md`` al
 Layout under ``<gold root>/<output_dir>``:
 
 * ``postings/<target>.jsonl`` - the target's lines sorted by ``posting_key``;
-* ``schema.json`` - JSON Schema (draft 2020-12) of a line, with ``feed_version``;
+* ``schema.json`` - JSON Schema (draft 2020-12) of a line, with ``feed_version``, copied
+  byte for byte from ``config/feed/schema-<feed_version>.json``;
 * ``manifest.json`` - ``feed_version``, ``generated_at``, ``collection_run_id``,
   ``row_count``, ``schema_hash`` and ``targets: [{name, last_successful_run}]``;
 * ``CHANGELOG.md`` - copied byte for byte from ``config/feed/CHANGELOG.md``.
@@ -44,12 +45,13 @@ from models.job_posting import (
 )
 from processors.normalizer import JobPostingNormalizer
 from processors.requirement_vocabulary import RequirementsVocabulary
-from processors.requirements import extract_requirements
+from processors.requirements import RequirementKind, extract_requirements
 from storage import GoldStorage
 from utils.config import Config, FeedConfig, watchlist_label
 
 JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
-CHANGELOG_SOURCE = Path(__file__).resolve().parents[1] / "config" / "feed" / "CHANGELOG.md"
+FEED_CONFIG_DIR = Path(__file__).resolve().parents[1] / "config" / "feed"
+CHANGELOG_SOURCE = FEED_CONFIG_DIR / "CHANGELOG.md"
 # Target names become file names; extractor configs already restrict them to this pattern.
 _SAFE_TARGET = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
@@ -60,7 +62,7 @@ class FeedRequirementLine(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str
-    kind: Literal["skill", "years", "degree", "graduation", "concept", "trait", "text"]
+    kind: RequirementKind
     required: bool
 
 
@@ -215,8 +217,18 @@ def feed_line(
     )
 
 
+def committed_schema_path(feed_version: str) -> Path:
+    """Return the committed schema the build publishes for ``feed_version``."""
+    return FEED_CONFIG_DIR / f"schema-{feed_version}.json"
+
+
 def schema_bytes(feed_version: str) -> bytes:
-    """Return ``schema.json``: UTF-8, sorted keys, 2-space indent, LF, one trailing newline."""
+    """Return the schema generated from ``FeedLine``: UTF-8, sorted keys, 2-space indent, LF.
+
+    The build never publishes this output directly; it copies the committed
+    ``config/feed/schema-<feed_version>.json``, and a test keeps the two equal, so a pydantic
+    upgrade on the CI runner can never change the published bytes or ``schema_hash``.
+    """
     schema: dict[str, object] = dict(FeedLine.model_json_schema())
     schema["$schema"] = JSON_SCHEMA_DIALECT
     schema["feed_version"] = feed_version
@@ -244,12 +256,18 @@ def build_feed(
     *,
     generated_at: datetime,
     changelog_source: Path = CHANGELOG_SOURCE,
+    schema_source: Path | None = None,
 ) -> FeedResult:
     """Write the feed for the active postings into ``out`` and return what changed."""
     result = FeedResult(manifest={})
     groups: dict[str, list[tuple[JobPosting, FeedLine]]] = defaultdict(list)
     watchlisted: set[str] = set()
+    # Targets with a posting that failed to become a line keep their published file as it
+    # is: rewriting it without the posting (or deleting it) would read as closures.
+    failed_targets: set[str] = set()
+    seen_postings = 0
     for posting in postings:
+        seen_postings += 1
         if posting.metadata.status != PostingStatus.ACTIVE:
             continue
         try:
@@ -258,6 +276,8 @@ def build_feed(
             # The type only: a validation message can quote posting values, and the summary
             # goes to the public CI log.
             result.failures.append(f"posting {posting.metadata.job_id}: {type(exc).__name__}")
+            if posting.metadata.target:
+                failed_targets.add(posting.metadata.target)
             continue
         if line is None:
             result.unkeyed_postings += 1
@@ -283,12 +303,24 @@ def build_feed(
     postings_dir.mkdir(parents=True, exist_ok=True)
     row_count = 0
     for target, target_lines in sorted(by_target.items()):
+        if target in failed_targets:
+            continue
         target_lines.sort(key=lambda line: line.posting_key)
         row_count += len(target_lines)
         data = b"".join(line_bytes(line) for line in target_lines)
         label = watchlist_label(target) if target in watchlisted else target
         _write_counted(postings_dir / f"{target}.jsonl", data, result, f"postings/{label}")
-    for path in sorted(postings_dir.glob("*.jsonl")):
+    published = sorted(postings_dir.glob("*.jsonl"))
+    kept: set[str] = set()
+    if seen_postings == 0 and published:
+        # A missing or empty Silver directory is a broken run, not every posting closing.
+        result.failures.append(f"no Silver postings: kept {len(published)} published posting files")
+        kept = {path.stem for path in published}
+    for path in published:
+        if path.stem in failed_targets or path.stem in kept:
+            kept.add(path.stem)
+            row_count += _line_count(path, result)
+            continue
         if path.stem in by_target:
             continue
         try:
@@ -297,8 +329,15 @@ def build_feed(
         except OSError as exc:
             result.failures.append(f"remove stale posting file: {exc.strerror}")
 
-    schema = schema_bytes(settings.feed_version)
-    _write_counted(out / "schema.json", schema, result, "schema.json")
+    schema_path = schema_source or committed_schema_path(settings.feed_version)
+    schema: bytes | None
+    try:
+        schema = schema_path.read_bytes()
+    except OSError as exc:
+        schema = None
+        result.failures.append(f"read schema source: {exc.strerror}")
+    else:
+        _write_counted(out / "schema.json", schema, result, "schema.json")
     try:
         changelog = changelog_source.read_bytes()
     except OSError as exc:
@@ -309,12 +348,13 @@ def build_feed(
     manifest_path = out / "manifest.json"
     result.manifest = {
         "feed_version": settings.feed_version,
-        "generated_at": generated_at.isoformat(),
+        # The same UTC "Z" form pydantic gives every line timestamp.
+        "generated_at": generated_at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
         "collection_run_id": _optional_string(collection_summary.get("run_id")),
         "row_count": row_count,
-        "schema_hash": schema_hash(schema),
+        "schema_hash": schema_hash(schema) if schema is not None else None,
         "targets": _manifest_targets(
-            collection_summary, _previous_runs(manifest_path, result), set(by_target)
+            collection_summary, _previous_runs(manifest_path, result), set(by_target) | kept
         ),
     }
     try:
@@ -400,6 +440,15 @@ def _previous_runs(path: Path, result: FeedResult) -> dict[str, object]:
     except (OSError, ValueError, KeyError, TypeError) as exc:
         result.failures.append(f"previous manifest.json unreadable: {type(exc).__name__}")
         return {}
+
+
+def _line_count(path: Path, result: FeedResult) -> int:
+    """Return how many lines a kept posting file holds (0, with a failure, if unreadable)."""
+    try:
+        return path.read_bytes().count(b"\n")
+    except OSError as exc:
+        result.failures.append(f"read kept posting file: {exc.strerror}")
+        return 0
 
 
 def _optional_string(value: object) -> str | None:

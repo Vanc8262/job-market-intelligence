@@ -8,12 +8,21 @@ import os
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, get_type_hints
 
 import pytest
 from jsonschema import Draft202012Validator
 
-from analytics.feed import FeedLine, FeedResult, build_feed, feed_line, schema_bytes, schema_hash
+import analytics.feed as feed_module
+from analytics.feed import (
+    FeedLine,
+    FeedRequirementLine,
+    FeedResult,
+    build_feed,
+    feed_line,
+    schema_bytes,
+    schema_hash,
+)
 from models.job_posting import (
     CompanyInfo,
     DescriptionInfo,
@@ -30,11 +39,13 @@ from models.job_posting import (
     SourceType,
     WorkplaceType,
 )
+from processors.requirements import Requirement, RequirementKind
 from utils.config import Config, FeedConfig
 
 GENERATED_AT = datetime(2026, 12, 1, 18, 0, tzinfo=UTC)
 FIRST_SEEN = datetime(2026, 11, 2, 10, 30, tzinfo=UTC)
 CHANGELOG_SOURCE = Path(__file__).resolve().parents[1] / "config" / "feed" / "CHANGELOG.md"
+COMMITTED_SCHEMA = CHANGELOG_SOURCE.parent / "schema-1.0.json"
 PRIVATE_FIELDS = {"last_seen_at", "lifecycle_status", "target", "watchlist", "superseded_by"}
 
 
@@ -325,7 +336,7 @@ def test_unchanged_run_rewrites_no_feed_file(tmp_path: Path) -> None:
     assert second.files_written == 0
     assert second.files_unchanged == len(tracked)
     assert {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in tracked} == before
-    assert manifest(tmp_path)["generated_at"] == "2026-12-02T18:00:00+00:00"
+    assert manifest(tmp_path)["generated_at"] == "2026-12-02T18:00:00Z"
 
 
 def test_feed_version_is_major_minor_string(tmp_path: Path) -> None:
@@ -343,20 +354,51 @@ def test_schema_hash_matches_schema_file_bytes(tmp_path: Path) -> None:
     build([silver("a1")], tmp_path)
 
     path = tmp_path / "schema.json"
-    expected = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    assert path.read_bytes() == COMMITTED_SCHEMA.read_bytes()  # copied byte for byte
+    expected = "sha256:" + hashlib.sha256(COMMITTED_SCHEMA.read_bytes()).hexdigest()
     assert manifest(tmp_path)["schema_hash"] == expected
     assert schema_hash(path.read_bytes()) == expected
 
 
 def test_schema_bytes_are_deterministic() -> None:
-    first = schema_bytes("1.0")
-    second = schema_bytes("1.0")
+    first = COMMITTED_SCHEMA.read_bytes()
 
-    assert first == second
+    assert schema_bytes("1.0") == schema_bytes("1.0")
     assert first.endswith(b"}\n")
     assert not first.endswith(b"}\n\n")
     assert b"\r" not in first
     assert b'\n  "$schema"' in first  # 2-space indent, sorted keys ("$" sorts first)
+
+
+def test_committed_schema_matches_the_line_model() -> None:
+    # The feed publishes config/feed/schema-<feed_version>.json, never a schema generated
+    # on the CI runner, so schema_hash moves only when this file is changed on purpose.
+    version = Config().feed.feed_version
+    committed = (CHANGELOG_SOURCE.parent / f"schema-{version}.json").read_bytes()
+
+    assert schema_bytes(version) == committed, (
+        "FeedLine (or pydantic's JSON Schema output) no longer matches "
+        f"config/feed/schema-{version}.json. Decide the version change: a new optional "
+        "field or enum value is MINOR, a removed or retyped field is MAJOR. Bump "
+        "feed_version in config/feed.yaml, add a config/feed/CHANGELOG.md entry and commit "
+        "the new schema file from analytics.feed.schema_bytes(). If the change is cosmetic "
+        "(a docstring or pydantic upgrade), restore the old output instead."
+    )
+
+
+def test_missing_committed_schema_is_a_failure(tmp_path: Path) -> None:
+    result = build_feed(
+        [silver("a1")],
+        summary(("example-greenhouse", True)),
+        settings(),
+        tmp_path / "feed",
+        generated_at=GENERATED_AT,
+        schema_source=tmp_path / "schema-9.9.json",
+    )
+
+    assert result.failures == ["read schema source: No such file or directory"]
+    assert not (tmp_path / "feed" / "schema.json").exists()
+    assert manifest(tmp_path / "feed")["schema_hash"] is None
 
 
 def test_changelog_top_entry_matches_feed_version(tmp_path: Path) -> None:
@@ -473,3 +515,126 @@ def test_requirement_lines_come_from_the_description(tmp_path: Path) -> None:
     assert line["requirement_lines"] == [
         {"text": "2+ years of experience with Python and SQL", "kind": "skill", "required": True}
     ]
+
+
+def test_first_seen_is_earliest_across_colliding_active_records(tmp_path: Path) -> None:
+    # Two active records share a key (an edit the lifecycle has not superseded yet): the
+    # line comes from the newer record but keeps the earliest first sighting.
+    early = datetime(2026, 10, 1, tzinfo=UTC)
+    old = silver(
+        "old", external_id="55", first_seen_at=early, updated_at=datetime(2026, 11, 1, tzinfo=UTC)
+    )
+    new = silver(
+        "new",
+        external_id="55",
+        title="Data Analyst II",
+        first_seen_at=datetime(2026, 11, 5, tzinfo=UTC),
+        updated_at=datetime(2026, 11, 28, tzinfo=UTC),
+    )
+
+    result = build([old, new], tmp_path)
+
+    (line,) = lines(tmp_path)
+    assert line["job_id"] == "new"
+    assert datetime.fromisoformat(line["first_seen_at"]) == early
+    assert result.collapsed_duplicates == 1
+
+
+def test_equal_updated_at_keeps_the_highest_job_id(tmp_path: Path) -> None:
+    same = datetime(2026, 11, 28, tzinfo=UTC)
+    postings = [
+        silver("job-b", external_id="55", title="Second", updated_at=same),
+        silver("job-a", external_id="55", title="First", updated_at=same),
+    ]
+
+    build(postings, tmp_path)
+
+    (line,) = lines(tmp_path)
+    assert line["job_id"] == "job-b"
+
+
+def test_unsafe_target_name_is_a_failure_not_a_file(tmp_path: Path) -> None:
+    result = build([silver("a1"), silver("b1", target="../outside")], tmp_path)
+
+    assert result.failures == ["posting b1: unsafe target name"]
+    assert [path.name for path in (tmp_path / "postings").iterdir()] == ["example-greenhouse.jsonl"]
+    assert not (tmp_path.parent / "outside.jsonl").exists()
+
+
+def test_target_with_a_failed_posting_keeps_its_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A systematic per-posting failure (for example a requirement kind the line model does
+    # not know) must never read as closures: the target's published file stays as it was.
+    lever = {"target": "example-lever", "source": "lever"}
+    collection = summary(("example-greenhouse", True), ("example-lever", True))
+    build([silver("a1"), silver("b1", **lever), silver("b2", **lever)], tmp_path, collection)
+    kept = tmp_path / "postings" / "example-lever.jsonl"
+    old_time = 1_700_000_000
+    os.utime(kept, (old_time, old_time))
+    before = (kept.read_bytes(), kept.stat().st_mtime_ns)
+    real_feed_line = feed_module.feed_line
+
+    def failing_feed_line(posting: JobPosting, limit: int) -> FeedLine | None:
+        if posting.metadata.job_id == "b1":
+            raise ValueError("unknown requirement kind")
+        return real_feed_line(posting, limit)
+
+    monkeypatch.setattr(feed_module, "feed_line", failing_feed_line)
+    edited = silver("b2", title="Data Analyst II", **lever)
+
+    result = build([silver("a1"), silver("b1", **lever), edited], tmp_path, collection)
+
+    assert result.failures == ["posting b1: ValueError"]
+    assert (kept.read_bytes(), kept.stat().st_mtime_ns) == before
+    assert result.files_removed == 0
+    assert manifest(tmp_path)["row_count"] == 3
+    assert [target["name"] for target in manifest(tmp_path)["targets"]] == [
+        "example-greenhouse",
+        "example-lever",
+    ]
+
+
+def test_target_whose_only_posting_fails_keeps_its_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lever = {"target": "example-lever", "source": "lever"}
+    collection = summary(("example-greenhouse", True), ("example-lever", True))
+    build([silver("a1"), silver("b1", **lever)], tmp_path, collection)
+    kept = tmp_path / "postings" / "example-lever.jsonl"
+    before = kept.read_bytes()
+    real_feed_line = feed_module.feed_line
+
+    def failing_feed_line(posting: JobPosting, limit: int) -> FeedLine | None:
+        if posting.metadata.job_id == "b1":
+            raise ValueError("unknown requirement kind")
+        return real_feed_line(posting, limit)
+
+    monkeypatch.setattr(feed_module, "feed_line", failing_feed_line)
+
+    result = build([silver("a1"), silver("b1", **lever)], tmp_path, collection)
+
+    assert kept.read_bytes() == before
+    assert result.files_removed == 0
+    assert result.failures == ["posting b1: ValueError"]
+    assert manifest(tmp_path)["row_count"] == 2
+
+
+def test_no_silver_postings_never_deletes_published_files(tmp_path: Path) -> None:
+    build([silver("a1")], tmp_path)
+    kept = tmp_path / "postings" / "example-greenhouse.jsonl"
+    before = kept.read_bytes()
+
+    result = build([], tmp_path)
+
+    assert kept.read_bytes() == before
+    assert result.files_removed == 0
+    assert result.failures == ["no Silver postings: kept 1 published posting files"]
+
+
+def test_requirement_kind_is_shared_with_the_feed_line() -> None:
+    # One type for both: adding a kind in processors/requirements.py changes the feed schema
+    # (a MINOR feed_version bump and a CHANGELOG entry), and mypy sees every use.
+    hints = get_type_hints(Requirement)
+    assert hints["kind"] is RequirementKind
+    assert FeedRequirementLine.model_fields["kind"].annotation is RequirementKind
