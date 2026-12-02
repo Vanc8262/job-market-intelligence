@@ -269,6 +269,11 @@ as `skipped: budget` under `budget_skipped_targets`, not as a failure); a runnin
 searching and fetching after `target_minutes` (10) or after `throttled_request_limit` (4)
 requests in a row that needed an HTTP 429 retry, and its `budget_stop` says why. Postings
 already fetched are kept, and a target whose searches were cut does not age its postings.
+The budget is also checked before every HTTP request and retry wait, so a long paginated
+search or a slow retry stops mid-search (recorded as skipped, not failed), and no retry waits
+longer than `max_retry_wait_seconds` (60, `settings.yaml`) whatever `Retry-After` asks. A
+partly cut target still counts as a successful collect for the feed manifest's
+`last_successful_run`: the postings it fetched are current, and lifecycle does not age it.
 
 **Board health.** `gold/collection/board_health.json` counts each target's straight HTTP 404
 runs. After `disable_after_404s` (3) the board is disabled: later runs list it as

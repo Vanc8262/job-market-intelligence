@@ -243,6 +243,67 @@ def test_dashboard_serves_assets_health_and_opportunities(tmp_path: Path) -> Non
     assert static_cache_control == "no-store"
 
 
+def _rewrite_collection(root: Path, **fields: object) -> None:
+    path = root / OPERATIONS_PATHS["collection"]
+    collection = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**collection, **fields}), encoding="utf-8")
+
+
+def test_operations_status_ignores_watchlist_only_target_failures(tmp_path: Path) -> None:
+    from datetime import UTC, datetime
+
+    gold_root = tmp_path / "gold"
+    _write_pipeline_outputs(gold_root)
+    now = datetime(2026, 8, 26, 13, 10, tzinfo=UTC)
+    watch_target = {
+        "target": "example-watch",
+        "source": "workday",
+        "succeeded": False,
+        "outcome": "failed",
+        "error": "HTTP 500",
+    }
+    # One watchlist-only target failed; the market block says no market target did.
+    _rewrite_collection(
+        gold_root,
+        targets_failed=1,
+        market_operations={"targets_failed": 0},
+        watchlist_operations={"targets_failed": 1},
+    )
+    assert load_pipeline_operations(gold_root, now=now)["status"] == "healthy"
+
+    _rewrite_collection(gold_root, market_operations={"targets_failed": 1})
+    assert load_pipeline_operations(gold_root, now=now)["status"] == "failed"
+
+    # A summary written before the split has no market block: the overall count decides.
+    path = gold_root / OPERATIONS_PATHS["collection"]
+    collection = json.loads(path.read_text(encoding="utf-8"))
+    for key in ("market_operations", "watchlist_operations"):
+        collection.pop(key)
+    collection["targets"] = [*collection["targets"], watch_target]
+    path.write_text(json.dumps(collection), encoding="utf-8")
+    operations = load_pipeline_operations(gold_root, now=now)
+    assert operations["status"] == "failed"
+    assert operations["collection"]["targets"][-1]["outcome"] == "failed"
+
+
+def test_operations_targets_carry_their_outcome(tmp_path: Path) -> None:
+    gold_root = tmp_path / "gold"
+    _write_pipeline_outputs(gold_root)
+    skipped = {"target": "example-watch", "succeeded": False, "outcome": "skipped: budget"}
+    path = gold_root / OPERATIONS_PATHS["collection"]
+    collection = json.loads(path.read_text(encoding="utf-8"))
+    collection["targets"] = [*collection["targets"], skipped]
+    path.write_text(json.dumps(collection), encoding="utf-8")
+
+    targets = load_pipeline_operations(gold_root)["collection"]["targets"]
+
+    assert targets[-1]["outcome"] == "skipped: budget"
+    assert targets[0]["outcome"] is None  # older summaries had no outcome field
+    script = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'startsWith("skipped")' in script
+    assert 'opsBadge("Skipped", "neutral")' in script
+
+
 def test_dashboard_reports_missing_gold_data_as_unavailable(tmp_path: Path) -> None:
     server = create_server(
         port=0,
@@ -443,10 +504,10 @@ def test_dashboard_assets_reference_only_supported_features() -> None:
     ):
         assert f'data-view="{view}"' in index
     assert 'data-view="benchmarks"' not in index
-    assert "/app.js?v=resume-v24" in index
-    assert "/resume-review.js?v=resume-v24" in index
-    assert "/labels.js?v=resume-v24" in index
-    assert "/styles.css?v=resume-v24" in index
+    assert "/app.js?v=resume-v25" in index
+    assert "/resume-review.js?v=resume-v25" in index
+    assert "/labels.js?v=resume-v25" in index
+    assert "/styles.css?v=resume-v25" in index
 
 
 @pytest.mark.skipif(
