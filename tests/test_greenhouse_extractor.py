@@ -185,3 +185,56 @@ def test_office_locations_do_not_change_identity_hashes() -> None:
     assert first.metadata.job_id == second.metadata.job_id
     assert first.metadata.content_hash == second.metadata.content_hash
     assert first.metadata.duplicate_hash == second.metadata.duplicate_hash
+
+
+def test_large_retry_after_is_capped() -> None:
+    from itertools import count
+
+    from utils.config import Config
+
+    responses = iter(
+        [httpx.Response(429, headers={"Retry-After": "900"}), httpx.Response(200, json={})]
+    )
+    waits: list[float] = []
+    ticks = count(step=1000.0)  # far apart, so the per-request throttle never waits
+    extractor = GreenhouseExtractor(
+        "acme",
+        company_name="Acme, Inc.",
+        client=httpx.Client(transport=httpx.MockTransport(lambda _request: next(responses))),
+        sleep=waits.append,
+        monotonic=lambda: next(ticks),
+    )
+
+    extractor.fetch_job("101")
+    cap = Config().settings.scraping.max_retry_wait_seconds
+    assert cap == 60
+    assert waits == [cap]
+
+
+def test_request_stop_cuts_a_greenhouse_retry_before_its_wait() -> None:
+    from extractors.base_extractor import BudgetStopped
+
+    requests = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal requests
+        requests += 1
+        return httpx.Response(429, headers={"Retry-After": "5"})
+
+    waits: list[float] = []
+    extractor = GreenhouseExtractor(
+        "acme",
+        company_name="Acme, Inc.",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=waits.append,
+    )
+    extractor.request_stop = lambda: "budget reached" if requests else None
+
+    try:
+        extractor.fetch_job("101")
+    except BudgetStopped as exc:
+        assert exc.reason == "budget reached"
+    else:
+        raise AssertionError("a spent budget must stop the retry")
+    assert requests == 1
+    assert waits == []

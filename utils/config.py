@@ -97,6 +97,9 @@ class ScrapingConfig(BaseModel):
 
     max_retries: int = Field(default=5, ge=0)
     retry_delay_seconds: float = Field(default=2.0, ge=0)
+    # Longest wait before one retry, whatever Retry-After asks. The exponential backoff tops
+    # out at 32 s today (2 s doubled over 5 retries); a large Retry-After must not stall a run.
+    max_retry_wait_seconds: float = Field(default=60.0, gt=0)
     checkpoint_interval: int = Field(default=100, ge=1)
     request_timeout_seconds: int = Field(default=30, ge=1)
     user_agent: str = "JMIPBot/0.1"

@@ -376,3 +376,96 @@ def test_extract_references_stop_skips_the_rest() -> None:
     }
     # Asked before each fetch until it gives a reason, then not again.
     assert calls == 3
+
+
+def test_large_retry_after_is_capped_at_the_configured_wait() -> None:
+    from itertools import count
+
+    from utils.config import Config
+
+    statuses = iter([429, 200])
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        status = next(statuses)
+        if status == 429:
+            return httpx.Response(429, headers={"Retry-After": "900"})
+        return httpx.Response(200, json=[lever_job()])
+
+    waits: list[float] = []
+    ticks = count(step=1000.0)  # far apart, so the per-request throttle never waits
+    extractor = LeverExtractor(
+        "acme",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=waits.append,
+    )
+    extractor._monotonic = lambda: next(ticks)
+
+    assert extractor.search_jobs("data") == ["lever-101"]
+    cap = Config().settings.scraping.max_retry_wait_seconds
+    assert cap == 60
+    assert waits == [cap]
+
+
+def test_request_stop_is_checked_before_every_attempt_and_retry_wait() -> None:
+    from extractors.base_extractor import BudgetStopped
+
+    requests = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal requests
+        requests += 1
+        return httpx.Response(429, headers={"Retry-After": "5"})
+
+    waits: list[float] = []
+    extractor = LeverExtractor(
+        "acme",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=waits.append,
+    )
+    # Stop before the first attempt: nothing is sent.
+    extractor.request_stop = lambda: "budget reached"
+    try:
+        extractor.search_jobs("data")
+    except BudgetStopped as exc:
+        assert exc.reason == "budget reached"
+    else:
+        raise AssertionError("a spent budget must stop the request")
+    assert requests == 0
+
+    # Stop once the first attempt answered 429: the retry wait is never slept.
+    extractor.request_stop = lambda: "budget reached" if requests else None
+    try:
+        extractor.search_jobs("data")
+    except BudgetStopped:
+        pass
+    else:
+        raise AssertionError("a spent budget must stop the retry")
+    assert requests == 1
+    assert waits == []
+
+
+def test_budget_stopped_fetch_is_skipped_not_failed() -> None:
+    fetched: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        fetched.append(request.url.path.rsplit("/", 1)[-1])
+        return httpx.Response(429, headers={"Retry-After": "5"})
+
+    extractor = LeverExtractor(
+        "acme",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _seconds: None,
+    )
+    extractor.request_stop = lambda: "budget reached" if fetched else None
+
+    result = extractor.extract_references(
+        SearchRequest(query="data"), ["a", "b", "c"], preserve_raw=False
+    )
+
+    assert fetched == ["a"]
+    assert result.failed_references == {}
+    assert result.skipped_references == {
+        "a": "Skipped: budget reached",
+        "b": "Skipped: budget reached",
+        "c": "Skipped: budget reached",
+    }

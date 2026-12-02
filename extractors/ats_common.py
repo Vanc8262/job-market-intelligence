@@ -141,6 +141,9 @@ class PublicATSExtractor(BaseExtractor):
         # toward ``throttled_streak`` however it ends; a request with none resets it.
         throttled = False
         for attempt in range(1, attempts + 1):
+            # A watchlist-only target's budget is checked before every attempt, so a long
+            # paginated search or a retry series stops once the budget is spent.
+            self.check_request_stop()
             self._throttle()
             try:
                 response = self._client.request(method, url, params=params, json=json_payload)
@@ -162,7 +165,11 @@ class PublicATSExtractor(BaseExtractor):
                 candidate_response if isinstance(candidate_response, httpx.Response) else None
             )
             retry_after = self._retry_after_seconds(error_response)
-            wait = retry_after if retry_after is not None else delay
+            wait = min(
+                retry_after if retry_after is not None else delay, settings.max_retry_wait_seconds
+            )
+            # Checked before waiting, so a spent budget never sleeps out a retry.
+            self.check_request_stop()
             log_event(
                 "WARNING",
                 "Retrying {source} request after attempt {attempt}",

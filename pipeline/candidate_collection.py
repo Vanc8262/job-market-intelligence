@@ -14,6 +14,7 @@ import httpx
 
 from extractors.base_extractor import (
     BaseExtractor,
+    BudgetStopped,
     ExtractionResult,
     SearchRequest,
     is_not_found,
@@ -674,9 +675,31 @@ class CandidateCollectionRunner:
                 budget = _WatchlistBudget(
                     self.profile.watchlist_budget, self.clock, run_started, extractor
                 )
+                # Also checked before every HTTP attempt, so a paginated search or a slow
+                # retry stops mid-request; market targets never get this hook.
+                extractor.request_stop = budget
             if census:
                 try:
                     found = extractor.search_jobs("")
+                except BudgetStopped as exc:
+                    # The budget ran out while the board was being listed: nothing to fetch,
+                    # so the target counts as not started, not failed.
+                    self._log_budget_stop(target_name, source_name, run_id, exc.reason)
+                    return CandidateTargetOutcome(
+                        target_name=target_name,
+                        source_name=source_name,
+                        references_discovered=0,
+                        references_selected=0,
+                        queries=[
+                            CandidateQueryOutcome(
+                                "census", "", None, 0, 0, f"Skipped: {exc.reason}", skipped=True
+                            )
+                        ],
+                        collection_mode=mode,
+                        full_scope=True,
+                        budget_skipped=True,
+                        budget_stop=exc.reason,
+                    )
                 except Exception as exc:
                     search_errors.append(exc)
                     query_outcomes.append(CandidateQueryOutcome("census", "", None, 0, 0, str(exc)))
@@ -790,6 +813,21 @@ class CandidateCollectionRunner:
                             query.location,
                             len(found),
                             len(new),
+                        )
+                    )
+                except BudgetStopped as exc:
+                    # Cut mid-search (e.g. between result pages): skipped, not failed; the
+                    # budget keeps its reason, so the remaining searches are skipped too.
+                    query_reference_sets.append([])
+                    query_outcomes.append(
+                        CandidateQueryOutcome(
+                            query.name,
+                            query.query,
+                            query.location,
+                            0,
+                            0,
+                            f"Skipped: {exc.reason}",
+                            skipped=True,
                         )
                     )
                 except Exception as exc:

@@ -830,6 +830,106 @@ def test_throttled_streak_stops_a_watchlist_target_but_not_a_market_target(
     assert watch["outcome"] == "succeeded"
 
 
+class PagingBoards(TimedBoards):
+    """Workday boards whose first market search pages 20 times (one posting per page).
+
+    Every request (each page and each fetch) advances the fake clock by ``request_seconds``,
+    like a slow board answering 429 then succeeding on each page.
+    """
+
+    PAGES = 20
+
+    def __init__(self, clock: FakeClock, request_seconds: float) -> None:
+        super().__init__(clock)
+        self.request_seconds = request_seconds
+        self.pages: dict[str, int] = {}
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        tenant = request.url.host.split(".", 1)[0]
+        self.clock.now += self.request_seconds
+        if request.method == "POST":
+            body = json.loads(request.content)
+            if body["searchText"] == MARKET_QUERIES[0]:
+                self.searches.setdefault(tenant, []).append(body["searchText"])
+                self.pages[tenant] = self.pages.get(tenant, 0) + 1
+                offset = body["offset"]
+                posting = {"externalPath": f"/job/Remote/P-{offset}", "locationsText": "Remote"}
+                return httpx.Response(200, json={"jobPostings": [posting], "total": self.PAGES})
+        return super().handler(request)
+
+
+def test_request_level_budget_stops_a_watchlist_search_between_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = watch_registry(
+        tmp_path, [], [workday_target(WATCH_NAME, WATCH_TENANT, page_size=1)], monkeypatch
+    )
+    # Five pages use up the target budget; the sixth is never requested.
+    boards = PagingBoards(FakeClock(), BUDGET.target_minutes * 60 / 5)
+    summary = budget_collect(tmp_path, registry, boards)
+
+    assert boards.pages[WATCH_TENANT] == 5
+    watch = by_target(summary)[WATCH_NAME]
+    reason = "watchlist target budget of 10 minutes reached"
+    queries = watch["queries"]
+    assert queries[0]["skipped"] is True  # type: ignore[index]
+    assert queries[0]["error"] == f"Skipped: {reason}"  # type: ignore[index]
+    assert all(query["skipped"] for query in queries)  # type: ignore[attr-defined]
+    assert watch["budget_stop"] == reason
+    assert watch["outcome"] == "skipped: budget"
+    assert watch["error"] is None
+    assert summary["targets_failed"] == 0
+    assert summary["search_failures"] == 0
+    assert summary["budget_skipped_targets"] == [WATCH_NAME]
+
+
+def test_request_level_budget_never_stops_a_market_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    public = workday_target("example-public-workday", "examplepublic", page_size=1)
+    registry = watch_registry(tmp_path, [public], [], monkeypatch)
+    boards = PagingBoards(FakeClock(), BUDGET.target_minutes * 60 / 5)
+    summary = budget_collect(tmp_path, registry, boards)
+
+    assert boards.pages["examplepublic"] == PagingBoards.PAGES
+    market = by_target(summary)["example-public-workday"]
+    assert market["budget_stop"] is None
+    assert market["outcome"] == "succeeded"
+    assert not any(query["skipped"] for query in market["queries"])  # type: ignore[attr-defined]
+    assert market["references_discovered"] == PagingBoards.PAGES
+    assert market["postings_skipped"] == 0
+
+
+class RetryingFetchBoards(TimedBoards):
+    """Workday boards whose detail fetches answer 429 and take the whole target budget."""
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            self.fetches.setdefault(request.url.host.split(".", 1)[0], []).append(
+                request.url.path.rsplit("/", 1)[-1]
+            )
+            self.clock.now += BUDGET.target_minutes * 60
+            return httpx.Response(429, headers={"Retry-After": "30"})
+        return super().handler(request)
+
+
+def test_fetch_cut_mid_retry_is_skipped_not_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = watch_registry(tmp_path, [], [workday_target(WATCH_NAME, WATCH_TENANT)], monkeypatch)
+    boards = RetryingFetchBoards(FakeClock(), {MARKET_QUERIES[0]: ["R-1", "R-2"]})
+    summary = budget_collect(tmp_path, registry, boards)
+
+    # The first fetch's 429 spends the budget; its retry wait and the second fetch never happen.
+    assert boards.fetches[WATCH_TENANT] == ["R-1"]
+    watch = by_target(summary)[WATCH_NAME]
+    assert watch["posting_failures"] == 0
+    assert watch["postings_skipped"] == 2
+    assert watch["outcome"] == "succeeded"
+    assert watch["budget_stop"] == "watchlist target budget of 10 minutes reached"
+    assert summary["posting_failures"] == 0
+
+
 def test_lifecycle_does_not_age_a_watchlist_target_whose_searches_were_cut(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

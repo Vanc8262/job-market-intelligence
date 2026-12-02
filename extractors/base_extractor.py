@@ -21,6 +21,19 @@ from utils.logger import logger
 from utils.volatile import same_version, version_hash
 
 
+class BudgetStopped(RuntimeError):
+    """Raised before a request when the extractor's ``request_stop`` hook says to stop.
+
+    The collection runner sets that hook only for watchlist-only targets; it records the
+    interrupted search or fetch as skipped (never sent to completion), not as a failure.
+    """
+
+    def __init__(self, reason: str) -> None:
+        """Keep the stop reason the runner records on the skipped search or fetch."""
+        super().__init__(reason)
+        self.reason = reason
+
+
 @dataclass(frozen=True)
 class SearchRequest:
     """Source-agnostic search request accepted by extractor implementations."""
@@ -89,6 +102,19 @@ class BaseExtractor(ABC):
         # counts them; a source that never retries keeps 0). The collection runner stops a
         # watchlist-only target once this reaches its configured limit.
         self.throttled_streak = 0
+        # Asked before every HTTP attempt (including before waiting for a retry) by
+        # extractors with a shared retry loop; once it returns a reason the request raises
+        # ``BudgetStopped``. The runner sets it only for watchlist-only targets, so a long
+        # paginated search or a slow retry cannot overrun the watchlist budget.
+        self.request_stop: Callable[[], str | None] | None = None
+
+    def check_request_stop(self) -> None:
+        """Raise ``BudgetStopped`` when the ``request_stop`` hook returns a reason."""
+        if self.request_stop is None:
+            return
+        reason = self.request_stop()
+        if reason is not None:
+            raise BudgetStopped(reason)
 
     @property
     def redact_logs(self) -> bool:
@@ -278,6 +304,11 @@ class BaseExtractor(ABC):
                 posting = self.parse_job(raw_job)
                 postings.append(posting)
                 successful_references.append(reference)
+            except BudgetStopped as exc:
+                # The request-level hook cut this fetch (before an attempt or a retry wait):
+                # it and every remaining reference are skipped, not failed.
+                stopped = exc.reason
+                skipped_references[reference] = f"Skipped: {stopped}"
             except Exception as exc:
                 failed_references[reference] = str(exc)
                 if is_rate_limited(exc):
