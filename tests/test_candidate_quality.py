@@ -580,6 +580,11 @@ def test_watchlist_postings_leave_the_quality_gate(tmp_path: Path) -> None:
     watched_duplicate.metadata.status = PostingStatus.DUPLICATE
     watched_duplicate.metadata.watchlist = True
     silver.save("fixture/watched-dup", watched_duplicate)
+    watched_removed = quality_posting("watched-removed")
+    watched_removed.metadata.status = PostingStatus.REMOVED
+    watched_removed.metadata.is_active = False
+    watched_removed.metadata.watchlist = True
+    silver.save("fixture/watched-removed", watched_removed)
 
     result = gateway.run(collection_summary=collection_summary())
 
@@ -589,7 +594,7 @@ def test_watchlist_postings_leave_the_quality_gate(tmp_path: Path) -> None:
     assert metrics["duplicate_share"].numerator == 0
     assert metrics["duplicate_share"].denominator == 6
     assert result.passed is True
-    assert result.summary()["excluded_watchlist"] == 4
+    assert result.summary()["excluded_watchlist"] == 3  # active, non-duplicate only (as in Gold)
     assert result.bayesian is not None
     reported = json.dumps(result.bayesian).lower()
     assert "other co" in reported  # ordinary employers are reported, so the absence means something

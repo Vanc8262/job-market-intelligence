@@ -122,7 +122,9 @@ class DataQualityGateway:
         # Watchlist employers are collected for the feed but are not part of the market, so
         # they leave every coverage metric, the duplicate share and the per-employer groups.
         scored = [record for record in records if not record.metadata.watchlist]
-        excluded_watchlist = len(records) - len(scored)
+        excluded_watchlist = sum(
+            1 for record in records if record.metadata.watchlist and self._is_market_record(record)
+        )
         market_records = [record for record in scored if self._is_market_record(record)]
         duplicates = sum(record.metadata.status == PostingStatus.DUPLICATE for record in scored)
         operational = collection_summary or self._latest_collection_summary()
