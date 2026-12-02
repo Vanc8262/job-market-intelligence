@@ -563,15 +563,19 @@ def test_quality_gateway_leaves_skipped_fetches_out_of_the_failure_rate(
 def test_watchlist_postings_leave_the_quality_gate(tmp_path: Path) -> None:
     gateway, silver, _ = build_quality_gateway(tmp_path)
     with_thresholds(gateway, known_country_coverage=1.0, description_coverage=1.0)
-    for index in range(2):
-        silver.save(f"fixture/job-{index}", quality_posting(f"job-{index}"))
-    watched = quality_posting("watched")
-    watched.company = CompanyInfo(name="Example Watch Co", normalized_name="example watch co")
-    watched.location.country = None
-    watched.location.country_source = None
-    watched.description = DescriptionInfo(clean_text="")
-    watched.metadata.watchlist = True
-    silver.save("fixture/watched", watched)
+    for index in range(6):
+        ordinary = quality_posting(f"job-{index}")
+        name = "Example" if index < 3 else "Other Co"
+        ordinary.company = CompanyInfo(name=name, normalized_name=name.lower())
+        silver.save(f"fixture/job-{index}", ordinary)
+    for index in range(3):  # enough postings that the employer would be reported if counted
+        watched = quality_posting(f"watched-{index}")
+        watched.company = CompanyInfo(name="Example Watch Co", normalized_name="example watch co")
+        watched.location.country = None
+        watched.location.country_source = None
+        watched.description = DescriptionInfo(clean_text="")
+        watched.metadata.watchlist = True
+        silver.save(f"fixture/watched-{index}", watched)
     watched_duplicate = quality_posting("watched-dup")
     watched_duplicate.metadata.status = PostingStatus.DUPLICATE
     watched_duplicate.metadata.watchlist = True
@@ -583,8 +587,10 @@ def test_watchlist_postings_leave_the_quality_gate(tmp_path: Path) -> None:
     assert metrics["known_country_coverage"].value == 1.0
     assert metrics["description_coverage"].value == 1.0
     assert metrics["duplicate_share"].numerator == 0
-    assert metrics["duplicate_share"].denominator == 2
+    assert metrics["duplicate_share"].denominator == 6
     assert result.passed is True
-    assert result.summary()["excluded_watchlist"] == 2
+    assert result.summary()["excluded_watchlist"] == 4
     assert result.bayesian is not None
+    reported = json.dumps(result.bayesian).lower()
+    assert "other co" in reported  # ordinary employers are reported, so the absence means something
     assert "example watch co" not in json.dumps(result.bayesian).lower()

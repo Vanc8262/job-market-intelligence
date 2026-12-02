@@ -544,6 +544,8 @@ def test_watchlist_postings_stay_out_of_market_summaries(tmp_path: Path) -> None
             assert marker not in text, (name, marker)
     opportunities = gold.load("current_opportunities/mart")["opportunities"]
     assert "watched" in {row["job_id"] for row in opportunities}
+    ranked = gold.load("resume_relevance/summary")["ranked_postings"]
+    assert "watched" in {row["job_id"] for row in ranked}
     manifest = gold.load("manifest/latest")
     assert manifest["excluded_watchlist"] == 1
     assert manifest["market_records"] == 2
