@@ -218,7 +218,7 @@ counts in the PR body.
 | The schedule misses postings | `cadence_report.py` replays daily runs as weekly and biweekly and reports the miss rate | In place |
 | A board is larger than the cap | Census cap (2,000 per board per run) appears in the run summary | In place: `test_census_board_over_the_cap_keeps_first_references_by_sort_and_reports_capped` (target `capped`, run `capped_targets`) and `test_configured_census_cap_is_2000` |
 | A board dies | A board that 404s three runs in a row (`disable_after_404s` in `config/collection.yaml`) is disabled automatically and reported in the run summary and board health (its postings are not retired; see the next row): `gold/collection/board_health.json` keeps each target's streak, later runs list it as `skipped: disabled` (not a failure, outside the failure rate) and under `disabled_targets` in the run summary, and a new `added_on` re-enables it. `tests/test_board_health.py::test_board_disabled_after_three_404s` covers three 404 runs, the skipped fourth, a success resetting the streak and an `added_on` bump; non-404 errors do not count | In place |
-| A dead board's postings stay current | A disabled (dead) board's postings stay ACTIVE because the lifecycle never ages a target without successful evidence; they are listed via `disabled_targets`/`board_health` but not retired — decide retirement rule before the panel window | Planned |
+| A dead board's postings stay current | A disabled (dead) board's postings stay ACTIVE because the lifecycle never ages a target without successful evidence; they are listed via `disabled_targets`/`board_health` but not retired. Until the rule is built they stay in the feed with `last_successful_run` (Van, 2026-12-02); the rule (design section 9, "Removed and dead boards") is built before the panel window | Planned |
 | A new board is broken from day one | `scripts/check_board.py` dry run before a board is added: answers, posting count, some US postings | In place: `tests/test_check_board.py` runs mocked ok, 404, empty and no-US boards (exit 0, 1, 1, 1; reasons `board did not answer`, `no postings`, `no US postings`) and asserts the ok board costs one request and nothing is written under the configured data dir |
 | Trends move because the employer list changed | Trend panel = targets added before the window started that succeeded on ≥ 90% of runs in it; trend code refuses mixed-cohort windows | Planned (Part B/F) |
 | Scale breaks the run | 50-board dry run measures run time; a cohort whose estimate exceeds 100 minutes is split before it is enabled. The queried cap stays 50 per target (`config/collection.yaml`; design target 150) until that dry run shows the daily run fits in 120 minutes. The dry run uses the `targets_file` dispatch input, which replaces `extractors.yaml` and pushes like a normal run, so the file must include the current targets; a Bronze route with no configured target is a named processing failure (`tests/test_phenom_extractor.py::test_bronze_route_without_a_configured_target_is_a_named_failure`) | Planned (Part B) |
@@ -300,7 +300,9 @@ Honest list of what is not checked yet, roughly in the order it will be fixed:
    would catch it earlier.
 5. The dashboard smoke test over real Gold is skipped in CI (no data there).
 6. A disabled (dead) board's postings stay ACTIVE in Silver and Gold: the lifecycle gets no
-   evidence for it, so nothing ages them (section 7, Planned). The retirement rule is decided
-   before the panel window starts.
+   evidence for it, so nothing ages them (section 7, Planned). Rule agreed 2026-12-02 (design
+   section 9, "Removed and dead boards"): stale after 3 straight failed or empty runs, dead
+   after 14 days without success or 3 straight hard 404s, a person confirms, automatic
+   revival. Until it is built, such boards stay in the feed with `last_successful_run`.
 7. No code-coverage measurement. Not a goal on its own, but a `pytest --cov` report per PR
    would show untested modules after the lift-outs.

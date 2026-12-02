@@ -427,6 +427,10 @@ choice the requests left open; each one is listed in section 15 for Van's sign-o
      personal like the watchlist itself, and the agent can propose changes to them in the
      same watchlist PR.
      Public CI logs name them only as `watchlist#<hash>`, like watchlist targets.
+   - *Approved by Van, 2026-12-02:* they start once Van (or the agent's watchlist PR) adds
+     a `queries:` list to jmip-data `config/watchlist.yaml`; until then nothing changes. The
+     starting list is narrow data, analytics and ML role titles, kept in that private file
+     only and never listed in this repo.
    - They run only on **watchlist-only** targets (cohort `watchlist`), which market
      estimates already exclude. A public board that is also on the watchlist does not get
      them, so no query outside the 9 market queries ever adds postings to a market target.
@@ -434,6 +438,21 @@ choice the requests left open; each one is listed in section 15 for Van's sign-o
      market queries, and the Workday 429 skip rules apply to them as to any query.
    - Run time: three more searches per watchlist Workday, Phenom or NextEra target per run,
      within the 100-minute estimate rule.
+
+**Removed and dead boards (approved by Van, 2026-12-02).** Until the dead-board rule is
+built, a board that is removed from config, disabled by `board_health`, or still in its dry
+run keeps its lines in the feed and its entry in `manifest.targets` with its
+`last_successful_run`, so the agent can see how old the data is and nothing disappears
+silently. The rule that replaces this, as relayed on 2026-12-02 and confirmed by Van when
+its task is planned:
+
+- *Stale:* 3 straight failed or empty collects, shown in the run log.
+- *Dead:* 14 days with no successful collect, or a hard 404 / board-not-found on 3
+  straight runs. Dead boards leave the feed and the market statistics but keep their
+  Bronze history.
+- Nothing is removed automatically: a person confirms each dead board. A board that
+  succeeds again revives automatically.
+- Zero jobs for 7 or more days is flagged as suspicious, not dead.
 
 **Landing time, consumer facts.** The feed is written by the Gold build inside the daily
 collect job and pushed when the job ends. Since 2026-11-16 (Workday 429 backoff), runs on
@@ -535,3 +554,11 @@ Builder's calls in section 9, "Feed contract v1.0", all **approved by Van on 202
 4. `schema_hash` written as `sha256:<hex>`.
 5. Watchlist-only queries live in private `config/watchlist.yaml` and run only on
    watchlist-only targets.
+
+Decided by Van on 2026-12-02 (before merging PR #35):
+
+6. Removed, disabled and dry-run boards stay in the feed and manifest with their
+   `last_successful_run` until the dead-board rule in section 9 is built (before the panel
+   window starts).
+7. Watchlist-only queries start once a `queries:` list is added to jmip-data
+   `config/watchlist.yaml`; the list stays private.
