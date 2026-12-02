@@ -230,6 +230,7 @@ def load_pipeline_operations(
         "target",
         "source",
         "succeeded",
+        "outcome",
         "references_discovered",
         "references_selected",
         "postings_extracted",
@@ -282,7 +283,12 @@ def load_pipeline_operations(
     collection_payload["targets"] = targets
 
     quality_failed = not bool(quality.get("passed"))
-    collection_failed = bool(collection.get("targets_failed"))
+    # Watchlist-only target failures do not fail the run (they stay out of the market
+    # failure rate and the gate), so the status follows the market block when it exists;
+    # older summaries without it fall back to the all-target count.
+    market_operations = collection.get("market_operations")
+    failed_counts = market_operations if isinstance(market_operations, dict) else collection
+    collection_failed = bool(failed_counts.get("targets_failed"))
     lifecycle_failed = bool(lifecycle.get("failures"))
     gold_failed = bool(manifest.get("failures"))
     freshness = {

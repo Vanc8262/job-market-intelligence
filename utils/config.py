@@ -97,6 +97,9 @@ class ScrapingConfig(BaseModel):
 
     max_retries: int = Field(default=5, ge=0)
     retry_delay_seconds: float = Field(default=2.0, ge=0)
+    # Longest wait before one retry, whatever Retry-After asks. The exponential backoff tops
+    # out at 32 s today (2 s doubled over 5 retries); a large Retry-After must not stall a run.
+    max_retry_wait_seconds: float = Field(default=60.0, gt=0)
     checkpoint_interval: int = Field(default=100, ge=1)
     request_timeout_seconds: int = Field(default=30, ge=1)
     user_agent: str = "JMIPBot/0.1"
@@ -1046,6 +1049,20 @@ class PerTargetLimitConfig(BaseModel):
     queried: int = Field(ge=1, le=500)
 
 
+class WatchlistBudgetConfig(BaseModel):
+    """Run-time limits for watchlist-only targets (they run after every market target)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Minutes after the collection starts past which no watchlist-only target starts and a
+    # running one stops searching and fetching.
+    stop_after_minutes: float = Field(default=95, gt=0)
+    # Minutes one watchlist-only target may spend before its remaining work is skipped.
+    target_minutes: float = Field(default=10, gt=0)
+    # Requests in a row that needed an HTTP 429 retry before a watchlist-only target stops.
+    throttled_request_limit: int = Field(default=4, ge=1)
+
+
 class CollectionConfig(BaseModel):
     """Collection and market-filter settings (`collection.yaml`)."""
 
@@ -1065,6 +1082,7 @@ class CollectionConfig(BaseModel):
     # Empty means every enabled extractor target. Override with --target for staged runs.
     target_names: list[str] = Field(default_factory=list)
     queries: list[CandidateQueryConfig] = Field(min_length=1)
+    watchlist_budget: WatchlistBudgetConfig = Field(default_factory=WatchlistBudgetConfig)
 
     @model_validator(mode="after")
     def validate_collection(self) -> Self:

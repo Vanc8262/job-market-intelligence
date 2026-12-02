@@ -262,6 +262,19 @@ target, so lifecycle still ages postings recorded under an earlier set of watchl
 A full run likewise ages entries recorded by earlier `--query-name` subset runs, or found only
 by a query that has since been disabled in `collection.yaml`.
 
+**Watchlist run budget.** Watchlist-only targets run after every market target, in an order
+rotated by the run date, and are bounded by `watchlist_budget` in `collection.yaml`: after
+`stop_after_minutes` (95) since the run started no watchlist-only target starts (it is listed
+as `skipped: budget` under `budget_skipped_targets`, not as a failure); a running one stops
+searching and fetching after `target_minutes` (10) or after `throttled_request_limit` (4)
+requests in a row that needed an HTTP 429 retry, and its `budget_stop` says why. Postings
+already fetched are kept, and a target whose searches were cut does not age its postings.
+The budget is also checked before every HTTP request and retry wait, so a long paginated
+search or a slow retry stops mid-search (recorded as skipped, not failed), and no retry waits
+longer than `max_retry_wait_seconds` (60, `settings.yaml`) whatever `Retry-After` asks. A
+partly cut target still counts as a successful collect for the feed manifest's
+`last_successful_run`: the postings it fetched are current, and lifecycle does not age it.
+
 **Board health.** `gold/collection/board_health.json` counts each target's straight HTTP 404
 runs. After `disable_after_404s` (3) the board is disabled: later runs list it as
 `skipped: disabled` and under `disabled_targets` in the run summary, and its postings are not

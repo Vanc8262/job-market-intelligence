@@ -23,6 +23,9 @@ logging:
 scraping:
   max_retries: 5
   retry_delay_seconds: 2.0
+  # Longest wait before one retry, whatever Retry-After asks. The backoff above tops out at
+  # 32 s (2 s doubled over 5 retries); a large Retry-After must not stall a run.
+  max_retry_wait_seconds: 60
   checkpoint_interval: 100
   request_timeout_seconds: 30
   user_agent: JMIPBot/0.1

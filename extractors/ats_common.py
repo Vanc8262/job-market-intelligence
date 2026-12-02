@@ -137,26 +137,39 @@ class PublicATSExtractor(BaseExtractor):
         settings = self.config.settings.scraping
         attempts = settings.max_retries + 1
         delay = settings.retry_delay_seconds
+        # Whether any attempt of this request answered HTTP 429: the request then counts
+        # toward ``throttled_streak`` however it ends; a request with none resets it.
+        throttled = False
         for attempt in range(1, attempts + 1):
+            # A watchlist-only target's budget is checked before every attempt, so a long
+            # paginated search or a retry series stops once the budget is spent.
+            self.check_request_stop()
             self._throttle()
             try:
                 response = self._client.request(method, url, params=params, json=json_payload)
                 response.raise_for_status()
+                self._count_throttling(throttled)
                 return response
             except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as exc:
                 retryable = True
                 error: Exception = exc
             except httpx.HTTPStatusError as exc:
+                throttled = throttled or exc.response.status_code == 429
                 retryable = exc.response.status_code == 429 or exc.response.status_code >= 500
                 error = exc
             if not retryable or attempt == attempts:
+                self._count_throttling(throttled)
                 raise error
             candidate_response = getattr(error, "response", None)
             error_response = (
                 candidate_response if isinstance(candidate_response, httpx.Response) else None
             )
             retry_after = self._retry_after_seconds(error_response)
-            wait = retry_after if retry_after is not None else delay
+            wait = min(
+                retry_after if retry_after is not None else delay, settings.max_retry_wait_seconds
+            )
+            # Checked before waiting, so a spent budget never sleeps out a retry.
+            self.check_request_stop()
             log_event(
                 "WARNING",
                 "Retrying {source} request after attempt {attempt}",
@@ -169,6 +182,10 @@ class PublicATSExtractor(BaseExtractor):
             self._sleep(wait)
             delay *= 2
         raise RuntimeError("Unreachable ATS retry state")
+
+    def _count_throttling(self, throttled: bool) -> None:
+        """Extend the throttled-request streak, or reset it after a request with no 429."""
+        self.throttled_streak = self.throttled_streak + 1 if throttled else 0
 
     def _throttle(self) -> None:
         now = self._monotonic()

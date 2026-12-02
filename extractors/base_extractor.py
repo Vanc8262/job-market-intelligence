@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,19 @@ from utils.config import Config, SourceDefinition
 from utils.hashing import stable_json_hash
 from utils.logger import logger
 from utils.volatile import same_version, version_hash
+
+
+class BudgetStopped(RuntimeError):
+    """Raised before a request when the extractor's ``request_stop`` hook says to stop.
+
+    The collection runner sets that hook only for watchlist-only targets; it records the
+    interrupted search or fetch as skipped (never sent to completion), not as a failure.
+    """
+
+    def __init__(self, reason: str) -> None:
+        """Keep the stop reason the runner records on the skipped search or fetch."""
+        super().__init__(reason)
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -40,7 +54,8 @@ class ExtractionResult:
     raw_records_saved: int = 0
     successful_references: list[str] = field(default_factory=list)
     failed_references: dict[str, str] = field(default_factory=dict)
-    # References not fetched because the source kept answering HTTP 429; reason by reference.
+    # References not fetched (the source kept answering HTTP 429, or the caller's stop rule
+    # said to stop); reason by reference.
     skipped_references: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -83,6 +98,23 @@ class BaseExtractor(ABC):
         # this label and leave out references, board identifiers and error text (the CI
         # console log is public). None logs everything, as for public targets.
         self.log_label: str | None = None
+        # Requests in a row that needed at least one HTTP 429 retry (``PublicATSExtractor``
+        # counts them; a source that never retries keeps 0). The collection runner stops a
+        # watchlist-only target once this reaches its configured limit.
+        self.throttled_streak = 0
+        # Asked before every HTTP attempt (including before waiting for a retry) by
+        # extractors with a shared retry loop; once it returns a reason the request raises
+        # ``BudgetStopped``. The runner sets it only for watchlist-only targets, so a long
+        # paginated search or a slow retry cannot overrun the watchlist budget.
+        self.request_stop: Callable[[], str | None] | None = None
+
+    def check_request_stop(self) -> None:
+        """Raise ``BudgetStopped`` when the ``request_stop`` hook returns a reason."""
+        if self.request_stop is None:
+            return
+        reason = self.request_stop()
+        if reason is not None:
+            raise BudgetStopped(reason)
 
     @property
     def redact_logs(self) -> bool:
@@ -223,11 +255,14 @@ class BaseExtractor(ABC):
         references: list[str],
         *,
         preserve_raw: bool = True,
+        stop: Callable[[], str | None] | None = None,
     ) -> ExtractionResult:
         """Fetch and parse a prepared set of source references.
 
         Multi-query collection can union and deduplicate search results before
         invoking the same preservation, parsing, failure, and checkpoint logic.
+        ``stop`` is asked before each fetch; once it returns a reason, that reference and
+        every remaining one are skipped with that reason and no more fetches are sent.
         """
         postings: list[JobPosting] = []
         successful_references: list[str] = []
@@ -238,6 +273,7 @@ class BaseExtractor(ABC):
         rate_limit = self.config.settings.scraping.rate_limited_fetch_limit
         rate_limited_streak = 0
         rate_limited: str | None = None
+        stopped: str | None = None
 
         logger.info(
             "Starting extraction for {source}: {count} references",
@@ -246,6 +282,11 @@ class BaseExtractor(ABC):
         )
 
         for position, reference in enumerate(references, start=1):
+            if stopped is None and stop is not None:
+                stopped = stop()
+            if stopped is not None:
+                skipped_references[reference] = f"Skipped: {stopped}"
+                continue
             if rate_limited_streak >= rate_limit:
                 # Each 429 already waited out the retry backoff (about a minute); past the
                 # limit, more fetches only collect 429s and stretch the run toward its timeout.
@@ -263,6 +304,11 @@ class BaseExtractor(ABC):
                 posting = self.parse_job(raw_job)
                 postings.append(posting)
                 successful_references.append(reference)
+            except BudgetStopped as exc:
+                # The request-level hook cut this fetch (before an attempt or a retry wait):
+                # it and every remaining reference are skipped, not failed.
+                stopped = exc.reason
+                skipped_references[reference] = f"Skipped: {stopped}"
             except Exception as exc:
                 failed_references[reference] = str(exc)
                 if is_rate_limited(exc):
@@ -295,7 +341,14 @@ class BaseExtractor(ABC):
             },
         )
 
-        if skipped_references:
+        if stopped is not None:
+            logger.warning(
+                "Skipped {count} {source} references: {reason}",
+                count=len(skipped_references),
+                source=self.log_source,
+                reason=stopped,
+            )
+        elif skipped_references:
             logger.warning(
                 "Skipped {count} {source} references after {streak} rate-limited fetches in a row",
                 count=len(skipped_references),

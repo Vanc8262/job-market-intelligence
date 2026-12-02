@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import httpx
 
 from extractors.base_extractor import (
+    BaseExtractor,
+    BudgetStopped,
     ExtractionResult,
     SearchRequest,
     is_not_found,
@@ -18,11 +23,62 @@ from extractors.base_extractor import (
 from extractors.registry import ExtractorRegistry
 from pipeline.board_health import BoardHealth, BoardStatus
 from storage import GoldStorage
-from utils.config import CandidateQueryConfig, Config
+from utils.config import CandidateQueryConfig, Config, WatchlistBudgetConfig
 from utils.logger import log_event
 
 # Per-reference target fields kept in ``collection/latest`` but not in archived runs.
 _REFERENCE_LISTS = frozenset({"discovered_references", "observations"})
+
+
+def _number(value: float) -> str:
+    """Format a config number for a message: ``95`` rather than ``95.0``."""
+    return f"{value:g}"
+
+
+def _run_budget_reason(config: WatchlistBudgetConfig) -> str:
+    """Return the reason recorded when the watchlist run budget has passed."""
+    return f"watchlist run budget of {_number(config.stop_after_minutes)} minutes reached"
+
+
+class _WatchlistBudget:
+    """Stop rule for one watchlist-only target: run deadline, target time, throttling.
+
+    Called before each search and each fetch; returns why the target must stop, or None.
+    Once it has returned a reason it keeps returning it, so a target that stopped never
+    resumes within the run.
+    """
+
+    def __init__(
+        self,
+        config: WatchlistBudgetConfig,
+        clock: Callable[[], float],
+        run_started: float,
+        extractor: BaseExtractor,
+    ) -> None:
+        self.config = config
+        self.clock = clock
+        self.run_started = run_started
+        self.target_started = clock()
+        self.extractor = extractor
+        self.reason: str | None = None
+
+    def __call__(self) -> str | None:
+        if self.reason is None:
+            self.reason = self._reason()
+        return self.reason
+
+    def _reason(self) -> str | None:
+        now = self.clock()
+        if now - self.run_started >= self.config.stop_after_minutes * 60:
+            return _run_budget_reason(self.config)
+        if now - self.target_started >= self.config.target_minutes * 60:
+            return (
+                f"watchlist target budget of {_number(self.config.target_minutes)} minutes reached"
+            )
+        limit = self.config.throttled_request_limit
+        if self.extractor.throttled_streak >= limit:
+            return f"{limit} throttled requests in a row"
+        return None
 
 
 @dataclass(frozen=True)
@@ -72,6 +128,14 @@ class CandidateTargetOutcome:
     not_found: bool = False
     # Skipped without a request because board health disabled the target.
     disabled: bool = False
+    # A watchlist-only target not started (or with every search cut) because the watchlist
+    # run budget was spent; not attempted, not failed, and no board-health record.
+    budget_skipped: bool = False
+    # Why the watchlist budget cut this target's searches or fetches (None when it did not).
+    budget_stop: str | None = None
+    # The target's only reason to be collected is the private watchlist (the registry says
+    # so); its failures are reported apart from the market's.
+    watchlist_only: bool = False
     # ``census`` boards list every posting; ``queried`` targets answer the role queries.
     collection_mode: str = "queried"
     # A census board listed more postings than the cap, so only the first by reference stay.
@@ -88,9 +152,11 @@ class CandidateTargetOutcome:
 
     @property
     def outcome(self) -> str:
-        """Return ``succeeded``, ``failed`` or ``skipped: disabled``."""
+        """Return ``succeeded``, ``failed``, ``skipped: disabled`` or ``skipped: budget``."""
         if self.disabled:
             return "skipped: disabled"
+        if self.budget_skipped:
+            return "skipped: budget"
         return "succeeded" if self.succeeded else "failed"
 
     @property
@@ -135,7 +201,53 @@ class CandidateTargetOutcome:
             "raw_records_saved": self.result.raw_records_saved if self.result else 0,
             "queries": [query.summary() for query in self.queries],
             "error": self.error,
+            "budget_stop": self.budget_stop,
+            "watchlist_only": self.watchlist_only,
         }
+
+
+def _failed_operations(operations: dict[str, Any]) -> int:
+    """Return failed target, search and detail operations in an operations block."""
+    return int(
+        operations["targets_failed"]
+        + operations["search_failures"]
+        + operations["posting_failures"]
+    )
+
+
+def _operations(outcomes: Iterable[CandidateTargetOutcome]) -> dict[str, Any]:
+    """Return operation counts and the failure rate over one group of target outcomes.
+
+    Skipped searches and skipped detail fetches were never sent, so they count as neither
+    attempts nor failures; disabled and budget-skipped targets are not attempted.
+    """
+    group = list(outcomes)
+    results = [outcome.result for outcome in group if outcome.result is not None]
+    queries = [query for outcome in group for query in outcome.queries]
+    attempted_targets = [
+        outcome for outcome in group if not outcome.disabled and not outcome.budget_skipped
+    ]
+    targets_failed = sum(not outcome.succeeded for outcome in attempted_targets)
+    search_attempts = sum(not query.skipped for query in queries)
+    search_failures = sum(not query.succeeded and not query.skipped for query in queries)
+    references_selected = sum(outcome.references_selected for outcome in group)
+    posting_failures = sum(result.failed for result in results)
+    postings_skipped = sum(result.skipped for result in results)
+    failed = targets_failed + search_failures + posting_failures
+    attempted = len(attempted_targets) + search_attempts + references_selected - postings_skipped
+    return {
+        "targets_attempted": len(attempted_targets),
+        "targets_failed": targets_failed,
+        "targets_skipped_budget": sum(outcome.budget_skipped for outcome in group),
+        "search_attempts": search_attempts,
+        "search_failures": search_failures,
+        "searches_skipped": sum(query.skipped for query in queries),
+        "references_selected": references_selected,
+        "postings_extracted": sum(result.succeeded for result in results),
+        "posting_failures": posting_failures,
+        "postings_skipped": postings_skipped,
+        "extraction_failure_rate": round(failed / attempted, 4) if attempted else 0.0,
+    }
 
 
 @dataclass(frozen=True)
@@ -156,18 +268,26 @@ class CandidateCollectionResult:
 
     @property
     def targets_attempted(self) -> int:
-        """Return the number of configured targets attempted (disabled ones are not)."""
-        return sum(not outcome.disabled for outcome in self.outcomes)
+        """Return configured targets attempted (disabled and budget-skipped ones are not)."""
+        return sum(not outcome.disabled and not outcome.budget_skipped for outcome in self.outcomes)
 
     @property
     def targets_failed(self) -> int:
         """Return targets that failed construction or detail collection."""
-        return sum(not outcome.succeeded and not outcome.disabled for outcome in self.outcomes)
+        return sum(
+            not outcome.succeeded and not outcome.disabled and not outcome.budget_skipped
+            for outcome in self.outcomes
+        )
 
     @property
     def targets_skipped_disabled(self) -> int:
         """Return targets skipped because board health disabled them."""
         return sum(outcome.disabled for outcome in self.outcomes)
+
+    @property
+    def budget_skipped_targets(self) -> list[str]:
+        """Return watchlist-only targets the run budget kept from being collected."""
+        return [outcome.target_name for outcome in self.outcomes if outcome.budget_skipped]
 
     @property
     def capped_targets(self) -> list[str]:
@@ -190,7 +310,7 @@ class CandidateCollectionResult:
 
     @property
     def searches_skipped(self) -> int:
-        """Return searches not sent because their target was still rate limiting (429)."""
+        """Return searches not sent (the target kept answering 429, or its budget ran out)."""
         return sum(query.skipped for outcome in self.outcomes for query in outcome.queries)
 
     @property
@@ -245,19 +365,22 @@ class CandidateCollectionResult:
 
     @property
     def extraction_failure_rate(self) -> float:
-        """Return failed target, search, and detail operations as a share.
+        """Return the market's failed target, search, and detail operations as a share.
 
-        Skipped searches and skipped detail fetches were never sent, so they count as neither
-        attempts nor failures.
+        Watchlist-only targets are reported apart (``watchlist_operations``), so a throttled
+        private board cannot fail the run or the data-quality gate.
         """
-        failed = self.targets_failed + self.search_failures + self.posting_failures
-        attempted = (
-            self.targets_attempted
-            + self.search_attempts
-            + self.references_selected
-            - self.postings_skipped
-        )
-        return round(failed / attempted, 4) if attempted else 0.0
+        return float(self.market_operations["extraction_failure_rate"])
+
+    @property
+    def market_operations(self) -> dict[str, Any]:
+        """Return operation counts over targets that are not watchlist-only."""
+        return _operations(outcome for outcome in self.outcomes if not outcome.watchlist_only)
+
+    @property
+    def watchlist_operations(self) -> dict[str, Any]:
+        """Return operation counts over watchlist-only targets."""
+        return _operations(outcome for outcome in self.outcomes if outcome.watchlist_only)
 
     def summary(self) -> dict[str, object]:
         """Return a persisted operational collection summary."""
@@ -274,6 +397,7 @@ class CandidateCollectionResult:
             "targets_failed": self.targets_failed,
             "targets_skipped_disabled": self.targets_skipped_disabled,
             "disabled_targets": self.disabled_targets,
+            "budget_skipped_targets": self.budget_skipped_targets,
             "capped_targets": self.capped_targets,
             "search_attempts": self.search_attempts,
             "search_failures": self.search_failures,
@@ -286,6 +410,8 @@ class CandidateCollectionResult:
             "postings_skipped": self.postings_skipped,
             "raw_records_saved": self.raw_records_saved,
             "extraction_failure_rate": self.extraction_failure_rate,
+            "market_operations": self.market_operations,
+            "watchlist_operations": self.watchlist_operations,
             "targets": [outcome.summary() for outcome in self.outcomes],
         }
 
@@ -298,12 +424,17 @@ class CandidateCollectionRunner:
         registry: ExtractorRegistry | None = None,
         *,
         gold_storage: GoldStorage | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        """Initialize shared configuration, extractors, and operational storage."""
+        """Initialize shared configuration, extractors, and operational storage.
+
+        ``clock`` (seconds) times the watchlist run and target budgets.
+        """
         self.registry = registry or ExtractorRegistry()
         self.config: Config = self.registry.config
         self.profile = self.config.collection
         self.gold_storage = gold_storage or GoldStorage(self.config.settings.paths.gold_dir)
+        self.clock = clock
 
     def run(
         self,
@@ -317,11 +448,12 @@ class CandidateCollectionRunner:
         """Run selected profile queries with per-target union deduplication."""
         active_run_id = run_id or uuid4().hex
         started_at = datetime.now(UTC)
+        run_started = self.clock()
         queries = self._selected_queries(query_names)
         full_scope = {query.name for query in queries} == {
             query.name for query in self._selected_queries(None)
         }
-        targets = self._selected_targets(target_names)
+        targets = self._ordered_targets(self._selected_targets(target_names), started_at.date())
         queried_limit = per_target_limit or self.profile.per_target_limit.queried
         census_limit = per_target_limit or self.profile.per_target_limit.census
         limit = queried_limit
@@ -342,13 +474,38 @@ class CandidateCollectionRunner:
         outcomes: list[CandidateTargetOutcome] = []
         for target in targets:
             added_on = self.registry.target(target).added_on
+            watchlist_only = self.registry.is_watchlist_only(target)
             if health.is_disabled(target, added_on):
-                outcomes.append(self._disabled_outcome(target, active_run_id))
+                outcomes.append(
+                    replace(
+                        self._disabled_outcome(target, active_run_id),
+                        watchlist_only=watchlist_only,
+                    )
+                )
+                continue
+            if watchlist_only and self._run_budget_spent(run_started):
+                outcomes.append(
+                    replace(
+                        self._budget_skipped_outcome(target, active_run_id),
+                        watchlist_only=watchlist_only,
+                    )
+                )
                 continue
             target_limit = census_limit if self._is_census(target) else queried_limit
             outcome = self._collect_target(
-                target, queries, target_limit, client, active_run_id, full_scope=full_scope
+                target,
+                queries,
+                target_limit,
+                client,
+                active_run_id,
+                full_scope=full_scope,
+                run_started=run_started if watchlist_only else None,
             )
+            outcome = replace(outcome, watchlist_only=watchlist_only)
+            if outcome.budget_skipped:
+                # Every search was cut before it was sent: the board was never asked.
+                outcomes.append(outcome)
+                continue
             entry = health.record(target, outcome.board_status, added_on, started_at.date())
             if entry.disabled and outcome.board_status == "not_found":
                 log_event(
@@ -389,12 +546,14 @@ class CandidateCollectionRunner:
 
         log_event(
             "SUCCESS" if result.extraction_failure_rate == 0 else "WARNING",
-            "Candidate collection finished: {postings} postings, {failed} failed operations",
+            "Candidate collection finished: {postings} postings, "
+            "{failed} failed market operations, {watchlist_failed} failed watchlist operations",
             component="candidate_collection",
             event="candidate_collection_finished",
             run_id=active_run_id,
             postings=result.postings_extracted,
-            failed=result.targets_failed + result.search_failures + result.posting_failures,
+            failed=_failed_operations(result.market_operations),
+            watchlist_failed=_failed_operations(result.watchlist_operations),
         )
         return result
 
@@ -415,6 +574,61 @@ class CandidateCollectionRunner:
             references_discovered=0,
             references_selected=0,
             disabled=True,
+        )
+
+    def _ordered_targets(self, targets: list[str], run_date: date) -> list[str]:
+        """Put watchlist-only targets after every other target, rotated by the run date.
+
+        Market targets keep their order and always run first, so the watchlist budget can
+        only ever cut watchlist-only targets; rotating those by date means a different one
+        runs last (and is the first to be cut) each day.
+        """
+        market = [name for name in targets if not self.registry.is_watchlist_only(name)]
+        watchlist = [name for name in targets if self.registry.is_watchlist_only(name)]
+        if watchlist:
+            shift = run_date.toordinal() % len(watchlist)
+            watchlist = watchlist[shift:] + watchlist[:shift]
+        return market + watchlist
+
+    def _run_budget_spent(self, run_started: float) -> bool:
+        """Return whether the watchlist run budget has passed since collection started."""
+        budget = self.profile.watchlist_budget
+        return self.clock() - run_started >= budget.stop_after_minutes * 60
+
+    def _budget_skipped_outcome(self, target_name: str, run_id: str) -> CandidateTargetOutcome:
+        target = self.registry.target(target_name)
+        reason = _run_budget_reason(self.profile.watchlist_budget)
+        log_event(
+            "WARNING",
+            "Skipping target {target}: {reason}",
+            component="candidate_collection",
+            event="candidate_target_skipped_budget",
+            source=target.source,
+            run_id=run_id,
+            target=self.registry.log_name(target_name),
+            reason=reason,
+        )
+        return CandidateTargetOutcome(
+            target_name=target_name,
+            source_name=target.source,
+            references_discovered=0,
+            references_selected=0,
+            budget_skipped=True,
+            budget_stop=reason,
+        )
+
+    def _log_budget_stop(
+        self, target_name: str, source_name: str, run_id: str, reason: str
+    ) -> None:
+        log_event(
+            "WARNING",
+            "Watchlist budget stopped target {target}: {reason}",
+            component="candidate_collection",
+            event="candidate_target_budget_stop",
+            source=source_name,
+            run_id=run_id,
+            target=self.registry.log_name(target_name),
+            reason=reason,
         )
 
     @staticmethod
@@ -440,8 +654,11 @@ class CandidateCollectionRunner:
         run_id: str,
         *,
         full_scope: bool = False,
+        run_started: float | None = None,
     ) -> CandidateTargetOutcome:
+        """Search and fetch one target; ``run_started`` set applies the watchlist budget."""
         extractor = None
+        budget: _WatchlistBudget | None = None
         query_outcomes: list[CandidateQueryOutcome] = []
         references: list[str] = []
         query_reference_sets: list[list[str]] = []
@@ -454,9 +671,35 @@ class CandidateCollectionRunner:
         try:
             extractor = self.registry.create(target_name, client=client)
             source_name = extractor.source_name
+            if run_started is not None:
+                budget = _WatchlistBudget(
+                    self.profile.watchlist_budget, self.clock, run_started, extractor
+                )
+                # Also checked before every HTTP attempt, so a paginated search or a slow
+                # retry stops mid-request; market targets never get this hook.
+                extractor.request_stop = budget
             if census:
                 try:
                     found = extractor.search_jobs("")
+                except BudgetStopped as exc:
+                    # The budget ran out while the board was being listed: nothing to fetch,
+                    # so the target counts as not started, not failed.
+                    self._log_budget_stop(target_name, source_name, run_id, exc.reason)
+                    return CandidateTargetOutcome(
+                        target_name=target_name,
+                        source_name=source_name,
+                        references_discovered=0,
+                        references_selected=0,
+                        queries=[
+                            CandidateQueryOutcome(
+                                "census", "", None, 0, 0, f"Skipped: {exc.reason}", skipped=True
+                            )
+                        ],
+                        collection_mode=mode,
+                        full_scope=True,
+                        budget_skipped=True,
+                        budget_stop=exc.reason,
+                    )
                 except Exception as exc:
                     search_errors.append(exc)
                     query_outcomes.append(CandidateQueryOutcome("census", "", None, 0, 0, str(exc)))
@@ -496,7 +739,12 @@ class CandidateCollectionRunner:
                     query=f"census:{self.profile.profile_name}",
                     filters={"query_names": ["census"]},
                 )
-                extraction = extractor.extract_references(request, selected, preserve_raw=True)
+                extraction = extractor.extract_references(
+                    request, selected, preserve_raw=True, stop=budget
+                )
+                budget_stop = budget.reason if budget is not None else None
+                if budget_stop is not None:
+                    self._log_budget_stop(target_name, source_name, run_id, budget_stop)
                 return CandidateTargetOutcome(
                     target_name=target_name,
                     source_name=source_name,
@@ -508,6 +756,7 @@ class CandidateCollectionRunner:
                     collection_mode=mode,
                     capped=capped,
                     full_scope=True,
+                    budget_stop=budget_stop,
                 )
             applicable = [
                 query
@@ -520,6 +769,21 @@ class CandidateCollectionRunner:
             rate_limited_streak = 0
             rate_limited: str | None = None
             for query in applicable:
+                stopped = budget() if budget is not None else None
+                if stopped is not None:
+                    query_reference_sets.append([])
+                    query_outcomes.append(
+                        CandidateQueryOutcome(
+                            query.name,
+                            query.query,
+                            query.location,
+                            0,
+                            0,
+                            f"Skipped: {stopped}",
+                            skipped=True,
+                        )
+                    )
+                    continue
                 if rate_limited_streak >= rate_limit:
                     query_reference_sets.append([])
                     query_outcomes.append(
@@ -549,6 +813,21 @@ class CandidateCollectionRunner:
                             query.location,
                             len(found),
                             len(new),
+                        )
+                    )
+                except BudgetStopped as exc:
+                    # Cut mid-search (e.g. between result pages): skipped, not failed; the
+                    # budget keeps its reason, so the remaining searches are skipped too.
+                    query_reference_sets.append([])
+                    query_outcomes.append(
+                        CandidateQueryOutcome(
+                            query.name,
+                            query.query,
+                            query.location,
+                            0,
+                            0,
+                            f"Skipped: {exc.reason}",
+                            skipped=True,
                         )
                     )
                 except Exception as exc:
@@ -583,6 +862,21 @@ class CandidateCollectionRunner:
                         target=self.registry.log_name(target_name),
                         error=self.registry.log_error(target_name, exc),
                     )
+            if budget is not None and budget.reason is not None:
+                self._log_budget_stop(target_name, source_name, run_id, budget.reason)
+                if applicable and all(outcome.skipped for outcome in query_outcomes):
+                    # The budget cut every search before one was sent: same as not started.
+                    return CandidateTargetOutcome(
+                        target_name=target_name,
+                        source_name=source_name,
+                        references_discovered=0,
+                        references_selected=0,
+                        queries=query_outcomes,
+                        collection_mode=mode,
+                        full_scope=full_scope,
+                        budget_skipped=True,
+                        budget_stop=budget.reason,
+                    )
             if applicable and all(not outcome.succeeded for outcome in query_outcomes):
                 raise RuntimeError("All applicable candidate searches failed")
             selected = self._round_robin_references(query_reference_sets, limit)
@@ -590,7 +884,13 @@ class CandidateCollectionRunner:
                 query=f"profile:{self.profile.profile_name}",
                 filters={"query_names": [query.name for query in applicable]},
             )
-            extraction = extractor.extract_references(request, selected, preserve_raw=True)
+            searches_stopped = budget is not None and budget.reason is not None
+            extraction = extractor.extract_references(
+                request, selected, preserve_raw=True, stop=budget
+            )
+            budget_stop = budget.reason if budget is not None else None
+            if budget_stop is not None and not searches_stopped:
+                self._log_budget_stop(target_name, source_name, run_id, budget_stop)
             return CandidateTargetOutcome(
                 target_name=target_name,
                 source_name=source_name,
@@ -601,6 +901,7 @@ class CandidateCollectionRunner:
                 result=extraction,
                 collection_mode=mode,
                 full_scope=full_scope,
+                budget_stop=budget_stop,
             )
         except Exception as exc:
             # A dead board answers 404 to every search; one 404 among other errors is not that.
@@ -620,6 +921,7 @@ class CandidateCollectionRunner:
                 not_found=is_not_found(exc) or searches_404,
                 collection_mode=mode,
                 full_scope=census or full_scope,
+                budget_stop=budget.reason if budget is not None else None,
             )
         finally:
             if extractor is not None:

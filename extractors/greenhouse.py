@@ -261,6 +261,7 @@ class GreenhouseExtractor(BaseExtractor):
         delay = settings.retry_delay_seconds
 
         for attempt in range(1, attempts + 1):
+            self.check_request_stop()
             self._throttle()
             try:
                 response = self._client.get(url, params=params)
@@ -282,7 +283,10 @@ class GreenhouseExtractor(BaseExtractor):
                 raise error
 
             retry_after = self._retry_after_seconds(getattr(error, "response", None))
-            wait = retry_after if retry_after is not None else delay
+            wait = min(
+                retry_after if retry_after is not None else delay, settings.max_retry_wait_seconds
+            )
+            self.check_request_stop()
             log_event(
                 "WARNING",
                 "Retrying Greenhouse request after attempt {attempt}",
