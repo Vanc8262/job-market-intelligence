@@ -196,6 +196,7 @@ class DataQualityGateway:
                 denominator=len(market_records) + duplicates,
             ),
             self._extraction_metric(operational),
+            self._watchlist_extraction_metric(operational),
             self._capped_boards_metric(operational),
         ]
 
@@ -349,7 +350,10 @@ class DataQualityGateway:
                 available=False,
                 blocking=required,
             )
-        value = self._optional_number(operational.get("extraction_failure_rate"))
+        # The market group alone gates; summaries from before the split carry the totals.
+        market = operational.get("market_operations")
+        counts = market if isinstance(market, Mapping) else operational
+        value = self._optional_number(counts.get("extraction_failure_rate"))
         if value is None:
             return QualityMetric(
                 name="extraction_failure_rate",
@@ -360,15 +364,15 @@ class DataQualityGateway:
                 available=False,
             )
         failed = (
-            self._optional_integer(operational.get("targets_failed"))
-            + self._optional_integer(operational.get("search_failures"))
-            + self._optional_integer(operational.get("posting_failures"))
+            self._optional_integer(counts.get("targets_failed"))
+            + self._optional_integer(counts.get("search_failures"))
+            + self._optional_integer(counts.get("posting_failures"))
         )
         attempted = (
-            self._optional_integer(operational.get("targets_attempted"))
-            + self._optional_integer(operational.get("search_attempts"))
-            + self._optional_integer(operational.get("references_selected"))
-            - self._optional_integer(operational.get("postings_skipped"))
+            self._optional_integer(counts.get("targets_attempted"))
+            + self._optional_integer(counts.get("search_attempts"))
+            + self._optional_integer(counts.get("references_selected"))
+            - self._optional_integer(counts.get("postings_skipped"))
         )
         return self._maximum_metric(
             "extraction_failure_rate",
@@ -376,6 +380,25 @@ class DataQualityGateway:
             threshold,
             numerator=failed,
             denominator=attempted,
+        )
+
+    @staticmethod
+    def _watchlist_extraction_metric(operational: Mapping[str, object] | None) -> QualityMetric:
+        """Failure rate of watchlist-only targets in the latest run (reported, not blocking)."""
+        block = operational.get("watchlist_operations") if operational is not None else None
+        value = (
+            DataQualityGateway._optional_number(block.get("extraction_failure_rate"))
+            if isinstance(block, Mapping)
+            else None
+        )
+        return QualityMetric(
+            name="watchlist_extraction_failure_rate",
+            value=value,
+            threshold=0.0,
+            comparison="informational",
+            passed=True,
+            available=value is not None,
+            blocking=False,
         )
 
     @staticmethod

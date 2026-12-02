@@ -366,6 +366,64 @@ def test_capped_boards_are_reported_from_the_collection_summary(tmp_path: Path) 
     assert absent.value is None
 
 
+def split_summary(market_rate: float, watchlist_rate: float) -> dict[str, object]:
+    """Return a summary whose totals include watchlist failures the market block leaves out."""
+    return {
+        **collection_summary(failure_rate=0.5),
+        "targets_failed": 1,
+        "market_operations": {
+            "targets_attempted": 1,
+            "targets_failed": 0,
+            "search_attempts": 2,
+            "search_failures": 0,
+            "references_selected": 2,
+            "posting_failures": 0,
+            "postings_skipped": 0,
+            "extraction_failure_rate": market_rate,
+        },
+        "watchlist_operations": {"targets_failed": 1, "extraction_failure_rate": watchlist_rate},
+    }
+
+
+def test_gate_reads_the_market_block_and_reports_watchlist_failures_informationally(
+    tmp_path: Path,
+) -> None:
+    gateway, silver, _ = build_quality_gateway(tmp_path)
+    silver.save("fixture/one", quality_posting("one"))
+    silver.save("fixture/two", quality_posting("two"))
+
+    result = gateway.run(collection_summary=split_summary(0.0, 1.0))
+    metrics = {item.name: item for item in result.metrics}
+
+    assert result.passed is True
+    assert metrics["extraction_failure_rate"].value == 0.0
+    watchlist = metrics["watchlist_extraction_failure_rate"]
+    assert watchlist.value == 1.0
+    assert watchlist.comparison == "informational"
+    assert watchlist.blocking is False
+    assert watchlist.passed is True
+
+    failing = gateway.run(collection_summary=split_summary(0.25, 0.0))
+    assert [item.name for item in failing.failed_metrics] == ["extraction_failure_rate"]
+
+
+def test_gate_falls_back_to_top_level_fields_for_summaries_without_the_blocks(
+    tmp_path: Path,
+) -> None:
+    gateway, silver, _ = build_quality_gateway(tmp_path)
+    silver.save("fixture/one", quality_posting("one"))
+    silver.save("fixture/two", quality_posting("two"))
+
+    old = {**collection_summary(failure_rate=0.5), "targets_failed": 1}
+    result = gateway.run(collection_summary=old)
+    metrics = {item.name: item for item in result.metrics}
+
+    assert [item.name for item in result.failed_metrics] == ["extraction_failure_rate"]
+    assert metrics["extraction_failure_rate"].value == 0.5
+    assert metrics["watchlist_extraction_failure_rate"].available is False
+    assert metrics["watchlist_extraction_failure_rate"].value is None
+
+
 def rate_limit_runner(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

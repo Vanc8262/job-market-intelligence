@@ -862,3 +862,121 @@ def test_lifecycle_does_not_age_a_watchlist_target_whose_searches_were_cut(
 
     assert result.events == []
     assert result.current_counts["active"] == 1
+
+
+class FailingWatchBoards(WorkdayBoards):
+    """Workday boards where the watchlist tenant answers every search with a server error."""
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host.split(".", 1)[0] == WATCH_TENANT:
+            return httpx.Response(500, json={"error": "boom"})
+        return super().handler(request)
+
+
+def failure_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, public_fails: bool = False
+) -> tuple[CandidateCollectionRunner, httpx.Client, dict[str, object]]:
+    registry = watch_registry(
+        tmp_path,
+        [workday_target("example-public-a", "examplepublica")],
+        [workday_target(WATCH_NAME, WATCH_TENANT)],
+        monkeypatch,
+    )
+    boards = FailingWatchBoards({"Software Engineer": ["R-1"]})
+    if public_fails:
+        boards.handler = lambda request: httpx.Response(500)  # type: ignore[method-assign]
+    runner = CandidateCollectionRunner(registry, gold_storage=GoldStorage(tmp_path / "gold"))
+    client = httpx.Client(transport=httpx.MockTransport(boards.handler))
+    summary = runner.run(client=client, run_id="split-test").summary()
+    return runner, client, summary
+
+
+def test_watchlist_only_failures_stay_out_of_the_market_failure_rate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = watch_registry(
+        tmp_path,
+        [workday_target("example-public-a", "examplepublica")],
+        [workday_target(WATCH_NAME, WATCH_TENANT)],
+        monkeypatch,
+    )
+    boards = FailingWatchBoards({"Software Engineer": ["R-1"]})
+    runner = CandidateCollectionRunner(registry, gold_storage=GoldStorage(tmp_path / "gold"))
+    result = runner.run(
+        client=httpx.Client(transport=httpx.MockTransport(boards.handler)), run_id="split-test"
+    )
+    summary = result.summary()
+
+    assert result.extraction_failure_rate == 0.0
+    assert summary["extraction_failure_rate"] == 0.0
+    market = summary["market_operations"]
+    watch = summary["watchlist_operations"]
+    assert market["extraction_failure_rate"] == 0.0  # type: ignore[index]
+    assert market["targets_failed"] == 0  # type: ignore[index]
+    assert market["targets_skipped_budget"] == 0  # type: ignore[index]
+    assert watch["targets_failed"] == 1  # type: ignore[index]
+    assert watch["extraction_failure_rate"] > 0  # type: ignore[index]
+    # Top-level counts stay the totals over every target.
+    assert summary["targets_attempted"] == 2
+    assert summary["targets_failed"] == 1
+    flags = {target["target"]: target["watchlist_only"] for target in summary["targets"]}  # type: ignore[index, union-attr]
+    assert flags == {"example-public-a": False, WATCH_NAME: True}
+
+
+def test_skip_downstream_exits_zero_when_only_a_watchlist_target_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import collect_candidates
+
+    registry = watch_registry(
+        tmp_path,
+        [workday_target("example-public-a", "examplepublica")],
+        [workday_target(WATCH_NAME, WATCH_TENANT)],
+        monkeypatch,
+    )
+    boards = FailingWatchBoards({"Software Engineer": ["R-1"]})
+    real = CandidateCollectionRunner(registry, gold_storage=GoldStorage(tmp_path / "gold"))
+
+    class StubRunner:
+        def run(self, **kwargs: object) -> object:
+            return real.run(
+                client=httpx.Client(transport=httpx.MockTransport(boards.handler)),
+                run_id="exit-test",
+            )
+
+    monkeypatch.setattr(collect_candidates, "CandidateCollectionRunner", StubRunner)
+    assert collect_candidates.main(["--skip-downstream"]) == 0
+    assert '"watchlist_operations"' in capsys.readouterr().out
+
+
+def test_market_failures_still_fail_the_market_rate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, _, summary = failure_run(tmp_path, monkeypatch, public_fails=True)
+
+    assert summary["market_operations"]["targets_failed"] == 1  # type: ignore[index]
+    assert summary["market_operations"]["extraction_failure_rate"] > 0  # type: ignore[index]
+    assert (
+        summary["extraction_failure_rate"]
+        == summary["market_operations"]["extraction_failure_rate"]
+    )  # type: ignore[index]
+
+
+def test_budget_skipped_watchlist_targets_are_counted_in_the_watchlist_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = watch_registry(
+        tmp_path,
+        [workday_target("example-public-workday", "examplepublic")],
+        [workday_target(WATCH_NAME, WATCH_TENANT)],
+        monkeypatch,
+    )
+    per_search = BUDGET.stop_after_minutes * 60 / len(MARKET_QUERIES)
+    boards = TimedBoards(FakeClock(), search_seconds={"examplepublic": per_search})
+    summary = budget_collect(tmp_path, registry, boards)
+
+    watch = summary["watchlist_operations"]
+    assert watch["targets_skipped_budget"] == 1  # type: ignore[index]
+    assert watch["targets_attempted"] == 0  # type: ignore[index]
+    assert summary["market_operations"]["targets_skipped_budget"] == 0  # type: ignore[index]
+    assert by_target(summary)[WATCH_NAME]["watchlist_only"] is True

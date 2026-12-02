@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import httpx
@@ -131,6 +132,9 @@ class CandidateTargetOutcome:
     budget_skipped: bool = False
     # Why the watchlist budget cut this target's searches or fetches (None when it did not).
     budget_stop: str | None = None
+    # The target's only reason to be collected is the private watchlist (the registry says
+    # so); its failures are reported apart from the market's.
+    watchlist_only: bool = False
     # ``census`` boards list every posting; ``queried`` targets answer the role queries.
     collection_mode: str = "queried"
     # A census board listed more postings than the cap, so only the first by reference stay.
@@ -197,7 +201,52 @@ class CandidateTargetOutcome:
             "queries": [query.summary() for query in self.queries],
             "error": self.error,
             "budget_stop": self.budget_stop,
+            "watchlist_only": self.watchlist_only,
         }
+
+
+def _failed_operations(operations: dict[str, Any]) -> int:
+    """Return failed target, search and detail operations in an operations block."""
+    return int(
+        operations["targets_failed"]
+        + operations["search_failures"]
+        + operations["posting_failures"]
+    )
+
+
+def _operations(outcomes: Iterable[CandidateTargetOutcome]) -> dict[str, Any]:
+    """Return operation counts and the failure rate over one group of target outcomes.
+
+    Skipped searches and skipped detail fetches were never sent, so they count as neither
+    attempts nor failures; disabled and budget-skipped targets are not attempted.
+    """
+    group = list(outcomes)
+    results = [outcome.result for outcome in group if outcome.result is not None]
+    queries = [query for outcome in group for query in outcome.queries]
+    attempted_targets = [
+        outcome for outcome in group if not outcome.disabled and not outcome.budget_skipped
+    ]
+    targets_failed = sum(not outcome.succeeded for outcome in attempted_targets)
+    search_attempts = sum(not query.skipped for query in queries)
+    search_failures = sum(not query.succeeded and not query.skipped for query in queries)
+    references_selected = sum(outcome.references_selected for outcome in group)
+    posting_failures = sum(result.failed for result in results)
+    postings_skipped = sum(result.skipped for result in results)
+    failed = targets_failed + search_failures + posting_failures
+    attempted = len(attempted_targets) + search_attempts + references_selected - postings_skipped
+    return {
+        "targets_attempted": len(attempted_targets),
+        "targets_failed": targets_failed,
+        "targets_skipped_budget": sum(outcome.budget_skipped for outcome in group),
+        "search_attempts": search_attempts,
+        "search_failures": search_failures,
+        "searches_skipped": sum(query.skipped for query in queries),
+        "references_selected": references_selected,
+        "postings_extracted": sum(result.succeeded for result in results),
+        "posting_failures": posting_failures,
+        "postings_skipped": postings_skipped,
+        "extraction_failure_rate": round(failed / attempted, 4) if attempted else 0.0,
+    }
 
 
 @dataclass(frozen=True)
@@ -315,19 +364,22 @@ class CandidateCollectionResult:
 
     @property
     def extraction_failure_rate(self) -> float:
-        """Return failed target, search, and detail operations as a share.
+        """Return the market's failed target, search, and detail operations as a share.
 
-        Skipped searches and skipped detail fetches were never sent, so they count as neither
-        attempts nor failures.
+        Watchlist-only targets are reported apart (``watchlist_operations``), so a throttled
+        private board cannot fail the run or the data-quality gate.
         """
-        failed = self.targets_failed + self.search_failures + self.posting_failures
-        attempted = (
-            self.targets_attempted
-            + self.search_attempts
-            + self.references_selected
-            - self.postings_skipped
-        )
-        return round(failed / attempted, 4) if attempted else 0.0
+        return float(self.market_operations["extraction_failure_rate"])
+
+    @property
+    def market_operations(self) -> dict[str, Any]:
+        """Return operation counts over targets that are not watchlist-only."""
+        return _operations(outcome for outcome in self.outcomes if not outcome.watchlist_only)
+
+    @property
+    def watchlist_operations(self) -> dict[str, Any]:
+        """Return operation counts over watchlist-only targets."""
+        return _operations(outcome for outcome in self.outcomes if outcome.watchlist_only)
 
     def summary(self) -> dict[str, object]:
         """Return a persisted operational collection summary."""
@@ -357,6 +409,8 @@ class CandidateCollectionResult:
             "postings_skipped": self.postings_skipped,
             "raw_records_saved": self.raw_records_saved,
             "extraction_failure_rate": self.extraction_failure_rate,
+            "market_operations": self.market_operations,
+            "watchlist_operations": self.watchlist_operations,
             "targets": [outcome.summary() for outcome in self.outcomes],
         }
 
@@ -419,12 +473,22 @@ class CandidateCollectionRunner:
         outcomes: list[CandidateTargetOutcome] = []
         for target in targets:
             added_on = self.registry.target(target).added_on
-            if health.is_disabled(target, added_on):
-                outcomes.append(self._disabled_outcome(target, active_run_id))
-                continue
             watchlist_only = self.registry.is_watchlist_only(target)
+            if health.is_disabled(target, added_on):
+                outcomes.append(
+                    replace(
+                        self._disabled_outcome(target, active_run_id),
+                        watchlist_only=watchlist_only,
+                    )
+                )
+                continue
             if watchlist_only and self._run_budget_spent(run_started):
-                outcomes.append(self._budget_skipped_outcome(target, active_run_id))
+                outcomes.append(
+                    replace(
+                        self._budget_skipped_outcome(target, active_run_id),
+                        watchlist_only=watchlist_only,
+                    )
+                )
                 continue
             target_limit = census_limit if self._is_census(target) else queried_limit
             outcome = self._collect_target(
@@ -436,6 +500,7 @@ class CandidateCollectionRunner:
                 full_scope=full_scope,
                 run_started=run_started if watchlist_only else None,
             )
+            outcome = replace(outcome, watchlist_only=watchlist_only)
             if outcome.budget_skipped:
                 # Every search was cut before it was sent: the board was never asked.
                 outcomes.append(outcome)
@@ -480,12 +545,14 @@ class CandidateCollectionRunner:
 
         log_event(
             "SUCCESS" if result.extraction_failure_rate == 0 else "WARNING",
-            "Candidate collection finished: {postings} postings, {failed} failed operations",
+            "Candidate collection finished: {postings} postings, "
+            "{failed} failed market operations, {watchlist_failed} failed watchlist operations",
             component="candidate_collection",
             event="candidate_collection_finished",
             run_id=active_run_id,
             postings=result.postings_extracted,
-            failed=result.targets_failed + result.search_failures + result.posting_failures,
+            failed=_failed_operations(result.market_operations),
+            watchlist_failed=_failed_operations(result.watchlist_operations),
         )
         return result
 
