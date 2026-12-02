@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -413,3 +414,132 @@ def test_removed_posting_rerun_writes_silver_only_on_the_removal_run(tmp_path: P
     assert snapshots[removal_run] != snapshots[removal_run - 1]
     assert snapshots[removal_run + 1] == snapshots[removal_run]
     assert snapshots[removal_run + 2] == snapshots[removal_run]
+
+
+def test_reprocessing_keeps_superseded_record_inactive(tmp_path: Path) -> None:
+    # Review Focus 3: processing replays the pre-edit Bronze version every run.
+    runner, bronze, silver = build_runner(tmp_path)
+    gold = GoldStorage(tmp_path / "gold")
+    lifecycle = PostingLifecycleRunner(
+        silver_storage=silver, gold_storage=gold, lifecycle_config=LifecycleConfig()
+    )
+    t1, t2, t3 = (datetime(2026, 8, day, tzinfo=UTC) for day in (1, 2, 3))
+    bronze.save("lever/example-primary/job-1/version-1", lever_job("job-1"))
+    _touch_all(bronze.root, t1)
+    runner.run(run_id="run-1")
+    old_id = _only_silver(silver).metadata.job_id
+    lifecycle.run(collection_summary=_lever_summary("collect-1", t1, old_id))
+    # The board retitles the posting: a new Bronze version with a new job_id.
+    bronze.save(
+        "lever/example-primary/job-1/version-2",
+        {**lever_job("job-1"), "text": "Staff Data Scientist"},
+    )
+    _touch_all(bronze.root, t2)
+    runner.run(run_id="run-2")
+    (new_id,) = {
+        silver.load(path.relative_to(silver.root).with_suffix("").as_posix()).metadata.job_id
+        for path in silver.root.rglob("*.json")
+    } - {old_id}
+    lifecycle.run(collection_summary=_lever_summary("collect-2", t2, new_id))
+    before = _snapshot(silver.root)
+
+    _touch_all(bronze.root, t3)
+    replayed = runner.run(run_id="run-3")
+
+    old = silver.load(f"lever/{old_id}")
+    assert old.metadata.status == PostingStatus.DUPLICATE
+    assert old.metadata.superseded_by == new_id
+    assert silver.load(f"lever/{new_id}").metadata.first_seen_at == t1
+    assert replayed.silver_updated == 0
+    assert replayed.silver_files_written == 0
+    assert _snapshot(silver.root) == before
+
+
+def test_target_stamp_does_not_count_as_update(tmp_path: Path) -> None:
+    runner, bronze, silver = build_runner(tmp_path)
+    bronze.save("lever/example-primary/job-1/version-1", lever_job("job-1"))
+    runner.run(run_id="run-1")
+    path = next(silver.root.rglob("*.json"))
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert stored["metadata"]["target"] == "example-primary"
+    # Silver written before the field existed.
+    del stored["metadata"]["target"]
+    path.write_text(json.dumps(stored), encoding="utf-8")
+
+    rerun = runner.run(run_id="run-2")
+
+    assert rerun.silver_updated == 0
+    assert rerun.silver_files_written == 1
+    assert json.loads(path.read_text(encoding="utf-8"))["metadata"]["target"] == "example-primary"
+    third = runner.run(run_id="run-3")
+    assert (third.silver_updated, third.silver_files_written) == (0, 0)
+
+
+def test_posted_salary_fields_do_not_count_as_update(tmp_path: Path) -> None:
+    runner, bronze, silver = build_runner(tmp_path)
+    payload = {
+        **lever_job("job-1"),
+        "salaryRange": {"min": 40, "max": 50, "currency": "USD", "interval": "per-hour-wage"},
+    }
+    bronze.save("lever/example-primary/job-1/version-1", payload)
+    runner.run(run_id="run-1")
+    path = next(silver.root.rglob("*.json"))
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    posted = ("posted_min_amount", "posted_max_amount", "posted_pay_period")
+    assert [stored["salary"][field] for field in posted] == [40, 50, "hourly"]
+    # Silver written before the fields existed.
+    for field in posted:
+        del stored["salary"][field]
+    path.write_text(json.dumps(stored), encoding="utf-8")
+
+    rerun = runner.run(run_id="run-2")
+
+    assert rerun.silver_updated == 0
+    assert rerun.silver_files_written == 1
+    rewritten = json.loads(path.read_text(encoding="utf-8"))["salary"]
+    assert [rewritten[field] for field in posted] == [40, 50, "hourly"]
+    assert (rewritten["min_amount"], rewritten["max_amount"]) == (83200, 104000)
+    third = runner.run(run_id="run-3")
+    assert (third.silver_updated, third.silver_files_written) == (0, 0)
+
+
+def test_replayed_superseded_record_never_owns_a_duplicate_hash(tmp_path: Path) -> None:
+    # A superseded record is inactive, so its replayed Bronze copy must not claim its
+    # duplicate_hash for the run: a same-hash copy on another board stays ACTIVE whatever
+    # order the snapshots are replayed in.
+    runner, bronze, silver = build_runner(tmp_path)
+    gold = GoldStorage(tmp_path / "gold")
+    lifecycle = PostingLifecycleRunner(
+        silver_storage=silver, gold_storage=gold, lifecycle_config=LifecycleConfig()
+    )
+    t1, t2, t3 = (datetime(2026, 8, day, tzinfo=UTC) for day in (1, 2, 3))
+    bronze.save("lever/example-primary/job-1/version-1", lever_job("job-1"))
+    _touch_all(bronze.root, t1)
+    runner.run(run_id="run-1")
+    old_id = _only_silver(silver).metadata.job_id
+    lifecycle.run(collection_summary=_lever_summary("collect-1", t1, old_id))
+    bronze.save(
+        "lever/example-primary/job-1/version-2",
+        {**lever_job("job-1"), "text": "Staff Data Scientist"},
+    )
+    _touch_all(bronze.root, t2)
+    runner.run(run_id="run-2")
+    (new_id,) = {
+        silver.load(path.relative_to(silver.root).with_suffix("").as_posix()).metadata.job_id
+        for path in silver.root.rglob("*.json")
+    } - {old_id}
+    lifecycle.run(collection_summary=_lever_summary("collect-2", t2, new_id))
+    # Another board lists a copy with the old title, so it shares job-A's duplicate_hash.
+    bronze.save("lever/example-secondary/job-9/version-1", lever_job("job-9"))
+
+    _touch_all(bronze.root, t3)
+    runner.run(run_id="run-3")
+
+    copies = [
+        silver.load(path.relative_to(silver.root).with_suffix("").as_posix())
+        for path in silver.root.rglob("*.json")
+    ]
+    (copy,) = [item for item in copies if item.source.external_id == "job-9"]
+    assert copy.metadata.duplicate_hash == silver.load(f"lever/{old_id}").metadata.duplicate_hash
+    assert copy.metadata.status == PostingStatus.ACTIVE
+    assert silver.load(f"lever/{old_id}").metadata.status == PostingStatus.DUPLICATE

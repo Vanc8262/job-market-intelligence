@@ -37,6 +37,11 @@ class LifecycleResult:
     events: list[LifecycleEvent] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
     already_applied: bool = False
+    # Records retired after a title or location edit: by an observation under the new
+    # job_id (``superseded``), or by the orphan check for edited-then-closed postings
+    # (``repaired``, see ``_repair_orphans``).
+    superseded: int = 0
+    repaired: int = 0
     output_paths: dict[str, Path] = field(default_factory=dict)
 
     @property
@@ -55,6 +60,8 @@ class LifecycleResult:
             "tracked_postings": self.tracked_postings,
             "current_counts": self.current_counts,
             "event_counts": self.event_counts,
+            "superseded": self.superseded,
+            "repaired": self.repaired,
             "events": [event.model_dump(mode="json") for event in self.events],
             "failures": self.failures,
             "outputs": {name: str(path) for name, path in self.output_paths.items()},
@@ -73,6 +80,9 @@ class _TargetEvidence:
     observations: dict[str, str]
     # Census evidence covers the whole board, so it ages every entry of the target.
     census: bool = False
+    # A queried run with every enabled market query (plus the watchlist queries of a
+    # watchlist-only target) covers every entry of the target, like census evidence.
+    full_scope: bool = False
 
 
 class PostingLifecycleRunner:
@@ -130,8 +140,9 @@ class PostingLifecycleRunner:
             complete_targets=len(evidence),
         )
 
+        superseded = 0
         for target in evidence:
-            self._apply_target(
+            superseded += self._apply_target(
                 state,
                 target,
                 silver,
@@ -140,6 +151,9 @@ class PostingLifecycleRunner:
                 events,
                 failures,
             )
+        repaired = self._repair_orphans(
+            state, evidence, silver, observed_at, collection_run_id, events
+        )
 
         state.last_collection_run_id = collection_run_id
         state.updated_at = observed_at
@@ -151,6 +165,8 @@ class PostingLifecycleRunner:
             current_counts=self._current_counts(state),
             events=events,
             failures=failures,
+            superseded=superseded,
+            repaired=repaired,
         )
         output_paths = self._persist(state, result)
         result = replace(result, output_paths=output_paths)
@@ -163,6 +179,8 @@ class PostingLifecycleRunner:
             collection_run_id=collection_run_id,
             tracked=result.tracked_postings,
             events=len(events),
+            superseded=superseded,
+            repaired=repaired,
             failures=len(failures),
         )
         return result
@@ -176,7 +194,9 @@ class PostingLifecycleRunner:
         collection_run_id: str,
         events: list[LifecycleEvent],
         failures: list[str],
-    ) -> None:
+    ) -> int:
+        """Apply one target's evidence and return how many records an edit superseded."""
+        superseded = 0
         scope = sorted(evidence.query_names)
         target_entries = {
             key: entry
@@ -196,11 +216,39 @@ class PostingLifecycleRunner:
                     f"{evidence.target_name}:{reference}: Silver job {job_id} was not found"
                 )
                 continue
-            if posting.metadata.status == PostingStatus.DUPLICATE:
-                continue
+            if (
+                posting.metadata.status == PostingStatus.DUPLICATE
+                and posting.metadata.superseded_by is None
+            ):
+                continue  # a cross-source duplicate; its owner is tracked instead
             key = self._entry_key(evidence.target_name, reference)
             entry = state.entries.get(key)
+            if entry is None:
+                entry = self._rekey_edited_entry(state, evidence, reference, posting, key)
             was_inactive = entry is not None and entry.status != LifecycleStatus.ACTIVE
+            if entry is not None and entry.job_id != job_id:
+                # The board edited the title or location, which hashes to a new job_id:
+                # move the entry and retire the record it pointed to.
+                previous = silver.get(entry.job_id)
+                if previous is not None:
+                    retired, posting = self._supersede(
+                        previous, posting, observed_at, collection_run_id
+                    )
+                    silver[entry.job_id] = retired
+                    silver[job_id] = posting
+                    superseded += 1
+                    events.append(
+                        self._event(
+                            LifecycleEventType.SUPERSEDED,
+                            entry,
+                            observed_at,
+                            collection_run_id,
+                            previous_status=entry.status,
+                            previous_content_hash=previous.metadata.content_hash,
+                            current_content_hash=posting.metadata.content_hash,
+                        )
+                    )
+                entry.job_id = job_id
             if entry is None:
                 entry = LifecycleEntry(
                     target_name=evidence.target_name,
@@ -293,17 +341,178 @@ class PostingLifecycleRunner:
                         previous_status=previous_status,
                     )
                 )
+        return superseded
+
+    def _rekey_edited_entry(
+        self,
+        state: LifecycleState,
+        evidence: _TargetEvidence,
+        reference: str,
+        posting: JobPosting,
+        key: str,
+    ) -> LifecycleEntry | None:
+        """Move an edited posting's entry onto its new reference, or return None.
+
+        Workday and NextEra references embed the title and location slug, so an edit there
+        changes the observed reference as well as the job_id. The entry is moved only when
+        exactly one entry of the target has the posting's external id and that entry's own
+        reference was not seen in this run: a requisition listed in several locations at once
+        stays one entry per location. The caller then supersedes the entry's old record when
+        the job_id changed too; a reference that changed alone just moves the entry.
+        """
+        external_id = posting.source.external_id
+        if not external_id:
+            return None
+        matches = [
+            (old_key, entry)
+            for old_key, entry in state.entries.items()
+            if entry.target_name == evidence.target_name and entry.external_id == external_id
+        ]
+        if len(matches) != 1:
+            return None
+        old_key, entry = matches[0]
+        if (
+            entry.source_reference in evidence.discovered_references
+            or entry.source_reference in evidence.observations
+        ):
+            return None
+        del state.entries[old_key]
+        entry.source_reference = reference
+        state.entries[key] = entry
+        return entry
+
+    def _repair_orphans(
+        self,
+        state: LifecycleState,
+        evidence: list[_TargetEvidence],
+        silver: dict[str, JobPosting],
+        observed_at: datetime,
+        collection_run_id: str,
+        events: list[LifecycleEvent],
+    ) -> int:
+        """Supersede active records left behind by a posting edited and then closed.
+
+        Such a record was processed under its new job_id but never observed by the
+        lifecycle, so no entry points to it. For each target with complete evidence in this
+        run, an active, unsuperseded Silver record of that target that no entry points to
+        is superseded by the record of the entry with the same (target, external_id).
+        Entries are matched only within their own target: external ids are unique per
+        board, not per source. The rule is idempotent, so the first run is the repair.
+        """
+        evidenced = {item.target_name for item in evidence}
+        by_identity: dict[tuple[str, str], LifecycleEntry] = {}
+        ambiguous: set[tuple[str, str]] = set()
+        for entry in state.entries.values():
+            if entry.target_name not in evidenced or not entry.external_id:
+                continue
+            identity = (entry.target_name, entry.external_id)
+            if identity in by_identity:
+                ambiguous.add(identity)
+            by_identity[identity] = entry
+        pointed = {entry.job_id for entry in state.entries.values()}
+
+        repaired = 0
+        for job_id, record in sorted(silver.items()):
+            metadata = record.metadata
+            if (
+                metadata.target not in evidenced
+                or not metadata.is_active
+                or metadata.superseded_by is not None
+                or job_id in pointed
+                or not record.source.external_id
+            ):
+                continue
+            identity = (metadata.target, record.source.external_id)
+            owner = by_identity.get(identity)
+            if owner is None or identity in ambiguous or owner.job_id not in silver:
+                continue
+            # The entry's record keeps a removal: the repair must not reopen a closed posting.
+            silver[job_id], silver[owner.job_id] = self._supersede(
+                record, silver[owner.job_id], observed_at, collection_run_id, keep_removed=True
+            )
+            repaired += 1
+            event = self._event(
+                LifecycleEventType.SUPERSEDED,
+                owner,
+                observed_at,
+                collection_run_id,
+                previous_status=owner.status,
+                previous_content_hash=metadata.content_hash,
+            )
+            events.append(event.model_copy(update={"job_id": job_id}))
+        return repaired
+
+    def _supersede(
+        self,
+        old: JobPosting,
+        new: JobPosting,
+        observed_at: datetime,
+        collection_run_id: str,
+        *,
+        keep_removed: bool = False,
+    ) -> tuple[JobPosting, JobPosting]:
+        """Retire ``old`` in favour of ``new`` and save whichever Silver file changes.
+
+        The old record becomes DUPLICATE (inactive, not removed, so survival never counts
+        an edit as a closure) with ``superseded_by`` naming the new job_id. The new record
+        is ACTIVE (or stays REMOVED with ``keep_removed``), and keeps the earlier
+        ``first_seen_at`` of the two, so an edit never looks like a new posting.
+        """
+        retired = self._save_metadata(
+            old,
+            {
+                "status": PostingStatus.DUPLICATE,
+                "is_active": False,
+                "superseded_by": new.metadata.job_id,
+            },
+            observed_at,
+            collection_run_id,
+        )
+        removed = keep_removed and new.metadata.status == PostingStatus.REMOVED
+        current = self._save_metadata(
+            new,
+            {
+                "status": PostingStatus.REMOVED if removed else PostingStatus.ACTIVE,
+                "is_active": not removed,
+                "superseded_by": None,
+                "first_seen_at": min(old.metadata.first_seen_at, new.metadata.first_seen_at),
+            },
+            observed_at,
+            collection_run_id,
+        )
+        return retired, current
+
+    def _save_metadata(
+        self,
+        posting: JobPosting,
+        update: dict[str, object],
+        observed_at: datetime,
+        collection_run_id: str,
+    ) -> JobPosting:
+        """Apply a metadata update and save the Silver file, unless nothing changes."""
+        if all(getattr(posting.metadata, name) == value for name, value in update.items()):
+            return posting
+        metadata = posting.metadata.model_copy(
+            update={**update, "ingestion_batch_id": collection_run_id}
+        )
+        updated = posting.model_copy(
+            update={"metadata": metadata, "updated_at": observed_at}, deep=True
+        )
+        self.silver_storage.save(self._silver_key(updated), updated)
+        return updated
 
     @staticmethod
     def _in_scope(entry: LifecycleEntry, evidence: _TargetEvidence, scope: list[str]) -> bool:
         """Return whether complete evidence for the entry's target covers the entry.
 
-        Census evidence covers the whole board. Queried evidence covers entries of its own
-        query scope, and entries recorded under another profile (a renamed profile or query
-        set), which have no other evidence that could ever age them. A narrower queried run
-        in the same profile leaves entries of other scopes alone.
+        Census evidence covers the whole board, and so does full-scope queried evidence (every
+        enabled query ran), so an edited watchlist query set still ages entries recorded under
+        the old one. Other queried evidence covers entries of its own query scope, and entries
+        recorded under another profile (a renamed profile or query set), which have no other
+        evidence that could ever age them. A narrower queried run (a ``--query`` subset) in the
+        same profile leaves entries of other scopes alone.
         """
-        if evidence.census or entry.profile_name != evidence.profile_name:
+        if evidence.census or evidence.full_scope or entry.profile_name != evidence.profile_name:
             return True
         return sorted(entry.query_names) == scope
 
@@ -361,12 +570,15 @@ class PostingLifecycleRunner:
         reactivate: bool,
     ) -> JobPosting:
         status = posting.metadata.status
-        if status == PostingStatus.REMOVED:
-            # Silver keeps a removal across reprocessing (processing never flips it back),
-            # so an observed posting whose Silver file says REMOVED is reactivated even
-            # when its lifecycle entry is new (renamed target, rebuilt state).
+        if status == PostingStatus.REMOVED or posting.metadata.superseded_by is not None:
+            # Silver keeps a removal or a supersede across reprocessing (processing never
+            # flips it back), so an observed posting whose Silver file says so is
+            # reactivated even when its lifecycle entry is new (renamed target, rebuilt
+            # state).
             reactivate = True
-        if not reactivate or status == PostingStatus.DUPLICATE:
+        if not reactivate or (
+            status == PostingStatus.DUPLICATE and posting.metadata.superseded_by is None
+        ):
             # Seeing a posting again is recorded in the lifecycle state (last_seen_at);
             # rewriting its Silver file every run only churns jmip-data.
             return posting
@@ -376,6 +588,7 @@ class PostingLifecycleRunner:
                 "ingestion_batch_id": collection_run_id,
                 "status": PostingStatus.ACTIVE,
                 "is_active": True,
+                "superseded_by": None,
             }
         )
         updated = posting.model_copy(
@@ -456,6 +669,7 @@ class PostingLifecycleRunner:
                     discovered_references={str(reference) for reference in discovered},
                     observations=observation_map,
                     census=item.get("collection_mode") == "census",
+                    full_scope=item.get("full_scope") is True,
                 )
             )
         return evidence

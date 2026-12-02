@@ -291,6 +291,19 @@ class JobPostingNormalizer:
             if period == PayPeriod.UNKNOWN:
                 period = self._period_from_text(salary.raw_text, period)
 
+        # As posted: before the default period and annualizing. A second pass over an already
+        # normalized salary keeps the first pass's values (normalization is idempotent).
+        # The carry assumes extractors never set posted_*: any posted amount on the input is
+        # taken to come from an earlier pass. A caller that copies a normalized posting with
+        # a new salary must clear posted_* first, or the old posted values are kept.
+        if salary.posted_min_amount is not None or salary.posted_max_amount is not None:
+            posted_min, posted_max = salary.posted_min_amount, salary.posted_max_amount
+            posted_period = salary.posted_pay_period
+        else:
+            stated = minimum is not None or maximum is not None
+            posted_min, posted_max = minimum, maximum
+            posted_period = period if stated and period != PayPeriod.UNKNOWN else None
+
         if period == PayPeriod.UNKNOWN:
             period = self._pay_period(normalization.get("default_period"))
 
@@ -311,6 +324,9 @@ class JobPostingNormalizer:
             currency=currency,
             pay_period=period,
             raw_text=salary.raw_text,
+            posted_min_amount=posted_min,
+            posted_max_amount=posted_max,
+            posted_pay_period=posted_period,
         )
 
     def _normalize_skills(self, posting: JobPosting) -> SkillInfo:

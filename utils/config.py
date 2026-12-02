@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+from collections.abc import Iterable
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
@@ -889,6 +890,20 @@ class PriorityConfig(BaseModel):
     respect_score_caps: bool = True
 
 
+class FeedConfig(BaseModel):
+    """Validated contents of feed.yaml: the versioned posting feed for job-search-agent."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(default=1, ge=1)
+    # The feed contract version, "MAJOR.MINOR" (design section 9, "Feed contract v1.0").
+    feed_version: str = Field(..., pattern=r"^\d+\.\d+$")
+    # Folder under the Gold root that holds the feed.
+    output_dir: str = Field(default="feed", min_length=1, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+    # Most requirement lines kept per feed line.
+    requirement_lines_limit: int = Field(default=40, ge=1, le=200)
+
+
 class RankingConfig(BaseModel):
     """Validated contents of ranking.yaml (dashboard ranking views, read time only)."""
 
@@ -1307,21 +1322,84 @@ class WatchlistError(ValueError):
     """A watchlist file is invalid; the message names entry indexes and fields, never values."""
 
 
-def parse_watchlist(data: dict[str, Any]) -> ExtractorTargetsConfig:
-    """Validate a watchlist mapping (``targets:``), forcing ``cohort: watchlist`` on each entry.
+class WatchlistConfig(BaseModel):
+    """The private watchlist (jmip-data ``config/watchlist.yaml``): targets and their queries.
 
-    Errors name only the entry index, the field and the problem: Pydantic's own message quotes
-    input values (target names, board tokens), which must not reach a public log.
+    ``queries`` run only on watchlist-only targets of queried sources, next to the market
+    queries. They describe the jobs the owner looks for, so like the targets they never appear in
+    this repo or in public logs (``watchlist#<hash>`` only).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    targets: list[ExtractorTarget] = Field(default_factory=list)
+    queries: list[CandidateQueryConfig] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_watchlist(self) -> WatchlistConfig:
+        """Require unique target names, unique query names and no per-query targets."""
+        names = [target.name.casefold() for target in self.targets]
+        if len(names) != len(set(names)):
+            raise ValueError("extractor target names must be unique")
+        problems = _watchlist_query_problems([query.name for query in self.queries], ())
+        problems += [
+            f"queries.{index}.targets: not allowed"
+            for index, query in enumerate(self.queries)
+            if query.targets
+        ]
+        if problems:
+            raise ValueError(f"invalid watchlist queries: {problems}")
+        return self
+
+
+def _watchlist_query_problems(names: list[str], market_query_names: Iterable[str]) -> list[str]:
+    """Return index-only problems for repeated query names or names of market queries."""
+    market = {name.casefold() for name in market_query_names}
+    seen: set[str] = set()
+    problems: list[str] = []
+    for index, name in enumerate(names):
+        key = name.casefold()
+        if key in market:
+            problems.append(f"queries.{index}.name: same as a collection.yaml query")
+        elif key in seen:
+            problems.append(f"queries.{index}.name: repeated")
+        seen.add(key)
+    return problems
+
+
+def parse_watchlist(
+    data: dict[str, Any], *, market_query_names: Iterable[str] = ()
+) -> WatchlistConfig:
+    """Validate a watchlist mapping, forcing ``cohort: watchlist`` on each target entry.
+
+    ``queries:`` entries take the fields of ``collection.yaml`` queries except ``targets``
+    (they apply to every watchlist-only queried target), and a query name may not repeat a
+    market query name (``market_query_names``, case-insensitive). Errors name only the entry
+    index, the field and the problem: Pydantic's own message quotes input values (target
+    names, board tokens, query text), which must not reach a public log.
     """
     entries = data.get("targets") or []
     if not isinstance(entries, list):
         raise WatchlistError("watchlist targets must be a list")
+    queries = data.get("queries") or []
+    if not isinstance(queries, list):
+        raise WatchlistError("watchlist queries must be a list")
     forced = [
         {**entry, "cohort": WATCHLIST_COHORT} if isinstance(entry, dict) else entry
         for entry in entries
     ]
+    # Checked before Pydantic: a model-level error would lose the index.
+    problems = [
+        f"queries.{index}.targets: not allowed"
+        for index, query in enumerate(queries)
+        if isinstance(query, dict) and "targets" in query
+    ]
+    names = [str(query.get("name", "")) if isinstance(query, dict) else "" for query in queries]
+    problems += _watchlist_query_problems(names, market_query_names)
+    if problems:
+        raise WatchlistError(f"invalid watchlist queries: {problems}")
     try:
-        return ExtractorTargetsConfig.model_validate({**data, "targets": forced})
+        return WatchlistConfig.model_validate({**data, "targets": forced, "queries": queries})
     except ValidationError as exc:
         problems = [
             "{}: {}".format(".".join(str(part) for part in error["loc"]) or "file", error["type"])
@@ -1331,7 +1409,7 @@ def parse_watchlist(data: dict[str, Any]) -> ExtractorTargetsConfig:
 
 
 def validate_target_industries(
-    targets: ExtractorTargetsConfig,
+    targets: ExtractorTargetsConfig | WatchlistConfig,
     collection: CollectionConfig,
     filename: str,
     *,
@@ -1383,6 +1461,7 @@ class Config:
         self._requirements: RequirementsConfig | None = None
         self._labels: LabelsConfig | None = None
         self._ranking: RankingConfig | None = None
+        self._feed: FeedConfig | None = None
         self._lifecycle: LifecycleConfig | None = None
         self._companies: GenericYamlConfig | None = None
         self._salary: GenericYamlConfig | None = None
@@ -1491,6 +1570,13 @@ class Config:
             data = self._read_yaml("ranking.yaml") if path.exists() else {}
             self._ranking = self._validate(RankingConfig, data, "ranking.yaml")
         return self._ranking
+
+    @property
+    def feed(self) -> FeedConfig:
+        """Return the posting feed settings (``feed.yaml``)."""
+        if self._feed is None:
+            self._feed = self._validate(FeedConfig, self._read_yaml("feed.yaml"), "feed.yaml")
+        return self._feed
 
     @property
     def bayesian(self) -> BayesianConfig:
@@ -1621,21 +1707,23 @@ class Config:
         return self._anchor(Path(pipeline_dir).expanduser()) / "config" / "watchlist.yaml"
 
     @property
-    def watchlist_targets(self) -> ExtractorTargetsConfig:
-        """Return the private watchlist targets (none when the path is unset or missing).
+    def watchlist_targets(self) -> WatchlistConfig:
+        """Return the private watchlist targets and queries (none when unset or missing).
 
         Read on every access (it is small) so a changed environment never serves a stale list.
         """
         path = self.watchlist_path
         if path is None or not path.is_file():
-            return ExtractorTargetsConfig()
+            return WatchlistConfig()
         # Errors from this private file never quote it (no YAML snippet, no chained cause).
         try:
             data = self._read_yaml_path(path)
         except ConfigError:
             raise ConfigError(f"{path.name} is not a readable YAML mapping") from None
         try:
-            targets = parse_watchlist(data)
+            targets = parse_watchlist(
+                data, market_query_names=[query.name for query in self.collection.queries]
+            )
         except WatchlistError as exc:
             raise ConfigError(f"Invalid configuration in {path.name}: {exc}") from None
         validate_target_industries(targets, self.collection, path.name, redact=True)
@@ -1656,6 +1744,7 @@ class Config:
         self._requirements = None
         self._labels = None
         self._ranking = None
+        self._feed = None
         self._lifecycle = None
         self._companies = None
         self._salary = None

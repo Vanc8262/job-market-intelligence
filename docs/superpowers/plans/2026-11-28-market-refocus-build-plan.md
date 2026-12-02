@@ -160,6 +160,11 @@ Order: 11a and 11b are independent; 11c needs both; 11d is independent of the fe
 - [ ] Tests: `test_watchlist_queries_run_only_on_watchlist_only_targets`, `test_shared_public_board_never_gets_watchlist_queries` (Review Focus 5), `test_watchlist_queries_share_the_queried_cap`, `test_watchlist_queries_skip_census_sources`, `test_watchlist_query_postings_stay_out_of_market_summaries`, `test_watchlist_query_name_clash_is_rejected`.
 - [ ] Before/after: one manual collect with a synthetic or Van-provided watchlist on Van's laptop, postings found per watchlist query (counts only, no employer names in the PR), run time added.
 - [ ] Gate, commit `feat: watchlist-only queries for queried sources`.
+- [ ] After merge (Van, 2026-12-02): the queries start when a `queries:` list is added to jmip-data `config/watchlist.yaml` (narrow data, analytics and ML titles; the list stays in that private file).
+
+### Decided 2026-12-02: removed and dead boards in the feed
+
+Until the dead-board rule is built, removed, disabled and dry-run boards keep their feed lines and their `manifest.targets` entry with `last_successful_run` (Van, 2026-12-02). The rule itself (design section 9, "Removed and dead boards": stale after 3 straight failed or empty runs; dead after 14 days without success or 3 straight hard 404s; a person confirms; automatic revival; zero jobs for 7+ days is suspicious, not dead) becomes its own task, planned and confirmed with Van before the panel window starts (Milestone 5). It closes testing doc known gap 6.
 
 ## Milestone 4: Retire the resume side (Part A3 to A5)
 

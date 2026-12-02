@@ -76,6 +76,10 @@ class CandidateTargetOutcome:
     collection_mode: str = "queried"
     # A census board listed more postings than the cap, so only the first by reference stay.
     capped: bool = False
+    # The run searched the whole board (census) or every enabled market query (no --query
+    # subset), so its evidence covers every entry of the target, whatever query set
+    # recorded it (the private watchlist queries can change between runs).
+    full_scope: bool = False
 
     @property
     def succeeded(self) -> bool:
@@ -120,6 +124,7 @@ class CandidateTargetOutcome:
             "not_found": self.not_found,
             "collection_mode": self.collection_mode,
             "capped": self.capped,
+            "full_scope": self.full_scope,
             "references_discovered": self.references_discovered,
             "references_selected": self.references_selected,
             "discovered_references": self.discovered_references,
@@ -313,6 +318,9 @@ class CandidateCollectionRunner:
         active_run_id = run_id or uuid4().hex
         started_at = datetime.now(UTC)
         queries = self._selected_queries(query_names)
+        full_scope = {query.name for query in queries} == {
+            query.name for query in self._selected_queries(None)
+        }
         targets = self._selected_targets(target_names)
         queried_limit = per_target_limit or self.profile.per_target_limit.queried
         census_limit = per_target_limit or self.profile.per_target_limit.census
@@ -338,7 +346,9 @@ class CandidateCollectionRunner:
                 outcomes.append(self._disabled_outcome(target, active_run_id))
                 continue
             target_limit = census_limit if self._is_census(target) else queried_limit
-            outcome = self._collect_target(target, queries, target_limit, client, active_run_id)
+            outcome = self._collect_target(
+                target, queries, target_limit, client, active_run_id, full_scope=full_scope
+            )
             entry = health.record(target, outcome.board_status, added_on, started_at.date())
             if entry.disabled and outcome.board_status == "not_found":
                 log_event(
@@ -428,6 +438,8 @@ class CandidateCollectionRunner:
         limit: int,
         client: httpx.Client | None,
         run_id: str,
+        *,
+        full_scope: bool = False,
     ) -> CandidateTargetOutcome:
         extractor = None
         query_outcomes: list[CandidateQueryOutcome] = []
@@ -495,6 +507,7 @@ class CandidateCollectionRunner:
                     result=extraction,
                     collection_mode=mode,
                     capped=capped,
+                    full_scope=True,
                 )
             applicable = [
                 query
@@ -502,6 +515,7 @@ class CandidateCollectionRunner:
                 if not query.targets
                 or target_name.casefold() in {name.casefold() for name in query.targets}
             ]
+            applicable.extend(self._watchlist_queries(target_name, full_scope=full_scope))
             rate_limit = self.config.settings.scraping.rate_limited_search_limit
             rate_limited_streak = 0
             rate_limited: str | None = None
@@ -565,7 +579,7 @@ class CandidateCollectionRunner:
                         event="candidate_query_failed",
                         source=source_name,
                         run_id=run_id,
-                        query=query.name,
+                        query=self.registry.query_log_name(target_name, query.name),
                         target=self.registry.log_name(target_name),
                         error=self.registry.log_error(target_name, exc),
                     )
@@ -586,6 +600,7 @@ class CandidateCollectionRunner:
                 queries=query_outcomes,
                 result=extraction,
                 collection_mode=mode,
+                full_scope=full_scope,
             )
         except Exception as exc:
             # A dead board answers 404 to every search; one 404 among other errors is not that.
@@ -604,12 +619,33 @@ class CandidateCollectionRunner:
                 error=str(exc),
                 not_found=is_not_found(exc) or searches_404,
                 collection_mode=mode,
+                full_scope=census or full_scope,
             )
         finally:
             if extractor is not None:
                 close = getattr(extractor, "close", None)
                 if callable(close):
                     close()
+
+    def _watchlist_queries(
+        self, target_name: str, *, full_scope: bool
+    ) -> list[CandidateQueryConfig]:
+        """Return the private watchlist queries a target also searches (usually none).
+
+        Only a watchlist-only target of a queried source gets them: a public board that is
+        also watchlisted does not, so no query outside the market queries ever adds postings
+        to a market target. They share the target's cap and 429 rules with the market queries.
+        A ``--query-name`` subset run (``full_scope`` False) is a debugging tool and searches
+        only the queries it names, so it gets none.
+        """
+        target = self.registry.target(target_name)
+        if (
+            not full_scope
+            or not self.registry.is_watchlist_only(target_name)
+            or target.source not in self.profile.queried_sources
+        ):
+            return []
+        return [query for query in self.registry.watchlist_queries if query.enabled]
 
     def _selected_queries(self, requested: list[str] | None) -> list[CandidateQueryConfig]:
         enabled = {query.name.casefold(): query for query in self.profile.queries if query.enabled}

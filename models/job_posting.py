@@ -159,6 +159,11 @@ class SalaryInfo(BaseModel):
     currency: str = Field(default="USD", min_length=3, max_length=3)
     pay_period: PayPeriod = PayPeriod.UNKNOWN
     raw_text: str | None = None
+    # As posted: the amounts after text parsing and before annualizing, and the period the
+    # source stated or the text names (never the configured default; None when unknown).
+    posted_min_amount: float | None = Field(default=None, ge=0)
+    posted_max_amount: float | None = Field(default=None, ge=0)
+    posted_pay_period: PayPeriod | None = None
 
     @field_validator("max_amount")
     @classmethod
@@ -259,6 +264,13 @@ class PostingMetadata(BaseModel):
     cohort: str = "2026-10-original"
     watchlist: bool = False
     collection_mode: Literal["census", "queried"] = "queried"
+    # Stamped by processing with the routed target name, so (source, target, external_id)
+    # names a posting across title and location edits. ``superseded_by`` is the job_id that
+    # replaced this record after such an edit (the lifecycle sets it with status DUPLICATE,
+    # which tells it apart from a cross-source duplicate). Neither is part of content_hash,
+    # duplicate_hash or the semantic signature; older Silver files read with None.
+    target: str | None = None
+    superseded_by: str | None = None
 
     @model_validator(mode="after")
     def validate_dates_and_status(self) -> PostingMetadata:

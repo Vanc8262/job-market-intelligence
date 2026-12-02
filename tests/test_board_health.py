@@ -298,3 +298,73 @@ def test_watchlist_fetch_failures_never_name_the_board(
     assert secret_name not in log
     assert secret_board not in log.casefold()
     assert "missing-404" not in log and "broken-500" not in log
+
+
+def test_watchlist_queries_are_never_named_in_logs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from urllib.parse import quote, quote_plus
+
+    from loguru import logger
+
+    from tests.test_phenom_extractor import phenom_page, search_ddo
+    from utils.config import parse_watchlist, watchlist_label
+
+    query_name, query_text = "examplewatchquery", "Examplewatch Phrase"
+    registry = ExtractorRegistry(
+        targets=ExtractorTargetsConfig(),
+        watchlist=parse_watchlist(
+            {
+                # Phenom searches with GET and the query in the URL, so an unreduced
+                # HTTPStatusError message would carry the query text into the log.
+                "targets": [
+                    {
+                        "name": "example-watch-phenom",
+                        "source": "phenom",
+                        "company_name": "Example Watch Co",
+                        "host": "https://careers.examplewatch.example",
+                        "tenant": "EXAMPLEWATCH",
+                        "site": "examplewatch",
+                    }
+                ],
+                "queries": [{"name": query_name, "query": query_text}],
+            }
+        ),
+        bronze_storage=BronzeStorage(tmp_path / "bronze"),
+        checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+    )
+    monkeypatch.setattr(registry.config.settings.scraping, "max_retries", 0)
+    create = registry.create
+
+    def unthrottled(*args: object, **kwargs: object) -> object:
+        extractor = create(*args, **kwargs)  # type: ignore[arg-type]
+        extractor._sleep = lambda _seconds: None  # type: ignore[attr-defined]
+        return extractor
+
+    monkeypatch.setattr(registry, "create", unthrottled)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("keywords") == query_text:
+            return httpx.Response(500, text="search failed")
+        return httpx.Response(200, text=phenom_page(search_ddo([], 0)))
+
+    lines: list[str] = []
+    sink = logger.add(lines.append, serialize=True, level="DEBUG")
+    try:
+        result = CandidateCollectionRunner(
+            registry, gold_storage=GoldStorage(tmp_path / "gold")
+        ).run(client=httpx.Client(transport=httpx.MockTransport(handler)), run_id="watch-query")
+    finally:
+        logger.remove(sink)
+
+    queries = result.outcomes[0].queries
+    assert [query.query_name for query in queries][-1] == query_name
+    assert not queries[-1].succeeded
+    log = "\n".join(lines)
+    assert watchlist_label(query_name) in log  # the failed watchlist search is still visible
+    assert query_name not in log
+    for form in (query_text, quote_plus(query_text), quote(query_text)):
+        assert form.casefold() not in log.casefold()  # raw, or as the GET URL encodes it
+    # The private run summary keeps the real query.
+    latest = GoldStorage(tmp_path / "gold").load("collection/latest")
+    assert latest["targets"][0]["queries"][-1]["query"] == query_text

@@ -125,6 +125,57 @@ def test_salary_raw_period_annualizes_structured_amounts() -> None:
     assert normalized.salary.pay_period == PayPeriod.YEARLY
 
 
+def test_hourly_salary_keeps_posted_amounts_and_period() -> None:
+    posting = posting_for_normalization()
+    posting.salary = SalaryInfo(raw_text="$20 an hour")
+
+    salary = JobPostingNormalizer().normalize(posting).salary
+
+    assert salary.posted_min_amount == 20
+    assert salary.posted_max_amount == 20
+    assert salary.posted_pay_period == PayPeriod.HOURLY
+    assert salary.min_amount == 41600
+    assert salary.pay_period == PayPeriod.YEARLY
+
+
+def test_monthly_salary_keeps_posted_amounts() -> None:
+    posting = posting_for_normalization()
+    posting.salary = SalaryInfo(raw_text="$5,000 - $6,000 per month")
+
+    salary = JobPostingNormalizer().normalize(posting).salary
+
+    assert (salary.posted_min_amount, salary.posted_max_amount) == (5000, 6000)
+    assert salary.posted_pay_period == PayPeriod.MONTHLY
+    assert (salary.min_amount, salary.max_amount) == (60000, 72000)
+    assert salary.pay_period == PayPeriod.YEARLY
+
+
+def test_salary_without_period_has_null_posted_period() -> None:
+    posting = posting_for_normalization()
+    posting.salary = SalaryInfo(raw_text="$150,000 - $180,000")
+
+    salary = JobPostingNormalizer().normalize(posting).salary
+
+    assert (salary.posted_min_amount, salary.posted_max_amount) == (150000, 180000)
+    assert salary.posted_pay_period is None
+    assert (salary.min_amount, salary.max_amount) == (150000, 180000)
+    assert salary.pay_period == PayPeriod.YEARLY
+
+
+def test_no_salary_has_null_posted_fields() -> None:
+    posting = posting_for_normalization()
+    posting.salary = SalaryInfo()
+
+    salary = JobPostingNormalizer().normalize(posting).salary
+
+    assert salary.posted_min_amount is None
+    assert salary.posted_max_amount is None
+    assert salary.posted_pay_period is None
+    # Unchanged for now; the feed nulls these when no amount is stated (Task 11c).
+    assert salary.currency == "USD"
+    assert salary.pay_period == PayPeriod.YEARLY
+
+
 def test_company_suffix_and_remote_only_location_are_normalized_safely() -> None:
     posting = posting_for_normalization()
     posting.company.name = "Example Analytics, Inc."
@@ -163,6 +214,10 @@ def test_normalization_is_idempotent_and_preserves_raw_record() -> None:
 
     assert second == first
     assert second.raw == posting.raw
+    assert (first.salary.posted_min_amount, first.salary.posted_pay_period) == (
+        70,
+        PayPeriod.HOURLY,
+    )
 
 
 def _skills_for(text: str, title: str = "Software Engineer") -> list[str]:

@@ -240,7 +240,11 @@ class BronzeToSilverRunner:
                         stats.duplicates_marked += 1
                     else:
                         duplicate_hash = posting.metadata.duplicate_hash
-                        if duplicate_hash:
+                        # A superseded record is retired by _merge_existing below; like at
+                        # run start (_duplicate_owners), it never owns a hash, so the result
+                        # does not depend on the order snapshots are replayed in.
+                        superseded = previous is not None and previous.metadata.superseded_by
+                        if duplicate_hash and not superseded:
                             duplicate_owners[duplicate_hash] = job_id
 
                     posting = self._merge_existing(posting, previous)
@@ -500,13 +504,14 @@ class BronzeToSilverRunner:
         return f"{snapshot.source_name}/{label}/{Path(snapshot.relative_path).name}"
 
     def _stamp_target(self, posting: JobPosting, target_name: str) -> JobPosting:
-        """Copy the routed target's cohort, watchlist flag and collection mode onto the posting.
+        """Copy the routed target's name, cohort, watchlist flag and collection mode onto it.
 
-        Neither field feeds content_hash, duplicate_hash or the semantic signature, so a
+        None of these feeds content_hash, duplicate_hash or the semantic signature, so a
         newly stamped field rewrites a Silver file once without counting as an update.
         """
         metadata = posting.metadata.model_copy(
             update={
+                "target": target_name,
                 "cohort": self.registry.cohort_for(target_name),
                 "watchlist": self.registry.is_watchlist(target_name),
                 "collection_mode": (
@@ -550,6 +555,14 @@ class BronzeToSilverRunner:
             # old Bronze version must not flip it back (the lifecycle reactivates a
             # posting it sees again).
             status_update = {"status": PostingStatus.REMOVED, "is_active": False}
+        if previous.metadata.superseded_by is not None:
+            # Likewise a record the lifecycle superseded after a title or location edit:
+            # replaying its pre-edit Bronze version every run must keep it retired.
+            status_update = {
+                "status": PostingStatus.DUPLICATE,
+                "is_active": False,
+                "superseded_by": previous.metadata.superseded_by,
+            }
         metadata = posting.metadata.model_copy(
             update={
                 **status_update,

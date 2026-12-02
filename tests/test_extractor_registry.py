@@ -474,6 +474,14 @@ def test_no_watchlist_cohort_in_repo_config() -> None:
     ]
     assert offenders == []
     assert not (config_dir / "watchlist.yaml").exists()
+    # Watchlist queries describe the jobs the owner looks for: they live only in jmip-data.
+    query_list = re.compile(r"^\s*queries\s*:", re.MULTILINE)
+    with_queries = [
+        path.relative_to(config_dir).as_posix()
+        for path in sorted(config_dir.rglob("watchlist.yaml"))
+        if query_list.search(path.read_text(encoding="utf-8", errors="ignore"))
+    ]
+    assert with_queries == []
 
 
 @pytest.mark.parametrize(
@@ -548,3 +556,121 @@ def test_watchlist_name_clash_and_yaml_errors_never_quote_entries(
         _ = Config().watchlist_targets
     assert "examplewatch" not in str(yaml_error.value)
     assert "example-watch-co" not in str(yaml_error.value)
+
+
+# Watchlist-only queries (refocus Part D, Task 11d): extra searches from the private watchlist
+# file that run only on watchlist-only targets of queried sources.
+
+WATCH_WORKDAY = {
+    "name": "example-watch-workday",
+    "source": "workday",
+    "company_name": "Example Watch Co",
+    "host": "https://examplewatch.wd1.myworkdayjobs.com",
+    "tenant": "examplewatch",
+    "site": "careers",
+}
+
+
+def test_watchlist_queries_parse_and_reject_targets_field(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from utils.config import WatchlistConfig, WatchlistError, parse_watchlist
+
+    parsed = parse_watchlist(
+        {
+            "targets": [WATCH_WORKDAY],
+            "queries": [
+                {"name": "part-time", "query": "Part Time"},
+                {"name": "lab", "query": "Research Assistant", "location": "Remote"},
+            ],
+        }
+    )
+    assert isinstance(parsed, WatchlistConfig)
+    assert [query.name for query in parsed.queries] == ["part-time", "lab"]
+    assert parsed.queries[1].location == "Remote"
+    assert parse_watchlist({"targets": [WATCH_WORKDAY]}).queries == []
+
+    with pytest.raises(WatchlistError) as caught:
+        parse_watchlist(
+            {
+                "targets": [WATCH_WORKDAY],
+                "queries": [
+                    {"name": "part-time", "query": "Part Time"},
+                    {"name": "examplewatchquery", "query": "Watch Phrase", "targets": ["x"]},
+                ],
+            }
+        )
+    message = str(caught.value)
+    assert "queries.1" in message and "targets" in message
+    assert "examplewatchquery" not in message and "Watch Phrase" not in message
+
+    with pytest.raises(WatchlistError) as unknown_field:
+        parse_watchlist({"queries": [{"name": "q", "query": "Watch Phrase", "extra": "x"}]})
+    assert "queries.0" in str(unknown_field.value)
+    assert "Watch Phrase" not in str(unknown_field.value)
+
+    # The same rules hold when the private file is read through Config.
+    data_dir = tmp_path / "jmip-data"
+    write_yaml(
+        data_dir / "config" / "watchlist.yaml",
+        {"targets": [WATCH_WORKDAY], "queries": [{"name": "part-time", "query": "Part Time"}]},
+    )
+    monkeypatch.setenv("JMIP_PIPELINE_DATA_DIR", str(data_dir))
+    loaded = Config().watchlist_targets
+    assert [query.query for query in loaded.queries] == ["Part Time"]
+    registry = ExtractorRegistry(
+        targets=configured_targets(),
+        bronze_storage=BronzeStorage(tmp_path / "bronze"),
+        checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+    )
+    assert [query.name for query in registry.watchlist_queries] == ["part-time"]
+
+
+def test_watchlist_query_name_clash_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from utils.config import WatchlistError, parse_watchlist, watchlist_label
+
+    market = [query.name for query in Config().collection.queries]
+    assert "data" in market
+    clashing = {
+        "targets": [WATCH_WORKDAY],
+        "queries": [
+            {"name": "part-time", "query": "Part Time"},
+            {"name": "DATA", "query": "Examplewatch Phrase"},
+        ],
+    }
+    with pytest.raises(WatchlistError) as caught:
+        parse_watchlist(clashing, market_query_names=market)
+    message = str(caught.value)
+    assert "queries.1" in message
+    assert "DATA" not in message and "Examplewatch Phrase" not in message
+
+    repeated = {"queries": [{"name": "lab", "query": "One"}, {"name": "Lab", "query": "Two"}]}
+    with pytest.raises(WatchlistError) as twice:
+        parse_watchlist(repeated)
+    assert "queries.1" in str(twice.value)
+    assert "Lab" not in str(twice.value) and "Two" not in str(twice.value)
+
+    data_dir = tmp_path / "jmip-data"
+    write_yaml(data_dir / "config" / "watchlist.yaml", clashing)
+    monkeypatch.setenv("JMIP_PIPELINE_DATA_DIR", str(data_dir))
+    with pytest.raises(ConfigError) as config_error:
+        _ = Config().watchlist_targets
+    assert "queries.1" in str(config_error.value)
+    assert "Examplewatch Phrase" not in str(config_error.value)
+    assert "DATA" not in str(config_error.value)
+
+    # Query log names: a label for a watchlist query, the name for a market query.
+    write_yaml(
+        data_dir / "config" / "watchlist.yaml",
+        {"targets": [WATCH_WORKDAY], "queries": [{"name": "part-time", "query": "Part Time"}]},
+    )
+    registry = ExtractorRegistry(
+        targets=configured_targets(),
+        bronze_storage=BronzeStorage(tmp_path / "bronze"),
+        checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+    )
+    target = "example-watch-workday"
+    assert registry.query_log_name(target, "part-time") == watchlist_label("part-time")
+    assert registry.query_log_name(target, "data") == "data"
