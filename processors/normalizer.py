@@ -141,31 +141,20 @@ class JobPostingNormalizer:
             country_source = "matched" if country else None
 
         if raw and (city is None or region is None):
-            geographic = self._remove_workplace_terms(raw, config)
-            parts = [part.strip() for part in geographic.split(",") if part.strip()]
-            if len(parts) >= 2:
-                final_country = self._country_token(parts[-1])
-                if final_country is not None:
-                    if country is None:
-                        country, country_source = final_country, "matched"
-                    city = city or parts[0]
-                    if len(parts) >= 3:
-                        region = region or parts[1]
-                else:
-                    city = city or parts[0]
-                    region = region or parts[1]
-            elif len(parts) == 1 and not self._only_workplace_term(parts[0], config):
-                single_country = self._country_token(parts[0])
-                if single_country is not None:
-                    if country is None:
-                        country, country_source = single_country, "matched"
-                else:
-                    city = city or parts[0]
+            parsed_city, parsed_region, parts_country = self._parse_location_parts(raw, config)
+            if parts_country is not None and country is None:
+                country, country_source = parts_country, "matched"
+            city = city or parsed_city
+            region = region or parsed_region
 
         if country is None and region is not None:
             subdivision_country = self._region_country(city, region)
             if subdivision_country is not None:
                 country, country_source = subdivision_country, "matched"
+        if country is None and location.office_locations:
+            office_country = self._office_country(location.office_locations, config)
+            if office_country is not None:
+                country, country_source = office_country, "matched"
         if country is None and (city or region):
             country = self._optional_clean_text(config.get("default_country"))
             country_source = "default" if country else None
@@ -179,6 +168,44 @@ class JobPostingNormalizer:
                 "workplace_type": workplace_type,
             }
         )
+
+    def _parse_location_parts(
+        self, text: str, config: Mapping[str, Any]
+    ) -> tuple[str | None, str | None, str | None]:
+        """Split location text into (city, region, country named by its last part)."""
+        geographic = self._remove_workplace_terms(text, config)
+        parts = [part.strip() for part in geographic.split(",") if part.strip()]
+        city: str | None = None
+        region: str | None = None
+        country: str | None = None
+        if len(parts) >= 2:
+            country = self._country_token(parts[-1])
+            city = parts[0]
+            if country is None:
+                region = parts[1]
+            elif len(parts) >= 3:
+                region = parts[1]
+        elif len(parts) == 1 and not self._only_workplace_term(parts[0], config):
+            country = self._country_token(parts[0])
+            if country is None:
+                city = parts[0]
+        return city, region, country
+
+    def _office_country(self, offices: list[str], config: Mapping[str, Any]) -> str | None:
+        """Return the one country every office text resolves to, else None."""
+        countries: set[str] = set()
+        for office in offices:
+            text = self._optional_clean_text(office)
+            if not text:
+                continue
+            city, region, parts_country = self._parse_location_parts(text, config)
+            country = self._country_in_text(text, config) or parts_country
+            if country is None and region is not None:
+                country = self._region_country(city, region)
+            if country is None:
+                return None
+            countries.add(country)
+        return next(iter(countries)) if len(countries) == 1 else None
 
     def _country_lookup(self) -> dict[str, str]:
         """Return every configured country form (casefolded) mapped to its canonical name."""
@@ -433,9 +460,14 @@ class JobPostingNormalizer:
             *cls._strings(config.get("remote_keywords")),
             *cls._strings(config.get("hybrid_keywords")),
         ]
+        onsite = {keyword.casefold() for keyword in cls._strings(config.get("onsite_keywords"))}
+        keywords.extend(onsite)
         for keyword in sorted(keywords, key=len, reverse=True):
-            cleaned = re.sub(re.escape(keyword), "", cleaned, flags=re.IGNORECASE)
-        return cleaned.strip(" ,-()")
+            pattern = re.escape(keyword)
+            if keyword.casefold() in onsite:
+                pattern = rf"(?<!\w){pattern}(?!\w)"
+            cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE)
+        return cleaned.strip(" ,-();/|")
 
     @classmethod
     def _only_workplace_term(cls, value: str, config: Mapping[str, Any]) -> bool:

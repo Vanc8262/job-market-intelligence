@@ -88,7 +88,7 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | Path | Role |
 | --- | --- |
 | `extractors/` | One adapter per ATS family → canonical `JobPosting` (`models/job_posting.py`). Lever joins `descriptionPlain` + `lists` + `additionalPlain` and fills qualifications. |
-| `processors/normalizer.py` | Silver normalization: skills (`config/skills.yaml`, with `ambiguous` rules for R, C, Go, Excel…), titles and role families (`config/titles.yaml` `family_rules`), locations, salary. `skills_in_text()` is the shared skill matcher. |
+| `processors/normalizer.py` | Silver normalization: skills (`config/skills.yaml`, with `ambiguous` rules for R, C, Go, Excel…), titles and role families (`config/titles.yaml` `family_rules`), locations (country from the text, a stated field, or a Greenhouse office list that agrees on one country), salary. `skills_in_text()` is the shared skill matcher. |
 | `pipeline/` | Collection, processing, lifecycle, data-quality gateway. `board_health.py` counts straight 404 runs per board and disables dead boards (`gold/collection/board_health.json`). |
 | `config/collection.yaml` | Census vs queried sources, technical families, the nine market queries, per-target caps, `disable_after_404s`, industries. |
 | `processors/market.py` | `is_us_market()`: canonical "United States" with a stated or matched (not defaulted) country; used by `check_board.py`. |

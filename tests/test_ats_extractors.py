@@ -7,6 +7,7 @@ import httpx
 
 from extractors import AshbyExtractor, LeverExtractor, WorkdayExtractor
 from models.job_posting import EmploymentType, PayPeriod, WorkplaceType
+from processors import JobPostingNormalizer
 from storage import BronzeStorage
 
 
@@ -233,6 +234,40 @@ def test_workday_extracts_detail_and_saves_bronze(tmp_path: Path) -> None:
     assert posting.employment_type == EmploymentType.FULL_TIME
     assert posting.location.workplace_type == WorkplaceType.HYBRID
     assert posting.description.clean_text == "Build statistical models."
+
+
+def _workday_country(info: dict) -> tuple[str | None, str | None]:
+    extractor = WorkdayExtractor(
+        "https://acme.wd5.myworkdayjobs.com", "acme", "External", company_name="Example Corp"
+    )
+    posting = extractor.parse_job(
+        {
+            "externalPath": "/job/x/R-9",
+            "jobPostingInfo": {"title": "Analyst", "jobReqId": "R-9", **info},
+        }
+    )
+    location = JobPostingNormalizer().normalize(posting).location
+    return location.country, location.country_source
+
+
+def test_workday_reads_country_from_descriptor_object() -> None:
+    assert _workday_country(
+        {"location": "Guatemala City", "country": {"descriptor": "Guatemala", "id": "x"}}
+    ) == ("Guatemala", "stated")
+    assert _workday_country(
+        {"location": "Wilmington", "country": {"descriptor": "United States of America"}}
+    ) == ("United States", "stated")
+
+
+def test_workday_location_country_wins_and_empty_descriptor_is_ignored() -> None:
+    both = {
+        "location": "Tokyo",
+        "locationCountry": "Japan",
+        "country": {"descriptor": "Guatemala"},
+    }
+    assert _workday_country(both) == ("Japan", "stated")
+    assert _workday_country({"location": "Remote", "country": {"descriptor": " "}})[0] is None
+    assert _workday_country({"location": "Remote", "country": "Guatemala"})[0] is None
 
 
 def test_workday_rejects_non_https_host() -> None:

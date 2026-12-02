@@ -65,6 +65,7 @@ class DataQualityResult:
     output_paths: dict[str, Path] = field(default_factory=dict)
     bayesian: dict[str, object] | None = None
     decision_basis: str = "rules"
+    excluded_watchlist: int = 0
 
     @property
     def failed_metrics(self) -> list[QualityMetric]:
@@ -84,6 +85,7 @@ class DataQualityResult:
             "metrics": [metric.summary() for metric in self.metrics],
             "failed_metrics": [metric.name for metric in self.failed_metrics],
             "invalid_record_errors": self.invalid_record_errors,
+            "excluded_watchlist": self.excluded_watchlist,
             "decision_basis": self.decision_basis,
             "bayesian": self.bayesian,
         }
@@ -117,8 +119,14 @@ class DataQualityGateway:
         active_run_id = run_id or uuid4().hex
         built_at = generated_at or datetime.now(UTC)
         records, total, errors = self._load_silver()
-        market_records = [record for record in records if self._is_market_record(record)]
-        duplicates = sum(record.metadata.status == PostingStatus.DUPLICATE for record in records)
+        # Watchlist employers are collected for the feed but are not part of the market, so
+        # they leave every coverage metric, the duplicate share and the per-employer groups.
+        scored = [record for record in records if not record.metadata.watchlist]
+        excluded_watchlist = sum(
+            1 for record in records if record.metadata.watchlist and self._is_market_record(record)
+        )
+        market_records = [record for record in scored if self._is_market_record(record)]
+        duplicates = sum(record.metadata.status == PostingStatus.DUPLICATE for record in scored)
         operational = collection_summary or self._latest_collection_summary()
         thresholds = self.quality.thresholds
 
@@ -235,6 +243,7 @@ class DataQualityGateway:
             invalid_record_errors=errors,
             bayesian=bayesian,
             decision_basis="bayesian" if enforce else "rules",
+            excluded_watchlist=excluded_watchlist,
         )
         summary = result.summary()
         run_path = self.gold_storage.save(f"data_quality/runs/{active_run_id}", summary)

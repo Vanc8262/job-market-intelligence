@@ -969,6 +969,7 @@ class LocationsConfig(BaseModel):
     default_country: str | None = "United States"
     remote_keywords: list[str] = Field(default_factory=list)
     hybrid_keywords: list[str] = Field(default_factory=list)
+    onsite_keywords: list[str] = Field(default_factory=list)
     regions: dict[str, list[str]] = Field(default_factory=dict)
     major_markets: list[str] = Field(default_factory=list)
     country_aliases: dict[str, list[str]] = Field(default_factory=dict)

@@ -311,6 +311,11 @@ From the job-search-agent Task 5 fact-finding report
   names no country (for example only "Remote" or "Hybrid"). About 8% of active postings on
   2026-11-28. The value is the canonical English name from `config/locations.yaml`
   (`United States`), not an ISO-2 code.
+  *2026-12-02 (after run #44 failed the gate at 71% known country):* country is read from
+  more source evidence, never guessed. Workday's own `country` field counts as stated.
+  A Greenhouse posting whose location names no country ("Hybrid", "Distributed",
+  "In-Office") takes its country from the posting's office list when every office is in the
+  same country (`country_source: matched`); offices in several countries leave it unknown (null, or `default` when the text names a city).
 - **Stable posting id.** `job_id` hashes the title and location text
   (`utils/hashing.py` `generate_job_id`), so a board editing either creates a new `job_id`.
   The lifecycle never moves its entry to the new id, so the old Silver record stays active

@@ -140,6 +140,17 @@ class WorkdayExtractor(PublicATSExtractor):
             raise ATSResponseError("Workday detail response must be an object")
         return dict(payload)
 
+    @classmethod
+    def _stated_country(cls, info: dict[str, Any]) -> str | None:
+        """Country from `locationCountry`, else from the `country.descriptor` object."""
+        stated = cls._optional_text(info.get("locationCountry"))
+        if stated:
+            return stated
+        country = info.get("country")
+        if isinstance(country, dict):
+            return cls._optional_text(country.get("descriptor"))
+        return None
+
     def parse_job(self, raw_job: dict[str, Any]) -> JobPosting:
         """Convert a Workday CXS detail payload into the canonical model."""
         info_value = raw_job.get("jobPostingInfo")
@@ -185,7 +196,7 @@ class WorkdayExtractor(PublicATSExtractor):
             position=PositionInfo(title=title, family=department),
             location=LocationInfo(
                 raw=location,
-                country=self._optional_text(info.get("locationCountry")),
+                country=self._stated_country(info),
                 workplace_type=self._workplace_type(workplace),
             ),
             employment_type=self._employment_type(employment),

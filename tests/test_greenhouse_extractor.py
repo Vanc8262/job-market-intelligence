@@ -148,3 +148,40 @@ def test_unknown_search_filter_fails_fast() -> None:
         assert "unsupported" in str(exc).casefold()
     else:
         raise AssertionError("unknown Greenhouse filters must be rejected")
+
+
+def test_parse_job_collects_office_locations_in_order_without_duplicates() -> None:
+    client = httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(500)))
+    extractor = GreenhouseExtractor("acme", company_name="Example Corp", client=client)
+    job = greenhouse_job()
+    job["location"] = {"name": "Hybrid"}
+    job["offices"] = [
+        {"name": "Austin, TX", "location": "Austin, TX, United States"},
+        {"name": "Seattle, WA", "location": None},
+        {"name": "Austin, TX", "location": "Austin, TX, United States"},
+        {"name": "", "location": ""},
+        {"name": "Lisbon, Portugal", "location": "Lisboa, Lisboa, Portugal"},
+    ]
+
+    posting = extractor.parse_job(job)
+
+    assert posting.location.office_locations == [
+        "Austin, TX, United States",
+        "Seattle, WA",
+        "Lisboa, Lisboa, Portugal",
+    ]
+
+
+def test_office_locations_do_not_change_identity_hashes() -> None:
+    client = httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(500)))
+    extractor = GreenhouseExtractor("acme", company_name="Example Corp", client=client)
+    with_offices = greenhouse_job()
+    without_offices = greenhouse_job()
+    without_offices["offices"] = []
+
+    first = extractor.parse_job(with_offices)
+    second = extractor.parse_job(without_offices)
+
+    assert first.metadata.job_id == second.metadata.job_id
+    assert first.metadata.content_hash == second.metadata.content_hash
+    assert first.metadata.duplicate_hash == second.metadata.duplicate_hash

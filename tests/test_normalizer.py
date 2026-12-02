@@ -491,3 +491,99 @@ def test_preferred_and_configured_market_region_codes_still_match() -> None:
     # IL is ambiguous (Israel); "Chicago, IL" is a configured major market.
     assert (chicago.country, chicago.country_source) == ("United States", "matched")
     assert (seattle.country, seattle.country_source) == ("United States", "matched")
+
+
+@pytest.mark.parametrize(
+    ("raw", "offices", "country"),
+    [
+        (
+            "Hybrid",
+            ["Austin, TX, United States", "Denver, Colorado, United States"],
+            "United States",
+        ),
+        ("Distributed", ["München, Bayern, Germany", "Remote Germany"], "Germany"),
+        ("Distributed; Hybrid", ["Austin, TX", "Seattle, WA"], "United States"),
+    ],
+)
+def test_country_comes_from_office_list_when_text_names_none(
+    raw: str, offices: list[str], country: str
+) -> None:
+    location = _location_for(LocationInfo(raw=raw, office_locations=offices))
+
+    assert location.country == country
+    assert location.country_source == "matched"
+    assert location.city is None
+    assert location.region is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "offices"),
+    [
+        ("Hybrid", ["Austin, TX, United States", "Lisboa, Lisboa, Portugal"]),
+        ("Hybrid", ["Atlantis Office"]),
+        ("Hybrid", ["Austin, TX, United States", "Atlantis Office"]),
+        ("Hybrid", []),
+        ("In-Office", []),
+    ],
+)
+def test_ambiguous_or_missing_office_evidence_leaves_country_null(
+    raw: str, offices: list[str]
+) -> None:
+    location = _location_for(LocationInfo(raw=raw, office_locations=offices))
+
+    assert location.country is None
+    assert location.country_source is None
+    assert location.city is None
+
+
+def test_raw_text_country_wins_over_disagreeing_offices() -> None:
+    location = _location_for(
+        LocationInfo(raw="Austin, TX", office_locations=["Lisboa, Lisboa, Portugal"])
+    )
+
+    assert location.country == "United States"
+    assert location.country_source == "matched"
+
+
+@pytest.mark.parametrize("raw", ["In-Office", "On-site", "Onsite", "Office-based", "In office"])
+def test_onsite_words_are_workplace_words_not_places(raw: str) -> None:
+    location = _location_for(LocationInfo(raw=raw))
+
+    assert location.city is None
+    assert location.country is None
+    assert location.workplace_type == WorkplaceType.ONSITE
+
+
+def test_onsite_word_inside_a_place_name_is_kept() -> None:
+    location = _location_for(LocationInfo(raw="Austin office"))
+
+    assert location.city == "Austin office"
+
+
+def test_separator_only_leftovers_are_workplace_words() -> None:
+    location = _location_for(LocationInfo(raw="Distributed; Hybrid"))
+
+    assert location.city is None
+    assert location.workplace_type == WorkplaceType.HYBRID
+
+
+def test_office_locations_do_not_change_identity_hashes() -> None:
+    plain = posting_for_normalization()
+    plain.location = LocationInfo(raw="Hybrid")
+    with_offices = plain.model_copy(deep=True)
+    with_offices.location = LocationInfo(raw="Hybrid", office_locations=["Austin, TX"])
+
+    first = JobPostingNormalizer().normalize(plain).with_derived_metadata()
+    second = JobPostingNormalizer().normalize(with_offices).with_derived_metadata()
+
+    assert first.metadata.job_id
+    assert first.metadata.content_hash
+    assert first.metadata.duplicate_hash
+    assert first.metadata.job_id == second.metadata.job_id
+    assert first.metadata.content_hash == second.metadata.content_hash
+    assert first.metadata.duplicate_hash == second.metadata.duplicate_hash
+
+
+@pytest.mark.parametrize("raw", ["Austin office", "Zürich office"])
+def test_places_ending_in_onsite_lookalikes_keep_their_city(raw: str) -> None:
+    assert _location_for(LocationInfo(raw=raw)).city == raw

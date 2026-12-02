@@ -501,3 +501,54 @@ def test_job_search_preferences_shape_relevance(tmp_path: Path) -> None:
     assert full_time["employment_preferred"] is False
     assert full_time["score_cap_reason"] == "non_preferred_employment_type"
     assert full_time["score"] == 79
+
+
+def test_watchlist_postings_stay_out_of_market_summaries(tmp_path: Path) -> None:
+    runner, silver, gold = build_runner(tmp_path)
+    for name in ("one", "two"):
+        silver.save(
+            f"fixture/{name}",
+            posting(
+                name,
+                title="Data Engineer",
+                normalized_title="Data Engineer",
+                family="data_engineering",
+                employer="Example Data",
+                location="Remote - United States",
+                region="United States",
+                workplace=WorkplaceType.REMOTE,
+                skills=["Python", "SQL"],
+                salary=(100_000, 140_000),
+            ),
+        )
+    watched = posting(
+        "watched",
+        title="Quantum Widget Wrangler",
+        normalized_title="Quantum Widget Wrangler",
+        family="widgets",
+        employer="Example Watch Co",
+        location="Reykjavik",
+        region="Iceland",
+        workplace=WorkplaceType.ONSITE,
+        skills=["Zymurgy"],
+        salary=(900_000, 990_000),
+    )
+    watched.metadata.watchlist = True
+    silver.save("fixture/watched", watched)
+
+    result = runner.run(run_id="gold-test", generated_at=datetime(2026, 8, 25, tzinfo=UTC))
+
+    for name in ("skills", "titles", "employers", "locations", "salaries"):
+        text = json.dumps(gold.load(f"{name}/summary"))
+        for marker in ("Zymurgy", "Quantum Widget", "Example Watch Co", "Reykjavik", "990000"):
+            assert marker not in text, (name, marker)
+    opportunities = gold.load("current_opportunities/mart")["opportunities"]
+    assert "watched" in {row["job_id"] for row in opportunities}
+    ranked = gold.load("resume_relevance/summary")["ranked_postings"]
+    assert "watched" in {row["job_id"] for row in ranked}
+    manifest = gold.load("manifest/latest")
+    assert manifest["excluded_watchlist"] == 1
+    assert manifest["market_records"] == 2
+    assert manifest["records_analyzed"] == 3
+    assert result.summary()["excluded_watchlist"] == 1
+    assert result.summary()["market_records"] == 2
