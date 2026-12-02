@@ -46,6 +46,8 @@ class SilverToGoldResult:
     input_fingerprint: str
     outputs: dict[str, Path]
     failures: list[GoldBuildFailure] = field(default_factory=list)
+    market_records: int = 0
+    excluded_watchlist: int = 0
 
     @property
     def failed(self) -> int:
@@ -60,6 +62,8 @@ class SilverToGoldResult:
             "silver_records_found": self.silver_records_found,
             "records_analyzed": self.records_analyzed,
             "excluded_inactive": self.excluded_inactive,
+            "market_records": self.market_records,
+            "excluded_watchlist": self.excluded_watchlist,
             "input_fingerprint": self.input_fingerprint,
             "outputs": {name: str(path) for name, path in self.outputs.items()},
             "failed": self.failed,
@@ -112,6 +116,10 @@ class SilverToGoldRunner:
             record for record in records if include_inactive or self._is_market_record(record)
         ]
         excluded_inactive = len(records) - len(analyzed)
+        # Watchlist employers are collected for the feed and the per-posting views, but they
+        # are not part of the market, so the five market summaries leave them out.
+        market = [record for record in analyzed if not record.metadata.watchlist]
+        excluded_watchlist = len(analyzed) - len(market)
         fingerprint = self._input_fingerprint(analyzed)
         context: dict[str, object] = {
             "run_id": active_run_id,
@@ -120,6 +128,8 @@ class SilverToGoldRunner:
             "silver_records_found": total_found,
             "records_analyzed": len(analyzed),
             "excluded_inactive": excluded_inactive,
+            "market_records": len(market),
+            "excluded_watchlist": excluded_watchlist,
             "invalid_silver_records": len(failures),
         }
 
@@ -138,11 +148,11 @@ class SilverToGoldRunner:
             str(row["job_id"]): self._number(row["score"]) for row in relevance_rows
         }
         payloads: dict[str, dict[str, object]] = {
-            "skills": self._skills_summary(analyzed, context),
-            "titles": self._titles_summary(analyzed, relevance_by_job, context),
-            "employers": self._employers_summary(analyzed, relevance_by_job, context),
-            "locations": self._locations_summary(analyzed, context),
-            "salaries": self._salaries_summary(analyzed, context),
+            "skills": self._skills_summary(market, context),
+            "titles": self._titles_summary(market, relevance_by_job, context),
+            "employers": self._employers_summary(market, relevance_by_job, context),
+            "locations": self._locations_summary(market, context),
+            "salaries": self._salaries_summary(market, context),
             "resume_relevance": resume_summary,
             "current_opportunities": self._current_opportunities_mart(
                 analyzed,
@@ -195,6 +205,8 @@ class SilverToGoldRunner:
             input_fingerprint=fingerprint,
             outputs=outputs,
             failures=failures,
+            market_records=len(market),
+            excluded_watchlist=excluded_watchlist,
         )
 
     def _load_silver(self) -> tuple[list[JobPosting], int, list[GoldBuildFailure]]:

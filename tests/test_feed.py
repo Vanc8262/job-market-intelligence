@@ -638,3 +638,17 @@ def test_requirement_kind_is_shared_with_the_feed_line() -> None:
     hints = get_type_hints(Requirement)
     assert hints["kind"] is RequirementKind
     assert FeedRequirementLine.model_fields["kind"].annotation is RequirementKind
+
+
+def test_watchlist_postings_are_still_written_to_the_feed(tmp_path: Path) -> None:
+    watched = silver("w1", target="example-watch-board")
+    watched.metadata.watchlist = True
+    result = build(
+        [silver("a1"), watched],
+        tmp_path,
+        summary(("example-greenhouse", True), ("example-watch-board", True)),
+    )
+
+    assert [line["job_id"] for line in lines(tmp_path, "example-watch-board")] == ["w1"]
+    assert [line["job_id"] for line in lines(tmp_path)] == ["a1"]
+    assert result.failures == []

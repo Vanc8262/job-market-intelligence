@@ -558,3 +558,33 @@ def test_quality_gateway_leaves_skipped_fetches_out_of_the_failure_rate(
     metric = {metric.name: metric for metric in result.metrics}["extraction_failure_rate"]
     assert metric.numerator == 0
     assert metric.denominator == 1 + 2 + 6 - 4
+
+
+def test_watchlist_postings_leave_the_quality_gate(tmp_path: Path) -> None:
+    gateway, silver, _ = build_quality_gateway(tmp_path)
+    with_thresholds(gateway, known_country_coverage=1.0, description_coverage=1.0)
+    for index in range(2):
+        silver.save(f"fixture/job-{index}", quality_posting(f"job-{index}"))
+    watched = quality_posting("watched")
+    watched.company = CompanyInfo(name="Example Watch Co", normalized_name="example watch co")
+    watched.location.country = None
+    watched.location.country_source = None
+    watched.description = DescriptionInfo(clean_text="")
+    watched.metadata.watchlist = True
+    silver.save("fixture/watched", watched)
+    watched_duplicate = quality_posting("watched-dup")
+    watched_duplicate.metadata.status = PostingStatus.DUPLICATE
+    watched_duplicate.metadata.watchlist = True
+    silver.save("fixture/watched-dup", watched_duplicate)
+
+    result = gateway.run(collection_summary=collection_summary())
+
+    metrics = {item.name: item for item in result.metrics}
+    assert metrics["known_country_coverage"].value == 1.0
+    assert metrics["description_coverage"].value == 1.0
+    assert metrics["duplicate_share"].numerator == 0
+    assert metrics["duplicate_share"].denominator == 2
+    assert result.passed is True
+    assert result.summary()["excluded_watchlist"] == 2
+    assert result.bayesian is not None
+    assert "example watch co" not in json.dumps(result.bayesian).lower()
