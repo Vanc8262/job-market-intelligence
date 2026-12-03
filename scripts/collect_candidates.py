@@ -52,6 +52,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Stop after Bronze collection without rebuilding Silver and Gold",
     )
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        help="Collect only local targets (laptop run); implies --skip-downstream",
+    )
     return parser
 
 
@@ -64,10 +69,13 @@ def main(argv: list[str] | None = None) -> int:
         query_names=args.query_names,
         target_names=args.targets,
         per_target_limit=args.limit_per_target,
+        local=args.local,
     )
     output: dict[str, object] = {"collection": collection.summary()}
-    if args.skip_downstream:
+    if args.skip_downstream or args.local:
         print(json.dumps(output, indent=2, sort_keys=True))
+        if args.local:
+            return 1 if collection.targets_failed > 0 else 0
         return 1 if collection.extraction_failure_rate > 0 else 0
 
     selected_targets = [outcome.target_name for outcome in collection.outcomes]

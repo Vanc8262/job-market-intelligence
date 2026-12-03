@@ -1272,3 +1272,190 @@ def test_local_collection_config_defaults_and_rejects_unknown_keys() -> None:
     )
     with pytest.raises(ConfigError, match="local_collection"):
         validate_collection_sources(unknown, config.sources)
+
+
+# Local mode (`--local`): only local targets, no clock limits, everything under collection/local.
+
+
+def local_run(
+    tmp_path: Path, registry: ExtractorRegistry, boards: TimedBoards, **kwargs: object
+) -> tuple[dict[str, object], GoldStorage]:
+    gold = GoldStorage(tmp_path / "gold")
+    runner = CandidateCollectionRunner(registry, gold_storage=gold, clock=boards.clock)
+    result = runner.run(
+        client=httpx.Client(transport=httpx.MockTransport(boards.handler)),
+        run_id="local-run",
+        local=True,
+        **kwargs,  # type: ignore[arg-type]
+    )
+    return result.summary(), gold
+
+
+def timed_local_mix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **timing: dict[str, float]
+) -> tuple[ExtractorRegistry, TimedBoards]:
+    registry, _ = local_mix(tmp_path, monkeypatch)
+    boards = TimedBoards(FakeClock(), {"Software Engineer": ["R-1"]}, **timing)
+    return registry, boards
+
+
+def test_local_mode_collects_only_local_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    summary, gold = local_run(tmp_path, registry, boards)
+
+    assert list(by_target(summary)) == [WATCH_NAME]
+    assert summary["mode"] == "local"
+    assert summary["local_targets"] == []
+    assert set(boards.searches) == {WATCH_TENANT}
+    assert gold.exists("collection/local/latest")
+    assert gold.exists("collection/local/runs/local-run")
+    archived = gold.load("collection/local/runs/local-run")["targets"][0]
+    assert "discovered_references" not in archived
+    assert "discovered_references" in gold.load("collection/local/latest")["targets"][0]
+
+
+def test_market_summary_has_market_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    registry, boards = local_mix(tmp_path, monkeypatch)
+    assert github_run(tmp_path, registry, boards)["mode"] == "market"
+
+
+def test_local_mode_rejects_a_non_local_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    for name in ("example-public-workday", "example-watch-greenhouse", "nonexistent"):
+        with pytest.raises(ValueError, match="local"):
+            local_run(tmp_path, registry, boards, target_names=[name])
+    summary, _ = local_run(tmp_path, registry, boards, target_names=[WATCH_NAME])
+    assert list(by_target(summary)) == [WATCH_NAME]
+
+
+def test_local_mode_with_no_local_targets_writes_an_empty_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = watch_registry(
+        tmp_path,
+        [workday_target("example-public-workday", "examplepublic")],
+        [workday_target(WATCH_NAME, WATCH_TENANT)],
+        monkeypatch,
+    )
+    boards = TimedBoards(FakeClock())
+    summary, gold = local_run(tmp_path, registry, boards)
+
+    assert summary["targets"] == []
+    assert summary["mode"] == "local"
+    assert gold.exists("collection/local/latest")
+    assert boards.searches == {}
+
+
+def test_local_mode_is_not_cut_by_the_clock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Each search takes longer than the whole 95 minute run budget and the 10 minute target
+    # budget; each fetch too. The GitHub run would stop this target after one request.
+    slow = BUDGET.stop_after_minutes * 60 + 1
+    registry, boards = timed_local_mix(
+        tmp_path,
+        monkeypatch,
+        search_seconds={WATCH_TENANT: slow},
+        fetch_seconds={WATCH_TENANT: slow},
+    )
+    summary, _ = local_run(tmp_path, registry, boards)
+
+    watch = by_target(summary)[WATCH_NAME]
+    assert watch["budget_stop"] is None
+    assert boards.searches[WATCH_TENANT] == [*MARKET_QUERIES, "Part Time"]
+    assert boards.fetches[WATCH_TENANT] == ["R-1"]
+    assert summary["budget_skipped_targets"] == []
+    assert watch["outcome"] == "succeeded"
+
+
+def test_local_mode_still_stops_on_throttled_streak(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, searches = throttling_registry(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        registry.config,
+        "_collection",
+        registry.config.collection.model_copy(
+            update={"local_collection": LocalCollectionConfig(sources=["workday"])}
+        ),
+    )
+    summary, _ = local_run(tmp_path, registry, TimedBoards(FakeClock()))
+
+    limit = BUDGET.throttled_request_limit
+    assert searches == {WATCH_NAME: limit}
+    assert by_target(summary)[WATCH_NAME]["budget_stop"] == f"{limit} throttled requests in a row"
+
+
+def test_local_run_writes_only_under_collection_local(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    gold = GoldStorage(tmp_path / "gold")
+    gold.save("collection/latest", {"run_id": "market-run", "targets": []})
+    latest = next((tmp_path / "gold").rglob("latest.json"))
+    before = latest.read_bytes()
+    summary, _ = local_run(tmp_path, registry, boards)
+
+    assert summary["run_id"] == "local-run"
+    assert latest.read_bytes() == before
+    files = sorted(
+        path.relative_to(tmp_path / "gold").as_posix()
+        for path in (tmp_path / "gold").rglob("*")
+        if path.is_file()
+    )
+    assert "collection/latest.json" in files
+    others = [name for name in files if name != "collection/latest.json"]
+    assert others
+    assert all(name.startswith("collection/local/") for name in others)
+    assert "collection/local/board_health.json" in others
+    assert not gold.exists("collection/board_health")
+
+
+def test_local_cli_parses_flag_and_skips_downstream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import collect_candidates
+
+    assert collect_candidates.build_parser().parse_args(["--local"]).local is True
+    assert collect_candidates.build_parser().parse_args([]).local is False
+    seen: dict[str, object] = {}
+
+    class StubRunner:
+        def run(self, **kwargs: object) -> object:
+            seen.update(kwargs)
+
+            class Result:
+                targets_failed = 0
+                extraction_failure_rate = 0.0
+
+                def summary(self) -> dict[str, object]:
+                    return {"mode": "local"}
+
+            return Result()
+
+    class Forbidden:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            raise AssertionError("downstream runner called in local mode")
+
+    monkeypatch.setattr(collect_candidates, "CandidateCollectionRunner", StubRunner)
+    for name in (
+        "BronzeToSilverRunner",
+        "PostingLifecycleRunner",
+        "SilverToGoldRunner",
+        "DataQualityGateway",
+    ):
+        monkeypatch.setattr(collect_candidates, name, Forbidden)
+    monkeypatch.setattr(collect_candidates, "build_configured_feed", Forbidden)
+
+    assert collect_candidates.main(["--local"]) == 0
+    assert seen["local"] is True
+    assert '"mode": "local"' in capsys.readouterr().out
+
+    StubRunner.run = lambda self, **kw: type(  # type: ignore[method-assign, assignment]
+        "R", (), {"targets_failed": 1, "summary": lambda s: {}, "extraction_failure_rate": 0.0}
+    )()
+    assert collect_candidates.main(["--local"]) == 1
