@@ -279,6 +279,8 @@ class CandidateCollectionResult:
     disabled_targets: list[str] = field(default_factory=list)
     # Log names of local targets this run left to the laptop run (never attempted here).
     local_targets: list[str] = field(default_factory=list)
+    # Requests per minute the local run used for every extractor; None outside local mode.
+    request_rate_per_minute: int | None = None
     # "market" for the GitHub run, "local" for the laptop run of local targets.
     mode: str = "market"
 
@@ -400,8 +402,14 @@ class CandidateCollectionResult:
 
     def summary(self) -> dict[str, object]:
         """Return a persisted operational collection summary."""
+        rate = (
+            {"request_rate_per_minute": self.request_rate_per_minute}
+            if self.request_rate_per_minute is not None
+            else {}
+        )
         return {
             "mode": self.mode,
+            **rate,
             "run_id": self.run_id,
             "profile_name": self.profile_name,
             "started_at": self.started_at.isoformat(),
@@ -486,6 +494,7 @@ class CandidateCollectionRunner:
             )
             selected = [name for name in selected if not self.registry.is_local(name)]
         targets = self._ordered_targets(selected, started_at.date())
+        request_rate = self.profile.local_collection.rate_limit_per_minute if local else None
         queried_limit = per_target_limit or self.profile.per_target_limit.queried
         census_limit = per_target_limit or self.profile.per_target_limit.census
         limit = queried_limit
@@ -537,6 +546,7 @@ class CandidateCollectionRunner:
                 full_scope=full_scope,
                 run_started=run_started if watchlist_only else None,
                 clock_limits=not local,
+                request_rate=request_rate,
             )
             outcome = replace(outcome, watchlist_only=watchlist_only)
             if outcome.budget_skipped:
@@ -568,6 +578,7 @@ class CandidateCollectionRunner:
             disabled_targets=health.disabled_targets(targets),
             local_targets=local_targets,
             mode="local" if local else "market",
+            request_rate_per_minute=request_rate,
         )
         summary = result.summary()
         # ``latest`` keeps the per-reference evidence lifecycle reads; the archived run keeps
@@ -696,6 +707,7 @@ class CandidateCollectionRunner:
         full_scope: bool = False,
         run_started: float | None = None,
         clock_limits: bool = True,
+        request_rate: int | None = None,
     ) -> CandidateTargetOutcome:
         """Search and fetch one target; ``run_started`` set applies the watchlist budget."""
         extractor = None
@@ -710,7 +722,9 @@ class CandidateCollectionRunner:
         mode = "census" if census else "queried"
         capped = False
         try:
-            extractor = self.registry.create(target_name, client=client)
+            extractor = self.registry.create(
+                target_name, client=client, request_rate_per_minute=request_rate
+            )
             source_name = extractor.source_name
             if run_started is not None:
                 budget = _WatchlistBudget(

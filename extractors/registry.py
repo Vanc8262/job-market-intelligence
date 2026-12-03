@@ -204,8 +204,12 @@ class ExtractorRegistry:
         *,
         client: httpx.Client | None = None,
         allow_disabled: bool = False,
+        request_rate_per_minute: int | None = None,
     ) -> BaseExtractor:
-        """Construct one configured target with shared storage and checkpoints."""
+        """Construct one configured target with shared storage and checkpoints.
+
+        ``request_rate_per_minute`` replaces the source's own rate (the local run's slower one).
+        """
         target = self._targets_by_name.get(target_name.casefold())
         if target is None:
             raise ExtractorRegistryError(f"Unknown extractor target: {target_name}")
@@ -286,6 +290,8 @@ class ExtractorRegistry:
         else:
             raise ExtractorRegistryError(f"Unsupported extractor source: {target.source}")
 
+        if request_rate_per_minute is not None:
+            extractor.set_request_rate(request_rate_per_minute)
         if target.cohort == WATCHLIST_COHORT:
             extractor.log_label = watchlist_label(target.name)
         log_event(

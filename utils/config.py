@@ -1072,6 +1072,9 @@ class LocalCollectionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     sources: list[str] = Field(default_factory=list)
+    # Requests per minute every extractor of the local run uses instead of its source's own
+    # `rate_limit_per_minute`; None keeps the source rates.
+    rate_limit_per_minute: int | None = Field(default=None, gt=0)
 
 
 class CollectionConfig(BaseModel):
