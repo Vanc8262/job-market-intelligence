@@ -1326,10 +1326,26 @@ def test_local_mode_rejects_a_non_local_target(
 ) -> None:
     registry, boards = timed_local_mix(tmp_path, monkeypatch)
     for name in ("example-public-workday", "example-watch-greenhouse", "nonexistent"):
-        with pytest.raises(ValueError, match="local"):
+        with pytest.raises(ValueError, match="Not an enabled local candidate target: ") as caught:
             local_run(tmp_path, registry, boards, target_names=[name])
+        if name == "nonexistent":
+            assert str(caught.value).endswith(name)
+        else:
+            assert str(caught.value).endswith(registry.log_name(name))
     summary, _ = local_run(tmp_path, registry, boards, target_names=[WATCH_NAME])
     assert list(by_target(summary)) == [WATCH_NAME]
+
+
+def test_local_mode_error_names_watchlist_targets_only_by_log_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    assert registry.is_watchlist_only("example-watch-greenhouse")
+    with pytest.raises(ValueError) as caught:
+        local_run(tmp_path, registry, boards, target_names=["EXAMPLE-WATCH-GREENHOUSE"])
+    message = str(caught.value)
+    assert "watchlist#" in message
+    assert "example-watch-greenhouse" not in message.casefold()
 
 
 def test_local_mode_with_no_local_targets_writes_an_empty_summary(

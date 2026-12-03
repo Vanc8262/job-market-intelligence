@@ -1011,7 +1011,9 @@ class CandidateCollectionRunner:
 
     def _selected_local_targets(self, requested: list[str] | None) -> list[str]:
         """Return the enabled local targets, narrowed by ``requested``; others are an error."""
+        enabled = {name.casefold(): name for name in self.registry.enabled_names}
         local = [name for name in self.registry.enabled_names if self.registry.is_local(name)]
+        # Local mode ignores profile.target_names on purpose: it collects every local target.
         if not requested:
             return local
         by_name = {name.casefold(): name for name in local}
@@ -1019,7 +1021,11 @@ class CandidateCollectionRunner:
         for name in requested:
             target = by_name.get(name.casefold())
             if target is None:
-                raise ValueError(f"Not an enabled local candidate target: {name}")
+                # A known target is named by its log name (watchlist#<hash>); only a name the
+                # registry does not know is echoed as typed.
+                known = enabled.get(name.casefold())
+                shown = self.registry.log_name(known) if known is not None else name
+                raise ValueError(f"Not an enabled local candidate target: {shown}")
             if target not in selected:
                 selected.append(target)
         return selected
