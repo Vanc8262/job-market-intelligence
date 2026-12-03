@@ -272,7 +272,9 @@ adapter maps it onto its own `Posting` (for example `pay` text from the salary f
   as expand, then contract, instead of keeping an old file (see "Feed contract v1.0").
 - `manifest.json`: `feed_version`, `generated_at`, `collection_run_id`, `row_count`,
   `schema_hash`, and `targets: [{name, last_successful_run}]`, so the agent can tell stale
-  boards.
+  boards. (amended 2026-12-03, feed 1.1) Also `quality_gate` (`{passed, failed_checks}` or
+  null) and per target `last_run_outcome` (`succeeded`, `partial`, `failed`, `skipped`, or
+  null); see "Run status (feed 1.1, Van 2026-12-03)".
 - `CHANGELOG.md`: one entry per `feed_version`, newest first (added 2026-12-01).
 
 Fields per posting (public data only):
@@ -450,6 +452,26 @@ choice the requests left open; each one is listed in section 15 for Van's sign-o
      (2026-12-02) hit the 120-minute timeout with nothing saved because watchlist Workday
      targets got HTTP 429 on almost every request and succeeded only after about 75 seconds
      of retries, so the failed-search streak rule never fired.
+
+**Run status (feed 1.1, Van 2026-12-03).** Van chose "Fix both (feed 1.1)" at
+job-search-agent's request to tell a real gap from a bug. Run #46 (2026-12-02): a watchlist
+Workday target was stopped by the watchlist run budget ("4 throttled requests in a row")
+before it fetched any posting, yet the 1.0 manifest showed a fresh `last_successful_run` and
+the target had no postings file, which read as zero open jobs. Run #44 (2026-12-02) failed
+the quality gate (`known_country_coverage` 0.71 below 0.85) and still pushed the feed, with
+no sign of the failure in the manifest. Feed 1.1 is additive and changes no line:
+- Each manifest target has `last_run_outcome`: `succeeded`, `partial` (the target's run
+  `succeeded` flag is true but the budget stopped it, `budget_stop` is set), `failed`,
+  `skipped`, or null when the target is not in this run's summary.
+- `last_successful_run` advances only on `succeeded`. A `partial` or `failed` target keeps
+  its previous value, so the date names the last run that fetched the target in full.
+- Top-level `quality_gate` is `{passed, failed_checks}` (sorted metric names) or null when
+  the build had no quality summary. `collect_candidates.py` runs the quality gate before the
+  feed and passes its summary in. The feed is still written when the gate fails; the
+  manifest says so, and the agent reports it.
+- The agent treats a `partial`, `failed` or `skipped` target's lines as from its
+  `last_successful_run`, and a target with no file and an outcome other than `succeeded` as
+  unknown, not empty.
 
 **Removed and dead boards (approved by Van, 2026-12-02).** Until the dead-board rule is
 built, a board that is removed from config, disabled by `board_health`, or still in its dry

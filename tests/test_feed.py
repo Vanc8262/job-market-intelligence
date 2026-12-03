@@ -46,7 +46,7 @@ from utils.config import Config, FeedConfig
 GENERATED_AT = datetime(2026, 12, 1, 18, 0, tzinfo=UTC)
 FIRST_SEEN = datetime(2026, 11, 2, 10, 30, tzinfo=UTC)
 CHANGELOG_SOURCE = Path(__file__).resolve().parents[1] / "config" / "feed" / "CHANGELOG.md"
-COMMITTED_SCHEMA = CHANGELOG_SOURCE.parent / "schema-1.0.json"
+COMMITTED_SCHEMA = CHANGELOG_SOURCE.parent / "schema-1.1.json"
 PRIVATE_FIELDS = {"last_seen_at", "lifecycle_status", "target", "watchlist", "superseded_by"}
 
 
@@ -123,7 +123,7 @@ def summary(
 
 
 def settings() -> FeedConfig:
-    return FeedConfig(version=1, feed_version="1.0", output_dir="feed", requirement_lines_limit=40)
+    return FeedConfig(version=1, feed_version="1.1", output_dir="feed", requirement_lines_limit=40)
 
 
 def build(
@@ -351,10 +351,10 @@ def test_unchanged_run_rewrites_no_feed_file(tmp_path: Path) -> None:
 def test_feed_version_is_major_minor_string(tmp_path: Path) -> None:
     build([silver("a1")], tmp_path)
 
-    assert manifest(tmp_path)["feed_version"] == "1.0"
-    assert written_schema(tmp_path)["feed_version"] == "1.0"
+    assert manifest(tmp_path)["feed_version"] == "1.1"
+    assert written_schema(tmp_path)["feed_version"] == "1.1"
     assert written_schema(tmp_path)["$schema"] == "https://json-schema.org/draft/2020-12/schema"
-    assert Config().feed.feed_version == "1.0"
+    assert Config().feed.feed_version == "1.1"
     with pytest.raises(ValueError):
         FeedConfig(version=1, feed_version="1", output_dir="feed", requirement_lines_limit=40)
 
@@ -372,7 +372,7 @@ def test_schema_hash_matches_schema_file_bytes(tmp_path: Path) -> None:
 def test_schema_bytes_are_deterministic() -> None:
     first = COMMITTED_SCHEMA.read_bytes()
 
-    assert schema_bytes("1.0") == schema_bytes("1.0")
+    assert schema_bytes("1.1") == schema_bytes("1.1")
     assert first.endswith(b"}\n")
     assert not first.endswith(b"}\n\n")
     assert b"\r" not in first
@@ -393,6 +393,16 @@ def test_committed_schema_matches_the_line_model() -> None:
         "the new schema file from analytics.feed.schema_bytes(). If the change is cosmetic "
         "(a docstring or pydantic upgrade), restore the old output instead."
     )
+
+
+def test_schema_1_1_lines_equal_1_0() -> None:
+    # 1.1 changed the manifest only; the line schema is 1.0's apart from its version value.
+    old = json.loads((CHANGELOG_SOURCE.parent / "schema-1.0.json").read_text(encoding="utf-8"))
+    new = json.loads(COMMITTED_SCHEMA.read_text(encoding="utf-8"))
+
+    assert old.pop("feed_version") == "1.0"
+    assert new.pop("feed_version") == "1.1"
+    assert old == new
 
 
 def test_missing_committed_schema_is_a_failure(tmp_path: Path) -> None:
@@ -559,7 +569,7 @@ def test_new_target_adds_a_file_without_version_change(tmp_path: Path) -> None:
 
     assert (tmp_path / "postings" / "example-ashby.jsonl").exists()
     second = manifest(tmp_path)
-    assert second["feed_version"] == first["feed_version"] == "1.0"
+    assert second["feed_version"] == first["feed_version"] == "1.1"
     assert second["schema_hash"] == first["schema_hash"]
     assert (tmp_path / "schema.json").read_bytes() == schema_before
     assert [target["name"] for target in second["targets"]] == [

@@ -5,7 +5,7 @@
 # config/feed/CHANGELOG.md, which the build copies byte for byte, as it does the committed
 # schema config/feed/schema-<feed_version>.json (tests/test_feed.py keeps it equal to FeedLine).
 version: 1
-feed_version: "1.0"
+feed_version: "1.1"
 output_dir: feed
 # Most requirement lines (processors/requirements.py) kept on one feed line.
 requirement_lines_limit: 40

@@ -1,0 +1,397 @@
+{
+  "$defs": {
+    "EmploymentType": {
+      "description": "Supported employment classifications.",
+      "enum": [
+        "full_time",
+        "part_time",
+        "contract",
+        "temporary",
+        "internship",
+        "unknown"
+      ],
+      "title": "EmploymentType",
+      "type": "string"
+    },
+    "ExperienceLevel": {
+      "description": "Normalized experience bands used for trend analysis.",
+      "enum": [
+        "entry",
+        "mid",
+        "senior",
+        "staff",
+        "manager",
+        "director",
+        "executive",
+        "unknown"
+      ],
+      "title": "ExperienceLevel",
+      "type": "string"
+    },
+    "FeedRequirementLine": {
+      "additionalProperties": false,
+      "description": "One requirement line of a posting (``processors/requirements.py``).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "skill",
+            "years",
+            "degree",
+            "graduation",
+            "concept",
+            "trait",
+            "text"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "required": {
+          "title": "Required",
+          "type": "boolean"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "kind",
+        "required"
+      ],
+      "title": "FeedRequirementLine",
+      "type": "object"
+    },
+    "PayPeriod": {
+      "description": "Supported salary pay periods.",
+      "enum": [
+        "hourly",
+        "monthly",
+        "yearly",
+        "unknown"
+      ],
+      "title": "PayPeriod",
+      "type": "string"
+    },
+    "WorkplaceType": {
+      "description": "Supported workplace arrangements.",
+      "enum": [
+        "remote",
+        "hybrid",
+        "onsite",
+        "unknown"
+      ],
+      "title": "WorkplaceType",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One active posting in the feed: the public fields of design section 9, no more.",
+  "feed_version": "1.1",
+  "properties": {
+    "city": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "City"
+    },
+    "cohort": {
+      "title": "Cohort",
+      "type": "string"
+    },
+    "collection_mode": {
+      "enum": [
+        "census",
+        "queried"
+      ],
+      "title": "Collection Mode",
+      "type": "string"
+    },
+    "company": {
+      "title": "Company",
+      "type": "string"
+    },
+    "country": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Country"
+    },
+    "country_source": {
+      "anyOf": [
+        {
+          "enum": [
+            "stated",
+            "matched",
+            "default"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Country Source"
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Description"
+    },
+    "employment_type": {
+      "$ref": "#/$defs/EmploymentType"
+    },
+    "experience_level": {
+      "$ref": "#/$defs/ExperienceLevel"
+    },
+    "expires_at": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Expires At"
+    },
+    "external_id": {
+      "title": "External Id",
+      "type": "string"
+    },
+    "family": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Family"
+    },
+    "first_seen_at": {
+      "format": "date-time",
+      "title": "First Seen At",
+      "type": "string"
+    },
+    "job_id": {
+      "title": "Job Id",
+      "type": "string"
+    },
+    "location": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Location"
+    },
+    "posted_at": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Posted At"
+    },
+    "posting_key": {
+      "title": "Posting Key",
+      "type": "string"
+    },
+    "region": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Region"
+    },
+    "requirement_lines": {
+      "items": {
+        "$ref": "#/$defs/FeedRequirementLine"
+      },
+      "title": "Requirement Lines",
+      "type": "array"
+    },
+    "salary_currency": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Salary Currency"
+    },
+    "salary_max": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Salary Max"
+    },
+    "salary_max_posted": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Salary Max Posted"
+    },
+    "salary_min": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Salary Min"
+    },
+    "salary_min_posted": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Salary Min Posted"
+    },
+    "salary_period": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PayPeriod"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "salary_period_posted": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PayPeriod"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "seniority": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Seniority"
+    },
+    "skills": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Skills",
+      "type": "array"
+    },
+    "source": {
+      "title": "Source",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Url"
+    },
+    "workplace_type": {
+      "$ref": "#/$defs/WorkplaceType"
+    }
+  },
+  "required": [
+    "posting_key",
+    "job_id",
+    "source",
+    "external_id",
+    "url",
+    "company",
+    "title",
+    "location",
+    "country",
+    "country_source",
+    "region",
+    "city",
+    "workplace_type",
+    "description",
+    "employment_type",
+    "experience_level",
+    "seniority",
+    "family",
+    "salary_min",
+    "salary_max",
+    "salary_currency",
+    "salary_period",
+    "salary_min_posted",
+    "salary_max_posted",
+    "salary_period_posted",
+    "posted_at",
+    "expires_at",
+    "first_seen_at",
+    "skills",
+    "requirement_lines",
+    "collection_mode",
+    "cohort"
+  ],
+  "title": "FeedLine",
+  "type": "object"
+}
