@@ -3,9 +3,10 @@
 How JMIP shows that its code is correct and its data is complete and clean, today and through
 the market refocus (`docs/design/2026-11-28-market-refocus-design.md`).
 
-Status: 2026-12-02. Each check below is marked **In place** (runs today) or **Planned** (part of
-the refocus build; it ships in the same PR as the feature it checks). A planned check is an
-acceptance criterion: the feature is not done until its check exists and passes.
+Status: 2026-12-03 (Milestone 4 retired the resume side). Each check below is marked
+**In place** (runs today) or **Planned** (part of the refocus build; it ships in the same PR as
+the feature it checks). A planned check is an acceptance criterion: the feature is not done
+until its check exists and passes.
 
 ## 1. What we promise and how each promise is checked
 
@@ -39,17 +40,23 @@ Checks run at five levels, from cheapest to slowest:
 blocking:
 
 1. `ruff check .` (lint, line length 100).
-2. `mypy --strict` over every typed package (`analytics`, `bayesian`, `comparison`,
-   `dashboard`, `enrichment`, `extractors`, `models`, `pipeline`, `processors`, `profiles`,
-   `storage`, `utils`).
+2. `mypy --strict` over every typed package (`analytics`, `bayesian`, `dashboard`,
+   `enrichment`, `extractors`, `labeling`, `models`, `pipeline`, `processors`, `storage`,
+   `utils`).
 3. `pytest -q` (`--strict-config --strict-markers`, so a typo in a marker fails).
-4. `node --check` on each dashboard script (`app.js`, `resume-review.js`, `labels.js`).
+4. `node --check` on the dashboard script (`app.js`, the only one left).
+5. The retired-word check: `git grep -n -i` for the retired candidate-side word ("resume")
+   outside `docs/`, `README.md`, `CLAUDE.md` and `.gitignore`. It passes only when git grep
+   finds nothing (exit 1) and fails on any hit or git error, so retired code, config or a
+   stray comment cannot come back unnoticed. The script builds the word from parts so it
+   does not match itself, and prints `[skip]` when git is missing or the folder is not a git
+   checkout. `tests/test_verify_project.py` pins the command and the pass/fail decision.
 
 CI (`.github/workflows/quality.yml`) runs the same script on Python 3.12 and Node 20 for every
 push to `master` and every PR, and also installs the `bayes` extra so the PyMC sampler tests run
 instead of being skipped. Locally without the extra, the suite reports those tests as skipped.
-As of 2026-11-28 the suite is 255 passed, 5 skipped (4 need the `bayes` extra, 1 needs locally
-built Gold) in about 40 seconds.
+As of 2026-12-03 the suite is 451 passed, 2 skipped (1 needs the `bayes` extra for the ArviZ
+cross-check, 1 needs locally built Gold) in about 40 seconds.
 
 The gate is the rule, not a suggestion (CLAUDE.md rule 3): a commit that has not printed
 `All checks passed.` is not ready.
@@ -59,15 +66,15 @@ The gate is the rule, not a suggestion (CLAUDE.md rule 3): a commit that has not
 - **No network.** Extractors are tested against recorded or hand-built payloads through a
   fake HTTP layer (`monkeypatch` or an injected client). A test that needs the internet is a
   bug.
-- **Synthetic people only.** The only resume in tests is "Jordan Rivera" in
-  `tests/support/resumes.py` (CLAUDE.md rule 2). After the refocus there is no resume in
-  JMIP at all, and posting fixtures stay invented or taken from public boards.
-- **No real data, no personal config.** `tests/conftest.py` sets `JMIP_IGNORE_LOCAL_CONFIG=1`
-  and empties `JMIP_PIPELINE_DATA_DIR`, so a developer's `.local.yaml` or jmip-data clone can
-  never change a result. A session fixture fails the run if any test writes into the real
-  `data/private/`.
+- **Synthetic data only.** There is no resume in JMIP since Milestone 4 (the synthetic
+  "Jordan Rivera" resume left with the resume tests); posting fixtures stay invented or taken
+  from public boards (CLAUDE.md rule 2).
+- **No real data, no personal config.** `tests/conftest.py` empties `JMIP_PIPELINE_DATA_DIR`
+  and `JMIP_EXTRACTOR_TARGETS_FILE`, so a developer's jmip-data clone or targets file can never
+  change a result. A session fixture fails the run if any test writes into the real
+  `data/private/`, which stays on the owner's laptop after the refocus.
 - **Temporary storage.** Every pipeline test writes under `tmp_path`.
-- **Deterministic.** Random sampling takes an explicit seed (review queue, stand-in samplers).
+- **Deterministic.** Random sampling takes an explicit seed (label queue, stand-in samplers).
   Sampled-model tests inject a stand-in sampler and also run the real one when PyMC is
   installed.
 - **A fixed bug gets a test.** Every owner-reported mismatch is fixed in config or code *and*
@@ -83,15 +90,14 @@ The gate is the rule, not a suggestion (CLAUDE.md rule 3): a commit that has not
 | Silver | `test_processing_runner.py`, `test_normalizer.py` | Idempotent processing, changed content updates, a malformed Bronze record is isolated, cross-source duplicates marked; skills (including ambiguous R, C, Go), titles and families, locations, salary annualization |
 | Lifecycle | `test_lifecycle.py` | Changed, missing, removed and reactivated transitions; a failed search never ages postings; entries from an earlier profile or query set are adopted and aged |
 | Storage churn | `test_storage_churn.py` | Volatile fields leave the Bronze version hash alone (and the per-source `volatile_fields` config is pinned); legacy full-payload files count as the same version (found by name, or by re-hashing, skipping malformed files); the `_current.txt` pointer is never read as a snapshot and makes processing replay the current version last (A → B → A revert, identical mtimes); an unchanged fetch, processing and lifecycle rerun changes 0 Bronze and 0 Silver files; reprocessing keeps a removal; a stranded REMOVED Silver file is reactivated when observed; a removed posting still missing on later runs leaves Silver unchanged after the removal run |
-| Requirement lines | `test_requirements.py` | Golden fixture test (`test_lifted_requirements_match_comparison_on_fixtures`, 14 synthetic postings frozen at 24eb5d4); classification without comparison settings matches the comparison vocabulary; `config/requirements.yaml` validation (limit, boilerplate patterns, every comparison concept defined in `requirements.yaml`); old import path still works |
+| Requirement lines | `test_requirements.py` | Golden fixture test (`test_requirements_match_the_golden_output_on_fixtures`, 14 synthetic postings frozen at 24eb5d4); classification from `config/requirements.yaml` alone; `config/requirements.yaml` validation (limit, boilerplate patterns); the vocabulary builds from config |
 | Labeling machinery | `test_labeling.py` | Generic seeded, stratified queue and the group-head check (only the current head is accepted, the head moves on and closes at target, target capped at the stratum size); `LabelStore` round trip, withdrawals and v1 lines read as drawer labels; snapshot manifests and SHA-256 edit detection; minimum-label rule and the population-weighted rate against a hand computation |
-| Gold | `test_gold_summaries.py` | Every summary builds, invalid Silver is isolated, empty Silver works, the build fingerprint is stable |
+| Gold | `test_gold_summaries.py` | Every summary and the posting mart build, and no Gold output carries a scoring or relevance key (`rank`, `score`, `match_band`, `score_*`, `profile_name`, any key containing `relevance`); mart rows sort by first seen, newest first, then job ID; last seen comes from the lifecycle; invalid Silver is isolated, empty Silver works, the build fingerprint is stable; watchlist postings stay out of the market summaries |
 | Quality gateway | `test_candidate_quality.py` | Thresholds pass and fail as configured; missing collection evidence fails; skipped fetches stay out of the failure rate; the Bayesian gate reports and can decide |
-| Bayesian | `test_bayesian.py`, `test_bayesian_relevance.py` | R-hat and ESS match ArviZ, Beta-Binomial posteriors, quality verdicts, skill shrinkage, B3 fit and its gate |
+| Bayesian | `test_bayesian.py` | R-hat and ESS match ArviZ, the diagnostics gate catches each kind of failure, Beta-Binomial and empirical-Bayes posteriors, quality verdicts and the employer breakdown, skill shrinkage |
 | Cadence | `test_cadence.py` | Daily runs replayed as weekly and biweekly schedules give the right miss rates |
-| Labels and evaluation | `test_requirement_labels.py`, `test_label_review.py`, `test_review_queue.py`, `test_scorecard.py`, `test_label_changes.py`, `test_tracking_labels.py` | Label schema v2, server-only `sampled` flag, seeded stratified queue, Beta-Binomial scorecard and replay, SHA-256 snapshots |
-| Resume side (retiring) | `test_comparison.py`, `test_resume_*.py`, `test_profile_source.py`, `test_priority.py` | 6.3 comparison rules and the resume workflow; these leave `master` with refocus step A4 |
-| Dashboard | `test_dashboard.py` | API routes, asset version (`?v=resume-vN`), one smoke test over real Gold when it exists |
+| Dashboard | `test_dashboard.py` | Market intelligence, Pipeline operations and health routes; every retired route group (opportunities, tracking, candidate profile, reviews and versions, comparisons, requirement labels, the Labels views, B3) answers the JSON 404 (`test_removed_candidate_routes_return_the_json_404`, GET and POST); DNS-rebinding and cross-site write checks; the assets show only the two market views, asset version `?v=market-v27`; one smoke test over real Gold when it exists |
+| Verify gate | `test_verify_project.py` | The retired-word check searches case-insensitively outside `docs/`, `README.md`, `CLAUDE.md` and `.gitignore`, and passes only when git grep finds nothing |
 
 ## 3. L2: the per-run quality gateway
 
@@ -134,11 +140,11 @@ reviewed YAML change with the reason in the commit body, never a quick fix.
 - **Diagnostics gate (in place, every sampled model).** R-hat ≤ 1.01, bulk and tail ESS ≥ 400,
   zero divergences (`bayesian/diagnostics.py`, cross-checked against ArviZ in the tests). A fit
   that fails is reported with no numbers.
-- **Model checks (in place for B3, required for B2, B4, B5).** PSIS-LOO model comparison
-  against a simpler baseline, LOO Brier score and a reliability table with Beta-Binomial
-  intervals per bin, and sensitivity fits at a weaker and a stronger prior. Each new model's
-  design names its baseline, its posterior predictive check and its sensitivity fits before
-  any code is written.
+- **Model checks (required for B2, B4, B5; first run for B3, retired with the resume side).**
+  `bayesian/evaluation.py` keeps PSIS-LOO model comparison against a simpler baseline, LOO
+  Brier score and a reliability table with Beta-Binomial intervals per bin, and sensitivity
+  fits at a weaker and a stronger prior. Each new model's design names its baseline, its
+  posterior predictive check and its sensitivity fits before any code is written.
 - **Advisory, always.** No Bayesian output changes a weight, threshold or taxonomy on its own;
   a person edits YAML (CLAUDE.md rule 7).
 
@@ -146,22 +152,21 @@ reviewed YAML change with the reason in the commit body, never a quick fix.
 
 Tests prove the code does what we wrote. Labels prove that what we wrote matches reality.
 
-**In place:** the requirement-line queue and Scorecard (Phase 7.1 and 7.2). A seeded,
-stratified (kind × verdict) random sample, labels accepted only for the current group head and
-stored with `sampled=True`, Beta-Binomial agreement per group, a population-weighted overall
-interval, and a replay of the current classifier over every labeled line. Snapshots freeze the
-log with a SHA-256 so a reported number can be reproduced.
+**Retired (2026-12-03):** the requirement-line queue and Scorecard (Phase 7.1 and 7.2) judged
+the resume comparison, so they left `master` with it (tag `v1.0-candidate-workflow`). Their
+method carries over unchanged: a seeded, stratified random sample, labels accepted only for
+the current group head and stored with `sampled=True`, Beta-Binomial agreement per group, a
+population-weighted overall interval, a replay of the current model over every labeled item,
+and snapshots that freeze the log with a SHA-256 so a reported number can be reproduced.
 
-**In place:** the item-agnostic parts live in the `labeling/` package: the `LabelItem`
+**In place:** the item-agnostic machinery lives in the `labeling/` package: the `LabelItem`
 protocol (`key()`, `group()`), the schema v2 `LabelRecord` header and append-only `LabelStore`,
 the seeded queue with its head check (`build_queue`, `is_queue_head`), weighted rates, and
-`create_snapshot`. The requirement-line modules in `comparison/` are thin adapters over it.
-`tests/test_labeling.py` runs them on a toy posting item: only the group head is accepted,
-the store round-trips labels and withdrawals and skips a torn last line, schema v1 lines read
-as drawer labels, and a snapshot manifest verifies and stops verifying after an edit. The
-requirement tests (`test_requirement_labels.py`, `test_review_queue.py`, `test_scorecard.py`,
-`test_label_changes.py`) are unchanged, so the log and snapshot formats and API responses are
-too. **Planned (refocus Part E):** a posting item and record type on the same package.
+`create_snapshot`. `tests/test_labeling.py` runs them on a toy posting item: only the group
+head is accepted, the store round-trips labels and withdrawals and skips a torn last line,
+schema v1 lines read as drawer labels, and a snapshot manifest verifies and stops verifying
+after an edit. **Planned (refocus Part E):** a posting item and record type on the same
+package, its own label config, and a Labels view under Pipeline operations.
 
 | Question per sampled posting | Metric | First target |
 | --- | --- | --- |
@@ -175,7 +180,8 @@ Rules that keep the estimate honest:
 
 - Only queue labels count toward accuracy; labels from postings someone chose to open are
   counted separately.
-- Strata are `family × source`, with `target_per_group` from `config/labels.yaml`.
+- Strata are `family × source`, with `target_per_group` from the posting-label config Part E
+  adds (`config/labels.yaml` left with the resume side).
 - A fix tuned on labeled postings is checked by the replay, but the replay is in-sample. After
   a round of fixes, a fresh small queue round on the new model gives the held-out number.
 - The scorecard always shows the model version (titles/skills config version) each label was
@@ -193,8 +199,8 @@ Rules that keep the estimate honest:
 | Normalize | Country from source evidence (2026-12-02, after collection run #44 failed the gate at 71% known country): Workday reads its `country.descriptor` as a stated country when `locationCountry` is absent; Greenhouse keeps each office's location (else name) in `location.office_locations` (not hashed, not in the feed), and when the location text names no country ("Hybrid", "Distributed", "In-Office") the country is `matched` from the offices only if every office resolves to the same country; offices in several countries, or one that resolves to none, leave it unknown (null, or `default` when the text names a city). `onsite_keywords` (`in-office`, `on-site`, ...) are workplace words, matched on word boundaries, so "In-Office" is not a city; separator-only leftovers ("Distributed; Hybrid") are workplace words. On the 2026-12-01 jmip-data Bronze replay: known country 85.98% → 96.03% of 706 active postings, no `job_id`/`content_hash`/`duplicate_hash` changed, and no stated or matched country changed value (only defaulted ones were corrected, e.g. 4 defaulted "United States" Workday postings are India) | In place: `tests/test_normalizer.py` (`test_country_comes_from_office_list_when_text_names_none`, `test_ambiguous_or_missing_office_evidence_leaves_country_null`, `test_raw_text_country_wins_over_disagreeing_offices`, `test_onsite_words_are_workplace_words_not_places`, `test_onsite_word_inside_a_place_name_is_kept`, `test_places_ending_in_onsite_lookalikes_keep_their_city`, `test_separator_only_leftovers_are_workplace_words`, `test_office_locations_do_not_change_identity_hashes`), `tests/test_greenhouse_extractor.py` (`test_parse_job_collects_office_locations_in_order_without_duplicates`, `test_office_locations_do_not_change_identity_hashes`), `tests/test_ats_extractors.py` (`test_workday_reads_country_from_descriptor_object`, `test_workday_location_country_wins_and_empty_descriptor_is_ignored`) |
 | Normalize | New families (`data_analytics`, `security`, `infrastructure`, and the non-technical coarse families) each get positive and negative title examples; `other` share on a real snapshot reported in the PR (was 35%) | In place: `tests/test_title_families.py` parametrizes positive and negative titles per family |
 | Normalize | `technical_families` in `config/collection.yaml` matches the families in `titles.yaml` (validator) | In place: `test_technical_families_exist_in_titles` (shipped config passes, unknown family raises) |
-| Requirements | Line finding and kind classification run from `processors/requirements.py` and `config/requirements.yaml` with no comparison settings (`test_requirements.py`); automated: `test_lifted_requirements_match_comparison_on_fixtures` checks the lifted code against output of the pre-lift code frozen at 24eb5d4 on 14 synthetic postings (`tests/support/requirement_fixtures.py`, `requirement_golden.json`). Separately, a one-off laptop sanity check found byte-identical output before and after the move on 48 real postings (not in the suite) | In place (Part A2) |
-| Gold | Market summaries count only active, US, technical-family, non-watchlist postings; a fixture with one of each excluded kind proves it | Watchlist half in place (2026-12-02): the five market summaries (skills incl. Bayesian skill shares, titles, employers, locations, salaries) leave out `metadata.watchlist` postings, while the per-posting `resume_relevance` and `current_opportunities` keep them; the manifest reports `market_records` and `excluded_watchlist` (`tests/test_gold_summaries.py::test_watchlist_postings_stay_out_of_market_summaries`). US and technical-family filtering Planned (Part B/F) |
+| Requirements | Line finding and kind classification run from `processors/requirements.py` and `config/requirements.yaml` alone (`test_requirements.py`); automated: `test_requirements_match_the_golden_output_on_fixtures` checks the posting-side code and vocabulary against output of the pre-lift code frozen at 24eb5d4 on 14 synthetic postings (`tests/support/requirement_fixtures.py`, `requirement_golden.json`), so retiring the comparison (Milestone 4) changed no classification. Separately, a one-off laptop sanity check found byte-identical output before and after the move on 48 real postings (not in the suite) | In place (Part A2) |
+| Gold | Market summaries count only active, US, technical-family, non-watchlist postings; a fixture with one of each excluded kind proves it | Watchlist half in place (2026-12-02): the five market summaries (skills incl. Bayesian skill shares, titles, employers, locations, salaries) leave out `metadata.watchlist` postings, while the `current_opportunities` posting mart keeps them; the manifest reports `market_records` and `excluded_watchlist` (`tests/test_gold_summaries.py::test_watchlist_postings_stay_out_of_market_summaries`). US and technical-family filtering Planned (Part B/F) |
 | Gate | Watchlist postings leave every Silver coverage metric (coverage rates, duplicate share, salary coverage, minimum records, Bayesian per-employer groups); the invalid-Silver rate still counts them (an invalid file has no readable metadata); the collection extraction-failure rate counts market targets only (`market_operations`, old summaries fall back to the top-level rate) and the watchlist rate is reported as `watchlist_extraction_failure_rate`, not blocking (`tests/test_census_collection.py::test_watchlist_only_failures_stay_out_of_the_market_failure_rate`, `test_market_failures_still_fail_the_market_rate`); the report gives `excluded_watchlist`, the active non-duplicate watchlist postings, like Gold | In place (2026-12-02): `tests/test_candidate_quality.py::test_watchlist_postings_leave_the_quality_gate`; the feed still writes them (`tests/test_feed.py::test_watchlist_postings_are_still_written_to_the_feed`) |
 | Gold | `skills/weekly.json`: hand-computed counts and shares on a small synthetic panel | Planned (Part F) |
 | Feed | Every line validates against `gold/feed/schema.json` (a null `country` and `country_source` included); `manifest.json` row count equals the lines written; one line per `posting_key`, files sorted by `posting_key`; no field outside the public list; `country_source` on every line with a country | In place (Task 11c): `tests/test_feed.py` (`test_every_line_validates_against_schema`, `test_null_country_validates`, `test_manifest_row_count_matches_lines`, `test_one_line_per_posting_key`, `test_lines_sorted_by_posting_key`, `test_posting_key_format`, `test_same_external_id_on_two_targets_gives_two_keys`, `test_unkeyed_posting_is_counted_not_written`, `test_feed_has_only_public_fields`, `test_country_source_on_every_line_with_a_country`, `test_inactive_and_superseded_postings_are_left_out`, `test_removed_target_file_is_deleted`, `test_unchanged_run_rewrites_no_feed_file`). Lines are validated with `jsonschema` (dev extra) against the `schema.json` the build wrote. A colliding key keeps the newest record (highest `job_id` on a tie) with the earliest `first_seen_at` (`test_first_seen_is_earliest_across_colliding_active_records`, `test_equal_updated_at_keeps_the_highest_job_id`); an unsafe target name is a failure, never a file (`test_unsafe_target_name_is_a_failure_not_a_file`). Fail closed: a target with any posting that fails to become a line keeps its published file untouched, and an empty Silver deletes nothing (`test_target_with_a_failed_posting_keeps_its_file`, `test_target_whose_only_posting_fails_keeps_its_file`, `test_no_silver_postings_never_deletes_published_files`); the requirement `kind` is one type shared with `processors/requirements.py` (`test_requirement_kind_is_shared_with_the_feed_line`), so mypy flags a new kind as a feed change |
@@ -202,7 +208,7 @@ Rules that keep the estimate honest:
 | Stable posting id | A posting whose title or location text changes keeps one active Silver record and one feed line with the same `posting_key` and its original `first_seen_at`, also on Workday and NextEra, whose references embed the title and location slug (the entry with the same external id is moved onto the new reference when it is that target's only entry with that id and its own reference was not seen in the run, so a requisition listed in several locations at once stays one entry per location); the superseded record is marked `duplicate`, not `removed`, and a replayed superseded record never owns a `duplicate_hash`; the first-run repair retires existing duplicates (47 active records sharing a URL on 2026-11-28 drop to 0) and a second run changes nothing | In place: feed (Task 11c) `tests/test_feed.py::test_edited_posting_keeps_key_and_first_seen_in_feed`; Silver and the lifecycle (Task 11a): `tests/test_lifecycle.py` (`test_retitled_posting_keeps_one_active_record`, `test_relocated_posting_keeps_one_active_record`, `test_superseded_record_marked_duplicate_not_removed`, `test_edited_posting_keeps_original_first_seen_at`, `test_repair_retires_existing_duplicates`, `test_edit_then_close_leaves_no_active_record`, `test_repair_keeps_a_removed_record_removed`, `test_reverted_edit_reactivates_original_record`, `test_repair_is_idempotent`, `test_failed_target_is_never_repaired`, `test_orphan_check_never_matches_another_target`, `test_cross_source_duplicate_is_still_skipped`, `test_workday_retitle_with_new_reference_keeps_one_active_record`, `test_workday_relocation_with_new_reference_keeps_one_active_record`, `test_workday_requisition_listed_in_two_locations_stays_two_entries`, `test_workday_edit_then_close_leaves_no_active_record`), `tests/test_storage_churn.py` (`test_reprocessing_keeps_superseded_record_inactive`, `test_target_stamp_does_not_count_as_update`, `test_replayed_superseded_record_never_owns_a_duplicate_hash`). The real-snapshot count (47 → 0) is reported in the PR |
 | Salary as posted | Silver keeps `posted_min_amount`, `posted_max_amount`, `posted_pay_period` next to the annualized amounts (hourly and monthly examples); the new fields do not count as an update; a feed line with no stated salary has all seven salary fields null (no `USD`, no `yearly`) | Silver half in place (Task 11b): `test_hourly_salary_keeps_posted_amounts_and_period`, `test_monthly_salary_keeps_posted_amounts`, `test_salary_without_period_has_null_posted_period`, `test_no_salary_has_null_posted_fields` (`tests/test_normalizer.py`), `test_posted_salary_fields_do_not_count_as_update` (`tests/test_storage_churn.py`). Feed half in place (Task 11c): `test_no_salary_line_has_null_currency_and_period`, `test_posted_salary_fields_in_lines` (`tests/test_feed.py`) |
 | Watchlist-only queries | Queries from jmip-data `config/watchlist.yaml` run only on watchlist-only targets on queried sources, never on a public board that is also watchlisted; they share the queried cap; a `--query-name` subset run skips them; their postings stay out of market summaries | In place (Task 11d) for collection: `tests/test_census_collection.py::test_watchlist_queries_run_only_on_watchlist_only_targets`, `test_shared_public_board_never_gets_watchlist_queries`, `test_watchlist_queries_skip_census_sources`, `test_watchlist_queries_share_the_queried_cap`, `test_full_scope_reported_for_complete_query_runs`, `test_query_subset_run_is_not_full_scope` (also: a subset run searches no watchlist query); `tests/test_lifecycle.py::test_changed_watchlist_queries_still_age_old_entries` and `test_subset_run_never_ages_entries_of_a_full_scope_run`; `tests/test_extractor_registry.py::test_watchlist_queries_parse_and_reject_targets_field`, `test_watchlist_query_name_clash_is_rejected`; `tests/test_board_health.py::test_watchlist_queries_are_never_named_in_logs`. Their postings are stamped `cohort: watchlist`, `watchlist: true` (`test_watchlist_query_postings_carry_watchlist_cohort`); Gold market summaries and the gate exclude them (Gold and Gate rows above) |
-| Models | Diagnostics gate, LOO, sensitivity (section 4) | In place for B3; required for B2, B4, B5 |
+| Models | Diagnostics gate, LOO, sensitivity (section 4) | Diagnostics gate and `bayesian/evaluation.py` in place; required for B2, B4, B5 (first used by the retired B3) |
 
 **When the owner reports a wrong result:** reproduce it on a synthetic fixture, find the
 cause, fix it in config first (code only if config cannot express it), add the regression test,
@@ -233,14 +239,15 @@ counts in the PR body.
 | --- | --- | --- |
 | Malformed records | Pydantic validation at every layer boundary; a malformed Bronze record is isolated, not fatal; invalid Silver ≤ 1% | In place |
 | Duplicates | Cross-source duplicates marked by `duplicate_hash` and excluded from market records; Bronze and Silver idempotent on unchanged content; the gateway's `duplicate_share` reports their share each run (`test_duplicate_share_counts_duplicates_against_market_records`) | In place |
-| Noise in requirement lines | Boilerplate filters (EEO, accommodation, perks, scam warnings, configured phrases and section breaks); ⊘ labels point at missing rules | In place |
+| Noise in requirement lines | Boilerplate filters (EEO, accommodation, perks, scam warnings, configured phrases and section breaks in `config/requirements.yaml`); the golden fixture test keeps the classification stable. Labels that point at missing rules come back with Part E | In place |
 | Version churn in Bronze | `volatile_fields` per source in `config/sources.yaml` are left out of the version hash (`utils/volatile.py`); files saved under the old full-payload hash still count as the same version. `tests/test_storage_churn.py` covers a volatile-only change, a real change and a legacy file. On the 2026-11-19 laptop copy of jmip-data (3,296 Bronze files), replaying every payload wrote 0 new files; 959 distinct versions remain under the new hash. Bronze growth per run < 5 MB still to be measured on the first CI runs | In place (Part C) |
 | Silver rewritten every run | Processing compares each record with its Silver file ignoring per-run fields (`last_seen_at`, `ingestion_batch_id`, `source.fetched_at`, `updated_at`) and writes only when something else differs; the lifecycle writes Silver only on reactivation or removal, and a removal once, on the removal run: later runs that still miss the posting leave its REMOVED Silver file alone (also reactivating an observed posting whose Silver file says removed when its lifecycle entry is new); current last-seen comes from lifecycle state, and Gold falls back to Silver's value (when the version was written) only for postings the lifecycle does not track. Tested in `tests/test_storage_churn.py`, including processing plus lifecycle run twice with restamped Bronze (0 Silver files changed, lifecycle `last_seen_at` advanced) and `test_removed_posting_rerun_writes_silver_only_on_the_removal_run` (missing for threshold + 2 runs, Silver bytes unchanged after the removal run) and `test_gold_reports_last_seen_from_lifecycle`; on the real copy the old code rewrote 732 of 732 Silver files per run, the new code 0 on a rerun | In place (review R1) |
 | Silver on an old Bronze version | A fetch that matches a stored version writes no file, and a fresh CI checkout gives every file the same mtime, so file times cannot say which version is current. `save_raw` keeps a pointer, `_current.txt` (not `.json`, and Bronze discovery skips it explicitly), in each posting folder naming the version last fetched, written only when it changes (an unchanged rerun writes 0 Bronze files, pointer included); processing replays the pointed version last, and folders without a pointer keep mtime-then-path order (`storage/current_version.py`). `tests/test_storage_churn.py` covers a revert A → B → A ending on A, identical mtimes ending on the pointed version, and an unchanged rerun writing nothing. The first run after the change writes one pointer per fetched posting | In place (review R1) |
 | Repo bloat from the feed | `.git` growth of jmip-data measured over the first feed week on the original targets and again over the first cohort week; > 50 MB a week moves the feed to a release asset. A breaking change uses expand-then-contract (no parallel copy of the feed) so it does not double the growth | Planned (Part D) |
-| Private data in public or shared places | Resume data only in git-ignored `data/private/` and `data/application_tracking/`; tests fail on writes to `data/private/`; collection uses only the template profile | In place |
+| Private data in public or shared places | Since Milestone 4 JMIP holds no resume data: the resume code, config and Gold relevance output are gone, and Gold carries no scoring or relevance key (`tests/test_gold_summaries.py::test_gold_runner_builds_all_summaries_and_the_posting_mart`). The owner's old `data/private/` and `data/application_tracking/` stay git-ignored on the laptop, untouched; tests fail on writes to `data/private/` | In place |
+| Retired code comes back | The verify gate's retired-word check fails on any tracked line naming the retired word outside `docs/`, `README.md`, `CLAUDE.md` and `.gitignore` (`tests/test_verify_project.py`); every retired dashboard route answers the JSON 404 (`tests/test_dashboard.py::test_removed_candidate_routes_return_the_json_404`) | In place (Milestone 4) |
 | Private data after the refocus | Watchlist targets never in the public repo: `config/extractors.yaml` (or `JMIP_EXTRACTOR_TARGETS_FILE`) is rejected if it holds `cohort: watchlist` (`test_public_targets_reject_watchlist_cohort`), `test_no_watchlist_cohort_in_repo_config` scans every file under `config/`, and the watchlist is read only from `<JMIP_PIPELINE_DATA_DIR>/config/watchlist.yaml` and merged at run time (a board already public is collected once and flagged `watchlist`) | In place (Part B) |
-| Private data after the refocus | A test that scans Gold and feed outputs for any field outside the documented public schema; watchlist postings excluded from public summaries | Feed half in place (Task 11c): `tests/test_feed.py::test_feed_has_only_public_fields` (every line's keys equal `schema.json` `properties`; no `last_seen_at`, `lifecycle_status`, `target`, `watchlist`, `superseded_by`). Watchlist exclusion from Gold market summaries in place (2026-12-02, Gold row above). Gold field scan Planned (Parts A, F) |
+| Private data after the refocus | A test that scans Gold and feed outputs for any field outside the documented public schema; watchlist postings excluded from public summaries | Feed half in place (Task 11c): `tests/test_feed.py::test_feed_has_only_public_fields` (every line's keys equal `schema.json` `properties`; no `last_seen_at`, `lifecycle_status`, `target`, `watchlist`, `superseded_by`). Watchlist exclusion from Gold market summaries in place (2026-12-02, Gold row above). Gold: a scan for retired scoring and relevance keys is in place (Milestone 4); a full allowlist scan against a documented public Gold schema is Planned (Part F) |
 | Private data after the refocus | Watchlist-only queries live only in jmip-data `config/watchlist.yaml`; the repo-config scan rejects them anywhere under `config/` | In place (Task 11d): `tests/test_extractor_registry.py::test_no_watchlist_cohort_in_repo_config` fails on a `queries:` list in any `watchlist.yaml` under `config/`; watchlist query errors name only indexes (`test_watchlist_queries_parse_and_reject_targets_field`, `test_watchlist_query_name_clash_is_rejected`) and logs only `watchlist#<hash>` (`test_watchlist_queries_are_never_named_in_logs`, on a Phenom target, whose GET search URL would carry the query text into an unreduced error) |
 | Non-compliant sources | The extractor registry refuses to build or enable a target whose `config/sources.yaml` policy does not allow automation | In place |
 
@@ -255,7 +262,8 @@ counts in the PR body.
 - [ ] Dashboard asset version bumped in `index.html` and `tests/test_dashboard.py` when a
       static asset changed.
 - [ ] For data-affecting changes: before/after counts on a real snapshot in the PR body.
-- [ ] No resume text, personal names or watchlist employers in code, tests, fixtures or logs.
+- [ ] No personal data, personal names or watchlist employers in code, tests, fixtures or logs;
+      the retired-word check passes.
 
 **Before enabling a census cohort** (Part B)
 
@@ -283,14 +291,16 @@ counts in the PR body.
       before B5.
 - [ ] The number can be regenerated from a named jmip-data commit.
 
-## 10. Known gaps (2026-11-28)
+## 10. Known gaps (2026-12-03)
 
 Honest list of what is not checked yet, roughly in the order it will be fixed:
 
-1. No accuracy estimate for role family, seniority or skills; the only measured accuracy is for
-   requirement lines (Part E fixes this).
-2. No automated check that Gold outputs contain only public fields; the feed has one
-   (`test_feed_has_only_public_fields`, Task 11c), Gold summaries do not yet (Parts A, F).
+1. No accuracy estimate for role family, seniority, skills or country. The only measured
+   accuracy was for requirement-line matching, which retired with the resume side on
+   2026-12-03 (Part E fixes this).
+2. No allowlist check that Gold outputs contain only public fields; the feed has one
+   (`test_feed_has_only_public_fields`, Task 11c), and Gold is checked only for the retired
+   scoring and relevance keys (Milestone 4); the full Gold check comes with Part F.
 3. Closed (Milestone 2, Task 10): the gateway reports `known_country_coverage`,
    `duplicate_share` and `capped_boards`, and Silver records `country_source`
    (`test_known_country_coverage_counts_only_stated_or_matched_countries`,
