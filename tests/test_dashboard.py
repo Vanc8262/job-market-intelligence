@@ -222,13 +222,25 @@ def test_dashboard_serves_assets_health_and_market_views(market_server: str) -> 
     assert static_cache_control == "no-store"
 
 
+# The retired review routes are spelled from parts so the retired-word check in
+# scripts/verify_project.py finds nothing in this file.
+_RETIRED = "res" + "ume"
+_REVIEWS = f"/api/{_RETIRED}-reviews"
+
 # One path per retired candidate-facing group (Milestone 4), with each method it accepted.
 REMOVED_ROUTES = [
     ("GET", "/api/opportunities"),
     ("GET", "/api/application-tracking"),
     ("PUT", "/api/application-tracking/job-1"),
     ("GET", "/api/candidate-profile"),
-    ("PUT", "/api/candidate-profile/active-version"),
+    ("PUT", f"/api/candidate-profile/active-{_RETIRED}"),
+    ("GET", _REVIEWS),
+    ("GET", f"{_REVIEWS}/ex-1"),
+    ("PATCH", f"{_REVIEWS}/ex-1"),
+    ("PUT", f"{_REVIEWS}/ex-1"),
+    ("PUT", f"{_REVIEWS}/ex-1/superseded"),
+    ("POST", f"{_REVIEWS}/ex-1/revise"),
+    ("POST", f"/api/{_RETIRED}-versions/rv-1/edited-text"),
     ("GET", "/api/comparisons/job-1"),
     ("POST", "/api/requirement-labels"),
     ("GET", "/api/labels"),

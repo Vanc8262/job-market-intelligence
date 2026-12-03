@@ -293,13 +293,16 @@ def test_gold_runner_builds_all_summaries_and_the_posting_mart(tmp_path: Path) -
 
 def test_mart_rows_sort_by_first_seen_newest_first_then_job_id(tmp_path: Path) -> None:
     runner, silver, gold = build_runner(tmp_path)
+    # Silver is read in path order. The tied pair is stored so path order is the reverse of
+    # job ID order (0-a holds z-tie, 1-z holds a-tie): only the job ID tie-break puts a-tie
+    # first.
     seen = {
-        "b-older": datetime(2026, 8, 1, tzinfo=UTC),
-        "c-newest": datetime(2026, 8, 10, tzinfo=UTC),
-        "z-tie": datetime(2026, 8, 5, tzinfo=UTC),
-        "a-tie": datetime(2026, 8, 5, tzinfo=UTC),
+        "fixture/2-b": ("b-older", datetime(2026, 8, 1, tzinfo=UTC)),
+        "fixture/3-c": ("c-newest", datetime(2026, 8, 10, tzinfo=UTC)),
+        "fixture/0-a": ("z-tie", datetime(2026, 8, 5, tzinfo=UTC)),
+        "fixture/1-z": ("a-tie", datetime(2026, 8, 5, tzinfo=UTC)),
     }
-    for job_id, first_seen in seen.items():
+    for key, (job_id, first_seen) in seen.items():
         record = posting(
             job_id,
             title="Data Engineer",
@@ -312,7 +315,7 @@ def test_mart_rows_sort_by_first_seen_newest_first_then_job_id(tmp_path: Path) -
             skills=["Python"],
         )
         record.metadata.first_seen_at = first_seen
-        silver.save(f"fixture/{job_id}", record)
+        silver.save(key, record)
 
     runner.run(run_id="gold-test", generated_at=datetime(2026, 8, 25, tzinfo=UTC))
 

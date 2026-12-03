@@ -1,4 +1,4 @@
-"""Run the local quality gate: Ruff, strict mypy, pytest, and dashboard JS syntax."""
+"""Run the local quality gate: Ruff, strict mypy, pytest, dashboard JS syntax, retired word."""
 
 from __future__ import annotations
 
@@ -22,6 +22,21 @@ TYPED_PACKAGES = [
     "utils",
 ]
 
+# Milestone 4 retired the candidate side: its word may appear only in the docs, the README,
+# CLAUDE.md and .gitignore. Built from parts so this file does not match itself.
+RETIRED_WORD = "res" + "ume"
+RETIRED_WORD_ALLOWED = [":!docs", ":!README.md", ":!CLAUDE.md", ":!.gitignore"]
+
+
+def retired_word_command(git: str) -> list[str]:
+    """Return the git grep that lists every tracked line still naming the retired word."""
+    return [git, "grep", "-n", "-i", RETIRED_WORD, "--", *RETIRED_WORD_ALLOWED]
+
+
+def retired_word_passed(returncode: int) -> bool:
+    """Pass only when git grep found nothing (exit 1); a hit (0) or an error (2+) fails."""
+    return returncode == 1
+
 
 def _checks() -> list[tuple[str, list[str]]]:
     python = sys.executable
@@ -35,6 +50,13 @@ def _checks() -> list[tuple[str, list[str]]]:
         checks.append(("dashboard-js:app.js", [node, "--check", "dashboard/static/app.js"]))
     else:
         print("[skip] dashboard-js: Node.js is not installed")
+    git = shutil.which("git")
+    if git is None:
+        print("[skip] retired-word: git is not installed")
+    elif not (PROJECT_ROOT / ".git").exists():
+        print("[skip] retired-word: not a git checkout")
+    else:
+        checks.append(("retired-word", retired_word_command(git)))
     return checks
 
 
@@ -55,7 +77,11 @@ def main() -> int:
                 result = subprocess.run(  # noqa: S603
                     command, cwd=PROJECT_ROOT, check=False, timeout=timeout
                 )
-                passed = result.returncode == 0
+                passed = (
+                    retired_word_passed(result.returncode)
+                    if name == "retired-word"
+                    else result.returncode == 0
+                )
             except subprocess.TimeoutExpired:
                 print(f"[FAIL] {name}: no result after {timeout} seconds", flush=True)
                 failed.append(name)

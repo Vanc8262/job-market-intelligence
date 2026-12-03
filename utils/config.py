@@ -416,7 +416,6 @@ class LabelScorecardConfig(BaseModel):
     minimum_labels: int = Field(default=5, ge=1)
     draws: int = Field(default=20000, ge=1000, le=200000)
     seed: int = Field(default=1, ge=0)
-    replay_changes_limit: int = Field(default=50, ge=0, le=1000)
 
     @model_validator(mode="after")
     def _positive_prior(self) -> LabelScorecardConfig:
