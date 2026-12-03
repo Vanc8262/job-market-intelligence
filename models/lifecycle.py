@@ -61,6 +61,8 @@ class LifecycleState(BaseModel):
     schema_version: int = 1
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     last_collection_run_id: str | None = None
+    # The laptop's local collection run is applied by the next GitHub run, at most once.
+    last_local_collection_run_id: str | None = None
     entries: dict[str, LifecycleEntry] = Field(default_factory=dict)
 
 

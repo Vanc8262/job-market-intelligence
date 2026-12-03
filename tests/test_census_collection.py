@@ -1119,6 +1119,9 @@ def test_quality_gate_crash_still_builds_the_feed_and_fails_the_run(
         def run(self, **kwargs: object) -> Done:
             return Done()
 
+        def pending_local_summary(self) -> None:
+            return None
+
     class CrashingGateway:
         def run(self, **kwargs: object) -> object:
             raise RuntimeError("secret/path")
@@ -1475,3 +1478,180 @@ def test_local_cli_parses_flag_and_skips_downstream(
         "R", (), {"targets_failed": 1, "summary": lambda s: {}, "extraction_failure_rate": 0.0}
     )()
     assert collect_candidates.main(["--local"]) == 1
+
+
+class _LocalFlowHarness:
+    """Stub every downstream stage except a real lifecycle runner over tmp storage."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from datetime import UTC, datetime
+
+        from pipeline import PostingLifecycleRunner
+        from scripts import collect_candidates
+        from tests.test_lifecycle import numbered_posting
+        from utils.config import LifecycleConfig
+
+        self.main = collect_candidates.main
+        self.at = datetime(2026, 8, 1, tzinfo=UTC)
+        silver = SilverStorage(tmp_path / "silver")
+        for number in (1, 2):
+            item = numbered_posting(self.at, number)
+            silver.save(f"{item.source.name}/{item.metadata.job_id}", item)
+        self.lifecycle = PostingLifecycleRunner(
+            silver_storage=silver,
+            gold_storage=GoldStorage(tmp_path / "gold"),
+            lifecycle_config=LifecycleConfig(missing_runs_before_removed=3),
+        )
+        self.processed: list[list[str]] = []
+        self.github_runs = 0
+        harness = self
+
+        class Done:
+            failed = 0
+
+            def summary(self) -> dict[str, object]:
+                return {}
+
+        class StubCollection:
+            outcomes: list[object] = []
+            extraction_failure_rate = 0
+
+            def __init__(self, run_id: str) -> None:
+                self.run_id = run_id
+
+            def summary(self) -> dict[str, object]:
+                return {
+                    "mode": "market",
+                    "run_id": self.run_id,
+                    "profile_name": "fixture-profile",
+                    "finished_at": harness.at.isoformat(),
+                    "targets": [],
+                }
+
+        class StubRunner:
+            def run(self, **kwargs: object) -> StubCollection:
+                harness.github_runs += 1
+                return StubCollection(f"github-{harness.github_runs}")
+
+        class StubProcessing:
+            def run(self, *, target_names: list[str]) -> Done:
+                harness.processed.append(list(target_names))
+                return Done()
+
+        class StubStage:
+            def run(self, **kwargs: object) -> Done:
+                return Done()
+
+        class Passing:
+            passed = True
+
+            def summary(self) -> dict[str, object]:
+                return {}
+
+        class StubGateway:
+            def run(self, **kwargs: object) -> Passing:
+                return Passing()
+
+        class FeedResult:
+            def summary(self) -> dict[str, object]:
+                return {}
+
+        monkeypatch.setattr(collect_candidates, "CandidateCollectionRunner", StubRunner)
+        monkeypatch.setattr(collect_candidates, "BronzeToSilverRunner", StubProcessing)
+        monkeypatch.setattr(collect_candidates, "PostingLifecycleRunner", lambda: self.lifecycle)
+        monkeypatch.setattr(collect_candidates, "SilverToGoldRunner", lambda *a, **k: StubStage())
+        monkeypatch.setattr(
+            collect_candidates, "resolve_resume_profile", lambda config: (None, None)
+        )
+        monkeypatch.setattr(collect_candidates, "DataQualityGateway", StubGateway)
+        monkeypatch.setattr(
+            collect_candidates, "build_configured_feed", lambda config, quality: FeedResult()
+        )
+
+    def leave_local_summary(self, run_id: str, observed: list[int]) -> None:
+        from tests.test_lifecycle import local_summary
+
+        self.lifecycle.gold_storage.save(
+            "collection/local/latest", local_summary(run_id, self.at, observed)
+        )
+
+    def entries(self) -> dict[str, tuple[str, int]]:
+        state = self.lifecycle.gold_storage.load("lifecycle/state")
+        return {
+            entry["source_reference"]: (entry["status"], entry["consecutive_missing_runs"])
+            for entry in state["entries"].values()
+        }
+
+
+def test_normal_run_applies_a_pending_local_summary_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness = _LocalFlowHarness(tmp_path, monkeypatch)
+    harness.leave_local_summary("local-1", [1, 2])
+
+    assert harness.main([]) == 0
+    first = json.loads(capsys.readouterr().out)
+    assert harness.processed[-1] == ["example-local-workday"]
+    assert first["local_lifecycle"]["collection_run_id"] == "local-1"
+    assert first["lifecycle"]["collection_run_id"] == "github-1"
+    applied = harness.lifecycle.gold_storage.load("lifecycle/state")
+    assert applied["last_collection_run_id"] == "github-1"
+    assert applied["last_local_collection_run_id"] == "local-1"
+    assert harness.entries() == {"external-1": ("active", 0), "external-2": ("active", 0)}
+
+    assert harness.main([]) == 0
+    second = json.loads(capsys.readouterr().out)
+    assert second["local_lifecycle"] is None
+    assert harness.processed[-1] == []
+    after = harness.lifecycle.gold_storage.load("lifecycle/state")
+    assert after["entries"] == applied["entries"]
+    assert after["last_collection_run_id"] == "github-2"
+
+
+def test_a_local_miss_ages_the_posting_exactly_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness = _LocalFlowHarness(tmp_path, monkeypatch)
+    harness.leave_local_summary("local-1", [1, 2])
+    assert harness.main([]) == 0
+    harness.leave_local_summary("local-2", [1])
+
+    assert harness.main([]) == 0
+    assert harness.main([]) == 0
+    capsys.readouterr()
+
+    assert harness.entries() == {"external-1": ("active", 0), "external-2": ("missing", 1)}
+
+
+def test_a_local_lifecycle_crash_fails_the_run_but_still_builds_the_feed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import collect_candidates
+
+    harness = _LocalFlowHarness(tmp_path, monkeypatch)
+    harness.leave_local_summary("local-1", [1, 2])
+    real_run = harness.lifecycle.run
+
+    def crash_local(**kwargs: object) -> object:
+        if kwargs.get("local"):
+            raise RuntimeError("secret/path")
+        return real_run(**kwargs)  # type: ignore[arg-type]
+
+    built: list[object] = []
+
+    class FeedResult:
+        def summary(self) -> dict[str, object]:
+            return {}
+
+    def fake_feed(config: object, quality: object) -> FeedResult:
+        built.append(quality)
+        return FeedResult()
+
+    monkeypatch.setattr(harness.lifecycle, "run", crash_local)
+    monkeypatch.setattr(collect_candidates, "build_configured_feed", fake_feed)
+
+    assert harness.main([]) == 1
+    out = capsys.readouterr().out
+    assert json.loads(out)["local_lifecycle"] == {"failures": ["local lifecycle: RuntimeError"]}
+    assert "secret/path" not in out
+    assert built

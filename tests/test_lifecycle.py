@@ -873,3 +873,88 @@ def test_workday_edit_then_close_leaves_no_active_record(tmp_path: Path) -> None
     assert workday_entries(runner) == {WD_OLD: ("removed", "job-A")}
     assert silver_record(runner, "job-B", "workday").metadata.superseded_by == "job-A"
     assert active_records(runner, "R-101") == []
+
+
+def local_summary(run_id: str, at: datetime, observed: list[int]) -> dict[str, object]:
+    """Return a laptop-run collection summary for one local Workday-style target."""
+    summary = target_summary(
+        run_id, at, query_names=["software"], observed=observed, profile_name="fixture-profile"
+    )
+    summary["mode"] = "local"
+    summary["targets"][0]["target"] = "example-local-workday"  # type: ignore[index]
+    return summary
+
+
+def test_local_run_tracks_its_own_run_id_and_keeps_the_github_latest(tmp_path: Path) -> None:
+    at = datetime(2026, 8, 1, tzinfo=UTC)
+    runner = lifecycle_runner(tmp_path, posting(at), numbered_posting(at, 2))
+    runner.run(collection_summary=collection_summary("github-1", at))
+    latest = runner.gold_storage.load("lifecycle/latest")
+    summary = runner.gold_storage.load("lifecycle/summary")
+
+    result = runner.run(collection_summary=local_summary("local-1", at, [2]), local=True)
+
+    state = runner.gold_storage.load("lifecycle/state")
+    assert state["last_collection_run_id"] == "github-1"
+    assert state["last_local_collection_run_id"] == "local-1"
+    assert result.events and not result.already_applied
+    assert runner.gold_storage.exists("lifecycle/runs/local-1")
+    assert set(result.output_paths) == {"state", "run"}
+    assert runner.gold_storage.load("lifecycle/latest") == latest
+    assert runner.gold_storage.load("lifecycle/summary") == summary
+
+    assert runner.run(
+        collection_summary=local_summary("local-1", at, [2]), local=True
+    ).already_applied
+    github = runner.run(collection_summary=collection_summary("github-2", at))
+    assert not github.already_applied
+    state = runner.gold_storage.load("lifecycle/state")
+    assert state["last_local_collection_run_id"] == "local-1"
+    assert state["last_collection_run_id"] == "github-2"
+
+
+def test_pending_local_summary_is_returned_until_applied(tmp_path: Path) -> None:
+    at = datetime(2026, 8, 1, tzinfo=UTC)
+    runner = lifecycle_runner(tmp_path, numbered_posting(at, 2))
+    assert runner.pending_local_summary() is None
+
+    pending = local_summary("local-1", at, [2])
+    runner.gold_storage.save("collection/local/latest", pending)
+    assert runner.pending_local_summary() == pending
+
+    runner.run(collection_summary=pending, local=True)
+    assert runner.pending_local_summary() is None
+
+
+def test_pending_local_summary_ignores_malformed_or_market_files(tmp_path: Path) -> None:
+    at = datetime(2026, 8, 1, tzinfo=UTC)
+    runner = lifecycle_runner(tmp_path)
+    market = local_summary("local-1", at, [2])
+    market["mode"] = "market"
+    for payload in (["not", "a", "dict"], market, {"mode": "local"}):
+        runner.gold_storage.save("collection/local/latest", payload)
+        assert runner.pending_local_summary() is None
+    path = runner.gold_storage.path_for("collection/local/latest", ".json")
+    path.write_text("{not json", encoding="utf-8")
+    assert runner.pending_local_summary() is None
+
+
+def test_state_without_the_local_run_id_still_loads(tmp_path: Path) -> None:
+    at = datetime(2026, 8, 1, tzinfo=UTC)
+    runner = lifecycle_runner(tmp_path, numbered_posting(at, 2))
+    runner.gold_storage.save(
+        "lifecycle/state",
+        {
+            "schema_version": 1,
+            "updated_at": at.isoformat(),
+            "last_collection_run_id": "github-0",
+            "entries": {},
+        },
+    )
+    pending = local_summary("local-1", at, [2])
+    runner.gold_storage.save("collection/local/latest", pending)
+
+    assert runner.pending_local_summary() == pending
+    result = runner.run(collection_summary=pending, local=True)
+    assert result.current_counts["active"] == 1
+    assert runner.gold_storage.load("lifecycle/state")["last_collection_run_id"] == "github-0"

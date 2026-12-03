@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +61,21 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def local_target_names(summary: Mapping[str, object] | None) -> list[str]:
+    """Return the target names of a pending local collection summary, in order."""
+    if summary is None:
+        return []
+    targets = summary.get("targets")
+    if not isinstance(targets, list):
+        return []
+    names: list[str] = []
+    for item in targets:
+        if isinstance(item, dict) and isinstance(item.get("target"), str) and item["target"]:
+            if item["target"] not in names:
+                names.append(item["target"])
+    return names
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run collection and, by default, all downstream quality stages."""
     args = build_parser().parse_args(argv)
@@ -79,8 +95,27 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if collection.extraction_failure_rate > 0 else 0
 
     selected_targets = [outcome.target_name for outcome in collection.outcomes]
+    lifecycle_runner = PostingLifecycleRunner()
+    # The laptop's local run (--local) leaves its summary for this run to apply, once: its
+    # targets are processed here, and lifecycle applies it after the GitHub summary.
+    pending_local = lifecycle_runner.pending_local_summary()
+    for name in local_target_names(pending_local):
+        if name not in selected_targets:
+            selected_targets.append(name)
     processing = BronzeToSilverRunner().run(target_names=selected_targets)
-    lifecycle = PostingLifecycleRunner().run(collection_summary=collection.summary())
+    lifecycle = lifecycle_runner.run(collection_summary=collection.summary())
+    local_lifecycle_summary: dict[str, object] | None = None
+    local_lifecycle_failed = False
+    if pending_local is not None:
+        # Like the quality gate, a crash is recorded (type name only) and fails the run, but
+        # Gold and the feed are still built.
+        try:
+            local_lifecycle = lifecycle_runner.run(collection_summary=pending_local, local=True)
+            local_lifecycle_summary = local_lifecycle.summary()
+            local_lifecycle_failed = bool(local_lifecycle.failures)
+        except Exception as exc:
+            local_lifecycle_summary = {"failures": [f"local lifecycle: {type(exc).__name__}"]}
+            local_lifecycle_failed = True
     profile, source = resolve_resume_profile(config)
     gold = SilverToGoldRunner(config, resume_profile=profile, profile_source=source).run()
     # Quality runs before the feed so the manifest can carry its verdict. The gateway reads
@@ -108,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         {
             "processing": processing.summary(),
             "lifecycle": lifecycle.summary(),
+            "local_lifecycle": local_lifecycle_summary,
             "gold": gold.summary(),
             "feed": feed_summary,
             "quality": quality_summary,
@@ -117,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     failed = (
         processing.failed
         or lifecycle.failures
+        or local_lifecycle_failed
         or gold.failed
         or feed_summary.get("failures")
         or not quality_passed

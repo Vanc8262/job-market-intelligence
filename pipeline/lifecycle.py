@@ -24,6 +24,9 @@ from utils.config import Config, LifecycleConfig
 from utils.hashing import stable_json_hash
 from utils.logger import log_event
 
+# Written by the laptop's ``collect_candidates.py --local`` run (see candidate_collection).
+LOCAL_COLLECTION_KEY = "collection/local/latest"
+
 
 @dataclass(frozen=True)
 class LifecycleResult:
@@ -107,15 +110,24 @@ class PostingLifecycleRunner:
         *,
         collection_summary: Mapping[str, object] | None = None,
         run_id: str | None = None,
+        local: bool = False,
     ) -> LifecycleResult:
-        """Apply one persisted or supplied collection summary idempotently."""
+        """Apply one persisted or supplied collection summary idempotently.
+
+        ``local=True`` applies the laptop's local collection summary: its run id is tracked in
+        ``last_local_collection_run_id``, and ``lifecycle/latest`` and ``lifecycle/summary``
+        stay the GitHub run's (the report is kept under ``lifecycle/runs/<run_id>`` only).
+        """
         summary = collection_summary or self._load_latest_collection()
         collection_run_id = self._required_string(summary, "run_id")
         observed_at = self._parse_datetime(summary.get("finished_at"))
         active_run_id = run_id or uuid4().hex
         state = self._load_state()
 
-        if state.last_collection_run_id == collection_run_id:
+        applied_run_id = (
+            state.last_local_collection_run_id if local else state.last_collection_run_id
+        )
+        if applied_run_id == collection_run_id:
             return LifecycleResult(
                 run_id=active_run_id,
                 collection_run_id=collection_run_id,
@@ -155,8 +167,13 @@ class PostingLifecycleRunner:
             state, evidence, silver, observed_at, collection_run_id, events
         )
 
-        state.last_collection_run_id = collection_run_id
-        state.updated_at = observed_at
+        if local:
+            state.last_local_collection_run_id = collection_run_id
+            # The laptop run may have finished before the GitHub run applied just now.
+            state.updated_at = max(state.updated_at, observed_at)
+        else:
+            state.last_collection_run_id = collection_run_id
+            state.updated_at = observed_at
         result = LifecycleResult(
             run_id=active_run_id,
             collection_run_id=collection_run_id,
@@ -168,7 +185,7 @@ class PostingLifecycleRunner:
             superseded=superseded,
             repaired=repaired,
         )
-        output_paths = self._persist(state, result)
+        output_paths = self._persist(state, result, local=local)
         result = replace(result, output_paths=output_paths)
         log_event(
             "SUCCESS" if not failures else "WARNING",
@@ -690,24 +707,53 @@ class PostingLifecycleRunner:
             return LifecycleState()
         return LifecycleState.model_validate(self.gold_storage.load("lifecycle/state"))
 
+    def pending_local_summary(self) -> dict[str, object] | None:
+        """Return the local collection summary lifecycle has not applied yet, if any.
+
+        A missing or malformed ``collection/local/latest``, one whose ``mode`` is not
+        ``local``, or one whose run id is already recorded means none is pending.
+        """
+        if not self.gold_storage.exists(LOCAL_COLLECTION_KEY):
+            return None
+        try:
+            payload = self.gold_storage.load(LOCAL_COLLECTION_KEY)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(payload, dict) or payload.get("mode") != "local":
+            return None
+        summary = cast(dict[str, object], payload)
+        run_id = summary.get("run_id")
+        if not isinstance(run_id, str) or not run_id:
+            return None
+        if self._load_state().last_local_collection_run_id == run_id:
+            return None
+        return summary
+
     def _load_latest_collection(self) -> Mapping[str, object]:
         payload = self.gold_storage.load("collection/latest")
         if not isinstance(payload, dict):
             raise TypeError("Latest collection summary must be a JSON object")
         return cast(dict[str, object], payload)
 
-    def _persist(self, state: LifecycleState, result: LifecycleResult) -> dict[str, Path]:
+    def _persist(
+        self, state: LifecycleState, result: LifecycleResult, *, local: bool = False
+    ) -> dict[str, Path]:
         paths = {
             "state": self.gold_storage.path_for("lifecycle/state", ".json"),
             "run": self.gold_storage.path_for(
                 f"lifecycle/runs/{result.collection_run_id}", ".json"
             ),
-            "latest": self.gold_storage.path_for("lifecycle/latest", ".json"),
-            "summary": self.gold_storage.path_for("lifecycle/summary", ".json"),
         }
+        if not local:
+            paths["latest"] = self.gold_storage.path_for("lifecycle/latest", ".json")
+            paths["summary"] = self.gold_storage.path_for("lifecycle/summary", ".json")
         report = replace(result, output_paths=paths).summary()
         state_path = self.gold_storage.save("lifecycle/state", state.model_dump(mode="json"))
         run_path = self.gold_storage.save(f"lifecycle/runs/{result.collection_run_id}", report)
+        if local:
+            if state_path is None or run_path is None:
+                raise RuntimeError("Gold storage did not return lifecycle output paths")
+            return paths
         latest_path = self.gold_storage.save("lifecycle/latest", report)
         employer_events = Counter(event.employer for event in result.events)
         summary_path = self.gold_storage.save(
