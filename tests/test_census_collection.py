@@ -1443,7 +1443,14 @@ def test_local_cli_parses_flag_and_skips_downstream(
     assert collect_candidates.build_parser().parse_args([]).local is False
     seen: dict[str, object] = {}
 
+    class StubRegistry:
+        @staticmethod
+        def log_name(name: str) -> str:
+            return name
+
     class StubRunner:
+        registry = StubRegistry()
+
         def run(self, **kwargs: object) -> object:
             seen.update(kwargs)
 
@@ -1726,3 +1733,123 @@ def test_configured_local_summary_keeps_configured_targets_case_insensitively() 
     assert kept == {"run_id": "local-1", "targets": [{"target": "example-a"}]}
     assert dropped == [watchlist_label("gone")]
     assert configured_local_summary({"run_id": "x"}, ["a"]) == ({"run_id": "x", "targets": []}, [])
+
+
+def test_local_cli_prints_labels_not_watchlist_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import collect_candidates
+
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    gold = GoldStorage(tmp_path / "gold")
+
+    class RealRunner(CandidateCollectionRunner):
+        def __init__(self) -> None:
+            super().__init__(registry, gold_storage=gold, clock=boards.clock)
+
+        def run(self, **kwargs: object) -> object:  # type: ignore[override]
+            client = httpx.Client(transport=httpx.MockTransport(boards.handler))
+            return super().run(client=client, run_id="local-cli", **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(collect_candidates, "CandidateCollectionRunner", RealRunner)
+    assert collect_candidates.main(["--local"]) == 0
+    out = capsys.readouterr().out
+
+    assert WATCH_NAME not in out
+    assert WATCH_TENANT not in out
+    printed = json.loads(out)["collection"]
+    assert printed["mode"] == "local"
+    assert printed["run_id"] == "local-cli"
+    assert printed["targets"][0]["target"] == registry.log_name(WATCH_NAME)
+    assert printed["targets"][0]["target"].startswith("watchlist#")
+    assert printed["targets"][0]["succeeded"] is True
+    for forbidden in ("observations", "discovered_references", "queries"):
+        assert forbidden not in printed["targets"][0]
+    # The saved file keeps everything lifecycle needs.
+    saved = gold.load("collection/local/latest")["targets"][0]
+    assert saved["target"] == WATCH_NAME
+    assert saved["observations"]
+
+
+def test_saved_local_summary_flows_through_lifecycle_and_feed_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from analytics import build_configured_feed
+    from pipeline import PostingLifecycleRunner
+    from utils.config import LifecycleConfig
+
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    summary, gold = local_run(tmp_path, registry, boards)
+    # The watched posting's Silver record, as processing would have built it.
+    from datetime import UTC, datetime
+
+    from tests.support.lifecycle import numbered_posting
+
+    observation = gold.load("collection/local/latest")["targets"][0]["observations"][0]
+    silver = SilverStorage(tmp_path / "silver")
+    item = numbered_posting(datetime(2026, 12, 1, tzinfo=UTC), 1)
+    item.metadata.job_id = observation["job_id"]
+    item.source.external_id = observation["external_id"]
+    silver.save(f"{item.source.name}/{item.metadata.job_id}", item)
+    lifecycle = PostingLifecycleRunner(
+        silver_storage=silver,
+        gold_storage=gold,
+        lifecycle_config=LifecycleConfig(missing_runs_before_removed=3),
+    )
+
+    pending = lifecycle.pending_local_summary()
+    assert pending is not None
+    assert pending["run_id"] == summary["run_id"]
+    result = lifecycle.run(collection_summary=pending, local=True)
+    assert not result.failures, result.failures
+    assert gold.load("lifecycle/state")["last_local_collection_run_id"] == "local-run"
+    assert lifecycle.pending_local_summary() is None
+
+    config = Config()
+    config.settings.paths.gold_dir = str(tmp_path / "gold")
+    config.settings.paths.silver_dir = str(tmp_path / "silver")
+    build_configured_feed(config)
+    feed_dir = tmp_path / "gold" / config.feed.output_dir
+    manifest = json.loads((feed_dir / "manifest.json").read_text(encoding="utf-8"))
+    entry = next(item for item in manifest["targets"] if item["name"] == WATCH_NAME)
+    assert entry["last_run_outcome"] == "succeeded"
+    assert entry["last_successful_run"] == summary["finished_at"]
+
+
+def _captured_warnings(call: object) -> str:
+    from loguru import logger
+
+    lines: list[str] = []
+    sink = logger.add(lines.append, serialize=True, level="DEBUG")
+    try:
+        call()  # type: ignore[operator]
+    finally:
+        logger.remove(sink)
+    return "\n".join(lines)
+
+
+@pytest.mark.parametrize("bad", [[1, 2], {"mode": "github", "run_id": "x"}])
+def test_an_unusable_local_summary_is_skipped_with_a_warning(tmp_path: Path, bad: object) -> None:
+    from analytics import build_configured_feed
+    from pipeline import PostingLifecycleRunner
+
+    gold = GoldStorage(tmp_path / "gold")
+    gold.save("collection/local/latest", bad)  # type: ignore[arg-type]
+    lifecycle = PostingLifecycleRunner(
+        silver_storage=SilverStorage(tmp_path / "silver"), gold_storage=gold
+    )
+    config = Config()
+    config.settings.paths.gold_dir = str(tmp_path / "gold")
+    config.settings.paths.silver_dir = str(tmp_path / "silver")
+
+    found: list[object] = []
+    logged = _captured_warnings(lambda: found.append(lifecycle.pending_local_summary()))
+    assert found == [None]
+    assert "local_summary_ignored" in logged
+    assert "collection/local/latest" in logged
+    assert str(tmp_path) not in logged
+
+    logged = _captured_warnings(lambda: build_configured_feed(config))
+    assert "local_summary_ignored" in logged
+    assert "WARNING" in logged
+    assert str(tmp_path) not in logged

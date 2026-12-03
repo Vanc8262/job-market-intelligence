@@ -87,6 +87,18 @@ function Assert-SafeDataDir {
     }
 }
 
+function Assert-ProjectBranch {
+    # Lifecycle matches these observations to Silver built by master's code, so a feature
+    # branch checked out here can collect data master cannot read. Warn, never fail.
+    $branch = & git -C $ProjectRoot rev-parse --abbrev-ref HEAD
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($branch)) {
+        Write-Warning 'Could not read the project checkout branch; expected master.'
+    }
+    elseif ($branch.Trim() -ne 'master') {
+        Write-Warning "The project checkout is on branch '$($branch.Trim())', not master. Lifecycle matches this collection to Silver built by master's code; switch back to master."
+    }
+}
+
 function Test-AllowedChange([string]$Line) {
     # One `git status --porcelain` line: XY, a space, then the path.
     if ($Line.Length -lt 4) { return $false }
@@ -150,6 +162,7 @@ try {
     Start-Transcript -Path $logPath -Append | Out-Null
     $transcriptStarted = $true
 
+    Assert-ProjectBranch
     Assert-SafeDataDir
     $DataDir = Get-FullPath $DataDir
     if (-not (Test-Path -LiteralPath (Join-Path $DataDir '.git'))) {

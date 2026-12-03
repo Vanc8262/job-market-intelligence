@@ -719,8 +719,10 @@ class PostingLifecycleRunner:
         try:
             payload = self.gold_storage.load(LOCAL_COLLECTION_KEY)
         except (OSError, ValueError):
+            self._warn_local_summary_ignored()
             return None
         if not isinstance(payload, dict) or payload.get("mode") != "local":
+            self._warn_local_summary_ignored()
             return None
         summary = cast(dict[str, object], payload)
         run_id = summary.get("run_id")
@@ -729,6 +731,16 @@ class PostingLifecycleRunner:
         if self._load_state().last_local_collection_run_id == run_id:
             return None
         return summary
+
+    @staticmethod
+    def _warn_local_summary_ignored() -> None:
+        log_event(
+            "WARNING",
+            "Ignoring {key}: it is unreadable, not a JSON object, or not a local summary",
+            component="posting_lifecycle",
+            event="local_summary_ignored",
+            key=LOCAL_COLLECTION_KEY,
+        )
 
     def _load_latest_collection(self) -> Mapping[str, object]:
         payload = self.gold_storage.load("collection/latest")

@@ -49,6 +49,7 @@ from processors.requirement_vocabulary import RequirementsVocabulary
 from processors.requirements import RequirementKind, extract_requirements
 from storage import GoldStorage
 from utils.config import Config, FeedConfig, watchlist_label
+from utils.logger import log_event
 
 JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 FEED_CONFIG_DIR = Path(__file__).resolve().parents[1] / "config" / "feed"
@@ -400,9 +401,17 @@ def build_configured_feed(
             local_payload = gold.load("collection/local/latest")
         except (OSError, ValueError):
             local_payload = None
-        # A malformed or non-local file reads like a missing one.
+        # A malformed or non-local file reads like a missing one, but says so in the log.
         if isinstance(local_payload, dict) and local_payload.get("mode") == "local":
             local_summary = local_payload
+        else:
+            log_event(
+                "WARNING",
+                "Ignoring {key}: it is unreadable, not a JSON object, or not a local summary",
+                component="feed",
+                event="local_summary_ignored",
+                key="collection/local/latest",
+            )
     settings = config.feed
     result = build_feed(
         postings,

@@ -72,3 +72,16 @@ def test_script_defaults_to_the_https_remote_and_checks_dot_dot_by_segment(text:
     assert "@($path -split '/') -contains '..'" in text
     assert "Contains('..')" not in text
     assert "2>&1" not in text
+
+
+def test_script_warns_but_does_not_fail_off_master(text: str) -> None:
+    assert "function Assert-ProjectBranch" in text
+    assert "rev-parse --abbrev-ref HEAD" in text
+    assert "Write-Warning" in text
+    assert "-ne 'master'" in text
+    # The check runs before the data clone is touched, and never throws.
+    assert text.index("    Assert-ProjectBranch\n") < text.index("    Assert-SafeDataDir\n")
+    body = text[
+        text.index("function Assert-ProjectBranch") : text.index("function Test-AllowedChange")
+    ]
+    assert "throw" not in body

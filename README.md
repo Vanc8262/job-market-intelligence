@@ -451,7 +451,10 @@ refuses to run against it. Each run resets the clone to `origin/main`, runs
 `gold/collection/local/` (anything else changed: it stops without committing), and pushes with
 up to 3 rebase retries. The transcript is `logs\collect_local_<date>.log`; error text from git and Python goes to the
 console and to `logs\jmip.log` / `logs\errors.log`, not the transcript. The task runs only
-while you are logged on (intended: it uses your git sign-in).
+while you are logged on (intended: it uses your git sign-in). The script warns (and still runs)
+when this project checkout is not on `master`, because lifecycle matches the collected data to Silver
+built by master's code. The console and transcript summary names each watchlist board only as
+`watchlist#<hash>` and lists no references; the full summary stays in `gold/collection/local/latest`.
 
 Run it once by hand, then check the result in the clone:
 

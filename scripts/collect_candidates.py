@@ -7,7 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -98,12 +98,48 @@ def configured_local_summary(
     return {**summary, "targets": kept}, sorted(dropped)
 
 
+_LOCAL_TARGET_DROPPED = {"discovered_references", "observations", "queries", "error"}
+_LOCAL_NAME_LISTS = {"disabled_targets", "budget_skipped_targets", "local_targets"}
+
+
+def redacted_local_summary(
+    summary: Mapping[str, object], log_name: Callable[[str], str]
+) -> dict[str, object]:
+    """Return the console form of a local collection summary: counts and labels only.
+
+    The laptop task's transcript is a log, and local targets are watchlist employers, so the
+    printed summary names each only by its ``log_name`` label and carries no references,
+    observations, queries or error text. The saved ``collection/local/latest`` stays complete
+    because lifecycle needs it.
+    """
+    redacted: dict[str, object] = {}
+    for key, value in summary.items():
+        if key == "targets" and isinstance(value, list):
+            redacted[key] = [
+                {
+                    **{k: v for k, v in item.items() if k not in _LOCAL_TARGET_DROPPED},
+                    "target": log_name(str(item.get("target", ""))),
+                    "had_error": bool(item.get("error")),
+                }
+                for item in value
+                if isinstance(item, dict)
+            ]
+        elif key in _LOCAL_NAME_LISTS and isinstance(value, list):
+            redacted[key] = [log_name(str(name)) for name in value]
+        elif isinstance(value, dict):
+            redacted[key] = {k: v for k, v in value.items() if not isinstance(v, (dict, list))}
+        elif not isinstance(value, list):
+            redacted[key] = value
+    return redacted
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run collection and, by default, all downstream quality stages."""
     args = build_parser().parse_args(argv)
     config = Config()
     configure_logging(config)
-    collection = CandidateCollectionRunner().run(
+    collection_runner = CandidateCollectionRunner()
+    collection = collection_runner.run(
         query_names=args.query_names,
         target_names=args.targets,
         per_target_limit=args.limit_per_target,
@@ -111,6 +147,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     output: dict[str, object] = {"collection": collection.summary()}
     if args.skip_downstream or args.local:
+        if args.local:
+            output = {
+                "collection": redacted_local_summary(
+                    collection.summary(), collection_runner.registry.log_name
+                )
+            }
         print(json.dumps(output, indent=2, sort_keys=True))
         if args.local:
             return 1 if collection.targets_failed > 0 else 0
