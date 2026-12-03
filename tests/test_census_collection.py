@@ -1434,6 +1434,88 @@ def test_local_run_writes_only_under_collection_local(
     assert not gold.exists("collection/board_health")
 
 
+def recording_registry(
+    registry: ExtractorRegistry, monkeypatch: pytest.MonkeyPatch
+) -> dict[str, float]:
+    """Record each created extractor's request interval (seconds) by target name."""
+    intervals: dict[str, float] = {}
+    create = registry.create
+
+    def recording(name: str, *args: object, **kwargs: object) -> object:
+        extractor = create(name, *args, **kwargs)  # type: ignore[arg-type]
+        intervals[name] = extractor._minimum_request_interval  # type: ignore[attr-defined]
+        return extractor
+
+    monkeypatch.setattr(registry, "create", recording)
+    return intervals
+
+
+def set_local_rate(registry: ExtractorRegistry, rate: int | None) -> None:
+    collection = registry.config.collection
+    registry.config._collection = collection.model_copy(  # type: ignore[attr-defined]
+        update={
+            "local_collection": LocalCollectionConfig(
+                sources=["workday"], rate_limit_per_minute=rate
+            )
+        }
+    )
+
+
+def test_local_mode_extractors_use_the_local_request_rate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    set_local_rate(registry, 10)
+    intervals = recording_registry(registry, monkeypatch)
+    summary, _ = local_run(tmp_path, registry, boards)
+
+    assert intervals == {WATCH_NAME: 6.0}
+    assert summary["request_rate_per_minute"] == 10
+
+
+def test_local_mode_without_a_local_rate_keeps_the_source_rate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    set_local_rate(registry, None)
+    intervals = recording_registry(registry, monkeypatch)
+    summary, _ = local_run(tmp_path, registry, boards)
+
+    source_rate = registry.config.sources.sources["workday"].rate_limit_per_minute
+    assert intervals == {WATCH_NAME: 60.0 / source_rate}
+    assert "request_rate_per_minute" not in summary
+
+
+def test_market_run_keeps_the_source_rate_and_has_no_request_rate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = local_mix(tmp_path, monkeypatch)
+    set_local_rate(registry, 10)
+    intervals = recording_registry(registry, monkeypatch)
+    summary = github_run(tmp_path, registry, boards)
+
+    workday = registry.config.sources.sources["workday"].rate_limit_per_minute
+    assert intervals["example-public-workday"] == 60.0 / workday
+    assert "request_rate_per_minute" not in summary
+
+
+def test_local_request_rate_must_be_positive() -> None:
+    assert Config().collection.local_collection.rate_limit_per_minute == 10
+    assert LocalCollectionConfig().rate_limit_per_minute is None
+    for bad in (0, -5):
+        with pytest.raises(ValueError):
+            LocalCollectionConfig(rate_limit_per_minute=bad)
+
+
+def test_local_cli_summary_keeps_the_request_rate() -> None:
+    from scripts.collect_candidates import redacted_local_summary
+
+    shown = redacted_local_summary(
+        {"mode": "local", "request_rate_per_minute": 10, "targets": []}, lambda name: name
+    )
+    assert shown["request_rate_per_minute"] == 10
+
+
 def test_local_cli_parses_flag_and_skips_downstream(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

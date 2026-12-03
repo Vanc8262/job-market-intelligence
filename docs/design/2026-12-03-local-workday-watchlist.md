@@ -62,6 +62,14 @@ board-health result. The market run also drops the ~25 minutes they cost today.
   boards goes to `gold/collection/local/board_health.json`.
 - Implies `--skip-downstream`.
 
+Request rate: the local run spaces requests by `local_collection.rate_limit_per_minute`
+(10, one every 6 s) instead of the source's 30 per minute, and records it as
+`request_rate_per_minute` in its summary. Evidence (2026-12-03, owner's laptop): at 30 per
+minute the first real run took about 59 minutes for 3 boards because many requests drew HTTP
+429 and spent about a minute in retries; a probe at one search every 6 s answered 200 on 27
+of 30. At 77 requests per board (27 searches and 50 fetches) that is about 8 minutes per
+board, so 14 boards need about 1.8 hours before retries. GitHub runs are unchanged.
+
 Why Bronze only: the GitHub run checks out jmip-data, runs ~100 minutes, then rebases its
 commit and pushes. If the laptop pushed Silver, lifecycle state, Gold or feed files in that
 window, the rebase would conflict on shared files and the GitHub run would fail to save. The

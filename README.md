@@ -464,7 +464,7 @@ Get-Content "$env:LOCALAPPDATA\jmip\jmip-data-collector\gold\collection\local\la
 ```
 
 Then register the daily task (1:00 PM local time; runs as soon as possible after a missed
-start; only with a network; stops after 2 hours):
+start; only with a network; stops after 4 hours):
 
 ```powershell
 $root = (Get-Location).Path
@@ -473,9 +473,18 @@ $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
   -WorkingDirectory $root
 $trigger = New-ScheduledTaskTrigger -Daily -At 1:00PM
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable `
-  -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+  -ExecutionTimeLimit (New-TimeSpan -Hours 4)
 Register-ScheduledTask -TaskName 'JMIP local collection' -Action $action `
   -Trigger $trigger -Settings $settings
+```
+
+The 4-hour limit exists because the local run is deliberately slow: `local_collection.rate_limit_per_minute`
+in `config/collection.yaml` (10, one request every 6 s) replaces Workday's 30 per minute, which drew
+many HTTP 429 retries. Expect about 8 minutes per board (77 requests); omit the key to use each
+source's own rate. To raise the limit on an already registered task:
+
+```powershell
+Set-ScheduledTask -TaskName 'JMIP local collection' -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4))
 ```
 
 Data collected here reaches Silver, Gold and the feed on the next GitHub run, so it is up to a

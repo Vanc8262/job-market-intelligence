@@ -1,4 +1,4 @@
-version: 3
+version: 4
 # Families that count as technical roles in market estimates. Each must exist in
 # titles.yaml `families`; changing this list breaks trend continuity.
 technical_families: [software_engineering, data_science, machine_learning, data_engineering,
@@ -29,8 +29,12 @@ watchlist_budget:
 # (`scripts/collect_candidates.py --local`); the GitHub run leaves them out and lists them as
 # `local_targets`. Public boards are never local. See
 # docs/design/2026-12-03-local-workday-watchlist.md.
+# rate_limit_per_minute replaces each source's own rate in the local run only: at Workday's 30
+# per minute the first real run (2026-12-03) drew many HTTP 429s and took ~59 min for 3 boards;
+# one request every 6 s answered 200 on 27 of 30 searches. Omit it to keep the source rates.
 local_collection:
   sources: [workday]
+  rate_limit_per_minute: 10
 # Industry labels a target may carry (extractors.yaml and the private watchlist). Each
 # target's `industry` must be one of these.
 industries: [software, fintech, financial_services, healthcare, biotech_pharma,
