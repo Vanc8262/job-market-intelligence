@@ -12,7 +12,8 @@ Layout under ``<gold root>/<output_dir>``:
 * ``schema.json`` - JSON Schema (draft 2020-12) of a line, with ``feed_version``, copied
   byte for byte from ``config/feed/schema-<feed_version>.json``;
 * ``manifest.json`` - ``feed_version``, ``generated_at``, ``collection_run_id``,
-  ``row_count``, ``schema_hash`` and ``targets: [{name, last_successful_run}]``;
+  ``row_count``, ``schema_hash``, ``quality_gate`` and
+  ``targets: [{name, last_successful_run, last_run_outcome}]``;
 * ``CHANGELOG.md`` - copied byte for byte from ``config/feed/CHANGELOG.md``.
 
 Per-run values (``last_seen_at``, lifecycle status) and private routing facts (``target``
@@ -257,8 +258,13 @@ def build_feed(
     generated_at: datetime,
     changelog_source: Path = CHANGELOG_SOURCE,
     schema_source: Path | None = None,
+    quality: Mapping[str, object] | None = None,
 ) -> FeedResult:
-    """Write the feed for the active postings into ``out`` and return what changed."""
+    """Write the feed for the active postings into ``out`` and return what changed.
+
+    ``quality`` is the data-quality summary of the same run (``passed`` and
+    ``failed_metrics``); it becomes the manifest's ``quality_gate``.
+    """
     result = FeedResult(manifest={})
     groups: dict[str, list[tuple[JobPosting, FeedLine]]] = defaultdict(list)
     watchlisted: set[str] = set()
@@ -356,6 +362,7 @@ def build_feed(
         "targets": _manifest_targets(
             collection_summary, _previous_runs(manifest_path, result), set(by_target) | kept
         ),
+        "quality_gate": _quality_gate(quality),
     }
     try:
         _write_bytes(manifest_path, _json_bytes(result.manifest))
@@ -364,7 +371,12 @@ def build_feed(
     return result
 
 
-def build_configured_feed(config: Config, *, generated_at: datetime | None = None) -> FeedResult:
+def build_configured_feed(
+    config: Config,
+    *,
+    generated_at: datetime | None = None,
+    quality: Mapping[str, object] | None = None,
+) -> FeedResult:
     """Build the feed from Silver and ``collection/latest`` under the configured Gold root."""
     paths = config.settings.paths
     postings, failures = load_silver_postings(Path(paths.silver_dir))
@@ -383,6 +395,7 @@ def build_configured_feed(config: Config, *, generated_at: datetime | None = Non
         settings,
         gold.root / settings.output_dir,
         generated_at=generated_at or datetime.now(UTC),
+        quality=quality,
     )
     result.failures[:0] = failures
     return result
@@ -406,26 +419,60 @@ def load_silver_postings(silver_dir: Path) -> tuple[list[JobPosting], list[str]]
 def _manifest_targets(
     summary: Mapping[str, object], previous: dict[str, object], with_lines: set[str]
 ) -> list[dict[str, object]]:
-    """Return each target's last successful run, sorted by name.
+    """Return each target's last successful run and this run's outcome, sorted by name.
 
-    That is this run's ``finished_at`` when the target succeeded, otherwise the previous
-    manifest's value (or null). Targets outside this run (a ``--target`` subset) keep their
-    previous value.
+    A target counts as succeeded only when it succeeded and no budget stop cut it short; then
+    ``last_successful_run`` is this run's ``finished_at``, otherwise the previous manifest's
+    value (or null). ``last_run_outcome`` is null for a target outside this run (removed from
+    config, or a ``--target`` subset run), which keeps its previous value.
     """
     runs = dict(previous)
     for name in with_lines:
         runs.setdefault(name, None)
+    outcomes: dict[str, str] = {}
     finished_at = _optional_string(summary.get("finished_at"))
     targets = summary.get("targets")
     for item in targets if isinstance(targets, list) else []:
         if not isinstance(item, Mapping) or not isinstance(item.get("target"), str):
             continue
         name = str(item["target"])
-        if item.get("succeeded") is True and finished_at is not None:
+        outcome = _run_outcome(item)
+        outcomes[name] = outcome
+        if outcome == "succeeded" and finished_at is not None:
             runs[name] = finished_at
         else:
             runs.setdefault(name, None)
-    return [{"name": name, "last_successful_run": runs[name]} for name in sorted(runs)]
+    return [
+        {
+            "name": name,
+            "last_successful_run": runs[name],
+            "last_run_outcome": outcomes.get(name),
+        }
+        for name in sorted(runs)
+    ]
+
+
+def _run_outcome(item: Mapping[str, object]) -> str:
+    """Classify one collection target item as succeeded, partial, failed or skipped."""
+    if item.get("succeeded") is True:
+        return "partial" if item.get("budget_stop") else "succeeded"
+    outcome = item.get("outcome")
+    if isinstance(outcome, str) and outcome.startswith("skipped"):
+        return "skipped"
+    return "failed"
+
+
+def _quality_gate(quality: Mapping[str, object] | None) -> dict[str, object] | None:
+    """Return the manifest's ``quality_gate`` from a data-quality summary, or None."""
+    if quality is None or not isinstance(quality.get("passed"), bool):
+        return None
+    failed = quality.get("failed_metrics")
+    checks = (
+        sorted(failed)
+        if isinstance(failed, list) and all(isinstance(name, str) for name in failed)
+        else []
+    )
+    return {"passed": quality["passed"], "failed_checks": checks}
 
 
 def _previous_runs(path: Path, result: FeedResult) -> dict[str, object]:

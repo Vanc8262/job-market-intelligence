@@ -75,13 +75,15 @@ def main(argv: list[str] | None = None) -> int:
     lifecycle = PostingLifecycleRunner().run(collection_summary=collection.summary())
     profile, source = resolve_resume_profile(config)
     gold = SilverToGoldRunner(config, resume_profile=profile, profile_source=source).run()
+    # Quality runs before the feed so the manifest can carry its verdict. The gateway reads
+    # Silver and collection/latest only, never gold/feed/.
+    quality = DataQualityGateway().run(collection_summary=collection.summary())
     # The feed for job-search-agent is written on the same run, so collect.yml pushes it
     # with the rest of Gold. A feed failure fails the run like any other stage.
     try:
-        feed_summary = build_configured_feed(config).summary()
+        feed_summary = build_configured_feed(config, quality=quality.summary()).summary()
     except Exception as exc:  # the type only: a message may hold a path, and CI logs are public
         feed_summary = {"failures": [f"feed build: {type(exc).__name__}"]}
-    quality = DataQualityGateway().run(collection_summary=collection.summary())
     output.update(
         {
             "processing": processing.summary(),

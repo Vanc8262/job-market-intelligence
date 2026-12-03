@@ -18,6 +18,7 @@ from analytics.feed import (
     FeedLine,
     FeedRequirementLine,
     FeedResult,
+    build_configured_feed,
     build_feed,
     feed_line,
     schema_bytes,
@@ -105,13 +106,19 @@ def silver(
 
 
 def summary(
-    *targets: tuple[str, bool], finished_at: str = "2026-12-01T15:00:00+00:00"
+    *targets: tuple[str, bool],
+    finished_at: str = "2026-12-01T15:00:00+00:00",
+    items: Iterable[Mapping[str, object]] = (),
 ) -> dict[str, object]:
-    """Return a collection summary shaped like ``CandidateCollectionResult.summary()``."""
+    """Return a collection summary shaped like ``CandidateCollectionResult.summary()``.
+
+    ``items`` are extra target items (``outcome``, ``budget_stop`` ...) given in full.
+    """
     return {
         "run_id": "run-20261201",
         "finished_at": finished_at,
-        "targets": [{"target": name, "succeeded": ok} for name, ok in targets],
+        "targets": [{"target": name, "succeeded": ok} for name, ok in targets]
+        + [dict(item) for item in items],
     }
 
 
@@ -125,6 +132,7 @@ def build(
     collection: Mapping[str, object] | None = None,
     *,
     generated_at: datetime = GENERATED_AT,
+    quality: Mapping[str, object] | None = None,
 ) -> FeedResult:
     return build_feed(
         postings,
@@ -132,6 +140,7 @@ def build(
         settings(),
         out,
         generated_at=generated_at,
+        quality=quality,
     )
 
 
@@ -443,7 +452,9 @@ def test_edited_posting_keeps_key_and_first_seen_in_feed(tmp_path: Path) -> None
 def test_failed_target_keeps_last_successful_run(tmp_path: Path) -> None:
     t0 = "2026-11-30T15:00:00+00:00"
     build([silver("a1", target="T1")], tmp_path, summary(("T1", True), finished_at=t0))
-    assert manifest(tmp_path)["targets"] == [{"name": "T1", "last_successful_run": t0}]
+    assert manifest(tmp_path)["targets"] == [
+        {"name": "T1", "last_successful_run": t0, "last_run_outcome": "succeeded"}
+    ]
 
     build(
         [silver("a1", target="T1")],
@@ -452,9 +463,90 @@ def test_failed_target_keeps_last_successful_run(tmp_path: Path) -> None:
     )
 
     assert manifest(tmp_path)["targets"] == [
-        {"name": "T1", "last_successful_run": t0},
-        {"name": "T2", "last_successful_run": None},
+        {"name": "T1", "last_successful_run": t0, "last_run_outcome": "failed"},
+        {"name": "T2", "last_successful_run": None, "last_run_outcome": "failed"},
     ]
+
+
+def test_budget_stopped_target_keeps_last_successful_run(tmp_path: Path) -> None:
+    t0 = "2026-11-30T15:00:00+00:00"
+    build([silver("a1", target="T1")], tmp_path, summary(("T1", True), finished_at=t0))
+    stopped = {"succeeded": True, "outcome": "succeeded", "budget_stop": "4 throttled requests"}
+
+    build(
+        [silver("a1", target="T1")],
+        tmp_path,
+        summary(
+            items=[{"target": "T1", **stopped}, {"target": "T2", **stopped}],
+            finished_at="2026-12-01T15:00:00+00:00",
+        ),
+    )
+
+    assert manifest(tmp_path)["targets"] == [
+        {"name": "T1", "last_successful_run": t0, "last_run_outcome": "partial"},
+        {"name": "T2", "last_successful_run": None, "last_run_outcome": "partial"},
+    ]
+
+
+def test_last_run_outcome_per_target(tmp_path: Path) -> None:
+    build([silver("a1", target="T0")], tmp_path, summary(("T0", True)))
+
+    build(
+        [silver("a1", target="T0")],
+        tmp_path,
+        summary(
+            ("ok", True),
+            ("bad", False),
+            items=[
+                {"target": "off", "succeeded": False, "outcome": "skipped: disabled"},
+                {"target": "late", "succeeded": False, "outcome": "skipped: budget"},
+                {"target": "err", "succeeded": False, "outcome": "failed"},
+            ],
+        ),
+    )
+
+    outcomes = {item["name"]: item["last_run_outcome"] for item in manifest(tmp_path)["targets"]}
+    assert outcomes == {
+        "T0": None,
+        "ok": "succeeded",
+        "bad": "failed",
+        "off": "skipped",
+        "late": "skipped",
+        "err": "failed",
+    }
+
+
+def test_manifest_reports_quality_gate(tmp_path: Path) -> None:
+    build([silver("a1")], tmp_path, quality={"passed": True, "failed_metrics": []})
+    assert manifest(tmp_path)["quality_gate"] == {"passed": True, "failed_checks": []}
+
+    build(
+        [silver("a1")],
+        tmp_path,
+        quality={"passed": False, "failed_metrics": ["b_metric", "known_country_coverage"]},
+    )
+    assert manifest(tmp_path)["quality_gate"] == {
+        "passed": False,
+        "failed_checks": ["b_metric", "known_country_coverage"],
+    }
+
+    build([silver("a1")], tmp_path)
+    assert manifest(tmp_path)["quality_gate"] is None
+
+
+def test_configured_feed_passes_quality_to_manifest(tmp_path: Path) -> None:
+    config = Config()
+    config.settings.paths.gold_dir = str(tmp_path / "gold")
+    config.settings.paths.silver_dir = str(tmp_path / "silver")
+    quality = {"passed": False, "failed_metrics": ["known_country_coverage"]}
+
+    build_configured_feed(config, generated_at=GENERATED_AT, quality=quality)
+
+    out = tmp_path / "gold" / config.feed.output_dir
+    assert manifest(out)["quality_gate"] == {
+        "passed": False,
+        "failed_checks": ["known_country_coverage"],
+    }
 
 
 def test_new_target_adds_a_file_without_version_change(tmp_path: Path) -> None:
