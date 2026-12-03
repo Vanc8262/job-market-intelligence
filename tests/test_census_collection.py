@@ -1488,7 +1488,7 @@ class _LocalFlowHarness:
 
         from pipeline import PostingLifecycleRunner
         from scripts import collect_candidates
-        from tests.test_lifecycle import numbered_posting
+        from tests.support.lifecycle import numbered_posting
         from utils.config import LifecycleConfig
 
         self.main = collect_candidates.main
@@ -1533,7 +1533,12 @@ class _LocalFlowHarness:
                 harness.github_runs += 1
                 return StubCollection(f"github-{harness.github_runs}")
 
+        class StubRegistry:
+            configured_names = ["example-public-a", "Example-Local-Workday"]
+
         class StubProcessing:
+            registry = StubRegistry()
+
             def run(self, *, target_names: list[str]) -> Done:
                 harness.processed.append(list(target_names))
                 return Done()
@@ -1564,16 +1569,25 @@ class _LocalFlowHarness:
             collect_candidates, "resolve_resume_profile", lambda config: (None, None)
         )
         monkeypatch.setattr(collect_candidates, "DataQualityGateway", StubGateway)
-        monkeypatch.setattr(
-            collect_candidates, "build_configured_feed", lambda config, quality: FeedResult()
-        )
+        self.feeds = 0
 
-    def leave_local_summary(self, run_id: str, observed: list[int]) -> None:
-        from tests.test_lifecycle import local_summary
+        def fake_feed(config: object, quality: object) -> FeedResult:
+            harness.feeds += 1
+            return FeedResult()
 
-        self.lifecycle.gold_storage.save(
-            "collection/local/latest", local_summary(run_id, self.at, observed)
-        )
+        monkeypatch.setattr(collect_candidates, "build_configured_feed", fake_feed)
+
+    def leave_local_summary(
+        self, run_id: str, observed: list[int], *, extra_targets: list[str] | None = None
+    ) -> None:
+        from tests.support.lifecycle import local_summary
+
+        summary = local_summary(run_id, self.at, observed)
+        targets = summary["targets"]
+        assert isinstance(targets, list)
+        for name in extra_targets or []:
+            targets.append({**targets[0], "target": name})
+        self.lifecycle.gold_storage.save("collection/local/latest", summary)
 
     def entries(self) -> dict[str, tuple[str, int]]:
         state = self.lifecycle.gold_storage.load("lifecycle/state")
@@ -1655,3 +1669,60 @@ def test_a_local_lifecycle_crash_fails_the_run_but_still_builds_the_feed(
     assert json.loads(out)["local_lifecycle"] == {"failures": ["local lifecycle: RuntimeError"]}
     assert "secret/path" not in out
     assert built
+
+
+def test_local_summary_naming_an_unconfigured_target_is_applied_without_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from utils.config import watchlist_label
+
+    unknown = "example-removed-watch-board"
+    harness = _LocalFlowHarness(tmp_path, monkeypatch)
+    harness.leave_local_summary("local-1", [1, 2], extra_targets=[unknown])
+
+    assert harness.main([]) == 0
+    captured = capsys.readouterr()
+    output = json.loads(captured.out)
+
+    assert harness.processed[-1] == ["example-local-workday"]
+    assert harness.feeds == 1
+    assert output["local_lifecycle"]["collection_run_id"] == "local-1"
+    assert output["local_lifecycle"]["unconfigured_targets"] == [watchlist_label(unknown)]
+    state = harness.lifecycle.gold_storage.load("lifecycle/state")
+    assert state["last_local_collection_run_id"] == "local-1"
+    assert {entry["target_name"] for entry in state["entries"].values()} == {
+        "example-local-workday"
+    }
+    assert unknown not in captured.out + captured.err
+
+
+def test_local_target_names_skips_malformed_items_and_duplicates() -> None:
+    from scripts.collect_candidates import local_target_names
+
+    assert local_target_names(None) == []
+    assert local_target_names({"targets": "not-a-list"}) == []
+    assert local_target_names(
+        {
+            "targets": [
+                "not-a-dict",
+                {"target": ""},
+                {"target": 7},
+                {"target": "example-b"},
+                {"target": "example-a"},
+                {"target": "example-b"},
+            ]
+        }
+    ) == ["example-b", "example-a"]
+
+
+def test_configured_local_summary_keeps_configured_targets_case_insensitively() -> None:
+    from scripts.collect_candidates import configured_local_summary
+    from utils.config import watchlist_label
+
+    summary = {"run_id": "local-1", "targets": [{"target": "example-a"}, {"target": "gone"}, 3]}
+
+    kept, dropped = configured_local_summary(summary, ["Example-A"])
+
+    assert kept == {"run_id": "local-1", "targets": [{"target": "example-a"}]}
+    assert dropped == [watchlist_label("gone")]
+    assert configured_local_summary({"run_id": "x"}, ["a"]) == ({"run_id": "x", "targets": []}, [])

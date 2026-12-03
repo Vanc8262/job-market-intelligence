@@ -22,8 +22,8 @@ from pipeline import (
     PostingLifecycleRunner,
 )
 from profiles.profile_source import resolve_resume_profile
-from utils.config import Config
-from utils.logger import configure_logging
+from utils.config import Config, watchlist_label
+from utils.logger import configure_logging, log_event
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -76,6 +76,28 @@ def local_target_names(summary: Mapping[str, object] | None) -> list[str]:
     return names
 
 
+def configured_local_summary(
+    summary: Mapping[str, object], configured_names: list[str]
+) -> tuple[dict[str, object], list[str]]:
+    """Keep only targets still configured; return the summary and labels of dropped ones.
+
+    A target removed or renamed in the watchlist after the laptop run is unknown to this run:
+    processing would reject it and lifecycle has no Silver for it. Its outcome is dropped and
+    named only by its ``watchlist#<hash>`` label (local targets are watchlist-only).
+    """
+    configured = {name.casefold() for name in configured_names}
+    targets = summary.get("targets")
+    kept: list[object] = []
+    dropped: set[str] = set()
+    for item in targets if isinstance(targets, list) else []:
+        name = item.get("target") if isinstance(item, dict) else None
+        if isinstance(name, str) and name.casefold() in configured:
+            kept.append(item)
+        elif isinstance(name, str) and name:
+            dropped.add(watchlist_label(name))
+    return {**summary, "targets": kept}, sorted(dropped)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run collection and, by default, all downstream quality stages."""
     args = build_parser().parse_args(argv)
@@ -96,13 +118,28 @@ def main(argv: list[str] | None = None) -> int:
 
     selected_targets = [outcome.target_name for outcome in collection.outcomes]
     lifecycle_runner = PostingLifecycleRunner()
+    processing_runner = BronzeToSilverRunner()
     # The laptop's local run (--local) leaves its summary for this run to apply, once: its
     # targets are processed here, and lifecycle applies it after the GitHub summary.
     pending_local = lifecycle_runner.pending_local_summary()
+    unconfigured_local: list[str] = []
+    if pending_local is not None:
+        pending_local, unconfigured_local = configured_local_summary(
+            pending_local, processing_runner.registry.configured_names
+        )
+        if unconfigured_local:
+            log_event(
+                "WARNING",
+                "Local summary names {count} targets this run does not configure",
+                component="candidate_collection",
+                event="local_targets_unconfigured",
+                count=len(unconfigured_local),
+                targets=unconfigured_local,
+            )
     for name in local_target_names(pending_local):
         if name not in selected_targets:
             selected_targets.append(name)
-    processing = BronzeToSilverRunner().run(target_names=selected_targets)
+    processing = processing_runner.run(target_names=selected_targets)
     lifecycle = lifecycle_runner.run(collection_summary=collection.summary())
     local_lifecycle_summary: dict[str, object] | None = None
     local_lifecycle_failed = False
@@ -111,7 +148,10 @@ def main(argv: list[str] | None = None) -> int:
         # Gold and the feed are still built.
         try:
             local_lifecycle = lifecycle_runner.run(collection_summary=pending_local, local=True)
-            local_lifecycle_summary = local_lifecycle.summary()
+            local_lifecycle_summary = {
+                **local_lifecycle.summary(),
+                "unconfigured_targets": unconfigured_local,
+            }
             local_lifecycle_failed = bool(local_lifecycle.failures)
         except Exception as exc:
             local_lifecycle_summary = {"failures": [f"local lifecycle: {type(exc).__name__}"]}

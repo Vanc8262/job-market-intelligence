@@ -708,10 +708,11 @@ class PostingLifecycleRunner:
         return LifecycleState.model_validate(self.gold_storage.load("lifecycle/state"))
 
     def pending_local_summary(self) -> dict[str, object] | None:
-        """Return the local collection summary lifecycle has not applied yet, if any.
+        """Return the laptop's local collection summary if lifecycle has not applied it yet.
 
-        A missing or malformed ``collection/local/latest``, one whose ``mode`` is not
-        ``local``, or one whose run id is already recorded means none is pending.
+        Only ``collection/local/latest`` is read; the GitHub run's own summary is unaffected.
+        None means no local summary is pending: that file is missing or malformed, its
+        ``mode`` is not ``local``, or its run id is already ``last_local_collection_run_id``.
         """
         if not self.gold_storage.exists(LOCAL_COLLECTION_KEY):
             return None
