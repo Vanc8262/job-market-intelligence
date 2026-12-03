@@ -22,11 +22,15 @@ to check) and in `schema.json`.
 its `feed_version` value.
 
 - Top-level `quality_gate`: `{"passed": bool, "failed_checks": [metric names, sorted]}`, or
-  `null` when the build ran without a quality summary.
+  `null` when the build ran without a quality summary. `failed_checks` lists the rule-based
+  blocking checks that failed; while the Bayesian gate is advisory (today) `passed` is false
+  exactly when that list is non-empty.
 - Per target, `last_run_outcome`: `"succeeded"`, `"partial"` (the run's budget stopped the
   target part way), `"failed"`, `"skipped"`, or `null` (the target was not in this run).
 - `last_successful_run` advances only on `"succeeded"`. A `"partial"` run no longer moves
-  it, so it names the last run that fetched the target in full.
+  it, so it names the last run that fetched the target in full. A `last_successful_run`
+  that 1.0 advanced for a budget-cut target is carried forward until that target next fully
+  succeeds.
 
 Consumer: accept `1.1` and update the expected `schema_hash` (only the version value
 changed). Treat the lines of a `partial`, `failed` or `skipped` target as from its

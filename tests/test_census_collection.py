@@ -1079,3 +1079,59 @@ def test_budget_skipped_watchlist_targets_are_counted_in_the_watchlist_block(
     assert watch["targets_attempted"] == 0  # type: ignore[index]
     assert summary["market_operations"]["targets_skipped_budget"] == 0  # type: ignore[index]
     assert by_target(summary)[WATCH_NAME]["watchlist_only"] is True
+
+
+def test_quality_gate_crash_still_builds_the_feed_and_fails_the_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import collect_candidates
+
+    class Done:
+        failed = 0
+        failures: list[object] = []
+
+        def summary(self) -> dict[str, object]:
+            return {}
+
+    class StubCollection:
+        outcomes: list[object] = []
+        extraction_failure_rate = 0
+
+        def summary(self) -> dict[str, object]:
+            return {}
+
+    class StubRunner:
+        def run(self, **kwargs: object) -> object:
+            return StubCollection()
+
+    class StubStage:
+        def run(self, **kwargs: object) -> Done:
+            return Done()
+
+    class CrashingGateway:
+        def run(self, **kwargs: object) -> object:
+            raise RuntimeError("secret/path")
+
+    class FeedResult:
+        def summary(self) -> dict[str, object]:
+            return {"failures": []}
+
+    seen: dict[str, object] = {}
+
+    def fake_feed(config: object, quality: object = "unset") -> FeedResult:
+        seen["quality"] = quality
+        return FeedResult()
+
+    monkeypatch.setattr(collect_candidates, "CandidateCollectionRunner", StubRunner)
+    monkeypatch.setattr(collect_candidates, "BronzeToSilverRunner", StubStage)
+    monkeypatch.setattr(collect_candidates, "PostingLifecycleRunner", StubStage)
+    monkeypatch.setattr(collect_candidates, "SilverToGoldRunner", lambda *a, **k: StubStage())
+    monkeypatch.setattr(collect_candidates, "resolve_resume_profile", lambda config: (None, None))
+    monkeypatch.setattr(collect_candidates, "DataQualityGateway", CrashingGateway)
+    monkeypatch.setattr(collect_candidates, "build_configured_feed", fake_feed)
+
+    assert collect_candidates.main([]) == 1
+    assert seen["quality"] is None
+    out = capsys.readouterr().out
+    assert '"quality gate: RuntimeError"' in out
+    assert "secret/path" not in out

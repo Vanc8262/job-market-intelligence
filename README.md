@@ -272,8 +272,9 @@ already fetched are kept, and a target whose searches were cut does not age its 
 The budget is also checked before every HTTP request and retry wait, so a long paginated
 search or a slow retry stops mid-search (recorded as skipped, not failed), and no retry waits
 longer than `max_retry_wait_seconds` (60, `settings.yaml`) whatever `Retry-After` asks. A
-partly cut target still counts as a successful collect for the feed manifest's
-`last_successful_run`: the postings it fetched are current, and lifecycle does not age it.
+partly cut target still counts as succeeded for board health and the lifecycle: the postings
+it fetched are current and are not aged. The feed manifest marks it `partial` and does not
+advance its `last_successful_run`.
 
 **Board health.** `gold/collection/board_health.json` counts each target's straight HTTP 404
 runs. After `disable_after_404s` (3) the board is disabled: later runs list it as
@@ -286,7 +287,8 @@ the separate job-search-agent project: `postings/<target>.jsonl` with one line p
 posting (public fields only, keyed by `posting_key` = `<source>:<target>:<external_id>`),
 `schema.json` and `CHANGELOG.md`, copied byte for byte from `config/feed/schema-<feed_version>.json`
 and `config/feed/CHANGELOG.md`, and `manifest.json` (`feed_version`, `row_count`,
-`schema_hash`, each target's last successful run). Settings are in `config/feed.yaml`; a file
+`schema_hash`, `quality_gate`, and each target's `last_successful_run` and `last_run_outcome`:
+`succeeded`, `partial`, `failed`, `skipped` or null). Settings are in `config/feed.yaml`; a file
 is rewritten only when its bytes change. If any posting of a target fails to become a line,
 that target's published file is left as it was (the run reports the failure), so a bug never
 reads as closures. Changing the line format follows the MAJOR/MINOR rule in that changelog;

@@ -533,7 +533,7 @@ def test_manifest_reports_quality_gate(tmp_path: Path) -> None:
     build(
         [silver("a1")],
         tmp_path,
-        quality={"passed": False, "failed_metrics": ["b_metric", "known_country_coverage"]},
+        quality={"passed": False, "failed_metrics": ["known_country_coverage", "b_metric"]},
     )
     assert manifest(tmp_path)["quality_gate"] == {
         "passed": False,

@@ -466,7 +466,9 @@ no sign of the failure in the manifest. Feed 1.1 is additive and changes no line
 - `last_successful_run` advances only on `succeeded`. A `partial` or `failed` target keeps
   its previous value, so the date names the last run that fetched the target in full.
 - Top-level `quality_gate` is `{passed, failed_checks}` (sorted metric names) or null when
-  the build had no quality summary. `collect_candidates.py` runs the quality gate before the
+  the build had no quality summary. `failed_checks` lists the rule-based blocking checks
+  that failed; while the Bayesian gate is advisory, `passed` is false exactly when it is
+  non-empty. `collect_candidates.py` runs the quality gate before the
   feed and passes its summary in. The feed is still written when the gate fails; the
   manifest says so, and the agent reports it.
 - The agent treats a `partial`, `failed` or `skipped` target's lines as from its
