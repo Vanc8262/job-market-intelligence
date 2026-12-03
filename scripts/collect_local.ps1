@@ -64,7 +64,7 @@ function Assert-SafeDataDir {
     $target = Get-FullPath $DataDir
     $personalClone = Get-FullPath (Join-Path (Split-Path -Parent $ProjectRoot) 'jmip-data')
     if ([string]::Equals($target, $personalClone, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "Refusing to use $target: that is the personal ..\jmip-data clone. This script hard-resets its data folder; use a dedicated clone."
+        throw "Refusing to use ${target}: that is the personal ..\jmip-data clone. This script hard-resets its data folder; use a dedicated clone."
     }
     if ([string]::Equals($target, (Get-FullPath $ProjectRoot), [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "Refusing to use the project folder as the data folder."
@@ -73,14 +73,14 @@ function Assert-SafeDataDir {
     $entries = @(Get-ChildItem -LiteralPath $target -Force)
     if ($entries.Count -eq 0) { return }
     if (-not (Test-Path -LiteralPath (Join-Path $target '.git'))) {
-        throw "Refusing to use $target: it exists and is not a git clone."
+        throw "Refusing to use ${target}: it exists and is not a git clone."
     }
     $origin = & git -C $target config --get remote.origin.url
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($origin)) {
-        throw "Refusing to use $target: it has no origin remote."
+        throw "Refusing to use ${target}: it has no origin remote."
     }
     if ($origin.Trim() -ne $Remote.Trim()) {
-        throw "Refusing to use $target: its origin does not match -Remote."
+        throw "Refusing to use ${target}: its origin does not match -Remote."
     }
 }
 

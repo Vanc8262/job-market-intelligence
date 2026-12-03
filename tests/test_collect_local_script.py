@@ -1,6 +1,7 @@
 """Checks on scripts/collect_local.ps1 (the laptop task). CI has no PowerShell, so the script
 text is checked for its safety rules; a real syntax check runs only when pwsh is on PATH."""
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -52,3 +53,13 @@ def test_script_parses_when_powershell_is_available() -> None:
         [pwsh, "-NoProfile", "-Command", command], capture_output=True, text=True, timeout=60
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_no_variable_followed_by_colon_inside_double_quoted_strings(text: str) -> None:
+    # PowerShell reads "$name:" as a scope-qualified variable; it must be "${name}:".
+    bad = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        for string in re.findall(r'"(?:[^"`]|`.)*"', line):
+            if re.search(r"(?<!`)\$[A-Za-z_]\w*:(?![A-Za-z_{$])", string):
+                bad.append(number)
+    assert not bad, f"unbraced $name: in double-quoted strings on lines {bad}"
