@@ -259,11 +259,14 @@ def build_feed(
     changelog_source: Path = CHANGELOG_SOURCE,
     schema_source: Path | None = None,
     quality: Mapping[str, object] | None = None,
+    local_summary: Mapping[str, object] | None = None,
 ) -> FeedResult:
     """Write the feed for the active postings into ``out`` and return what changed.
 
     ``quality`` is the data-quality summary of the same run (``passed`` and
-    ``failed_metrics``); it becomes the manifest's ``quality_gate``.
+    ``failed_metrics``); it becomes the manifest's ``quality_gate``. ``local_summary`` is the
+    laptop run's ``collection/local/latest``: its targets take their outcome and last
+    successful run from it, over the GitHub summary.
     """
     result = FeedResult(manifest={})
     groups: dict[str, list[tuple[JobPosting, FeedLine]]] = defaultdict(list)
@@ -360,7 +363,10 @@ def build_feed(
         "row_count": row_count,
         "schema_hash": schema_hash(schema) if schema is not None else None,
         "targets": _manifest_targets(
-            collection_summary, _previous_runs(manifest_path, result), set(by_target) | kept
+            collection_summary,
+            _previous_runs(manifest_path, result),
+            set(by_target) | kept,
+            local_summary,
         ),
         "quality_gate": _quality_gate(quality),
     }
@@ -388,6 +394,15 @@ def build_configured_feed(
             collection = payload
         else:
             failures.append("collection/latest is not a JSON object")
+    local_summary: Mapping[str, object] | None = None
+    if gold.exists("collection/local/latest"):
+        try:
+            local_payload = gold.load("collection/local/latest")
+        except (OSError, ValueError):
+            local_payload = None
+        # A malformed or non-local file reads like a missing one.
+        if isinstance(local_payload, dict) and local_payload.get("mode") == "local":
+            local_summary = local_payload
     settings = config.feed
     result = build_feed(
         postings,
@@ -396,6 +411,7 @@ def build_configured_feed(
         gold.root / settings.output_dir,
         generated_at=generated_at or datetime.now(UTC),
         quality=quality,
+        local_summary=local_summary,
     )
     result.failures[:0] = failures
     return result
@@ -417,19 +433,41 @@ def load_silver_postings(silver_dir: Path) -> tuple[list[JobPosting], list[str]]
 
 
 def _manifest_targets(
-    summary: Mapping[str, object], previous: dict[str, object], with_lines: set[str]
+    summary: Mapping[str, object],
+    previous: dict[str, object],
+    with_lines: set[str],
+    local_summary: Mapping[str, object] | None = None,
 ) -> list[dict[str, object]]:
     """Return each target's last successful run and this run's outcome, sorted by name.
 
     A target counts as succeeded only when it succeeded and no budget stop cut it short; then
     ``last_successful_run`` is this run's ``finished_at``, otherwise the previous manifest's
     value (or null). ``last_run_outcome`` is null for a target outside this run (removed from
-    config, or a ``--target`` subset run), which keeps its previous value.
+    config, or a ``--target`` subset run), which keeps its previous value. The local summary
+    is applied after the main one with its own ``finished_at``, so a target it lists takes its
+    outcome and last successful run from the laptop run.
     """
     runs = dict(previous)
     for name in with_lines:
         runs.setdefault(name, None)
     outcomes: dict[str, str] = {}
+    for one in (summary, local_summary):
+        if one is not None:
+            _apply_summary(one, runs, outcomes)
+    return [
+        {
+            "name": name,
+            "last_successful_run": runs[name],
+            "last_run_outcome": outcomes.get(name),
+        }
+        for name in sorted(runs)
+    ]
+
+
+def _apply_summary(
+    summary: Mapping[str, object], runs: dict[str, object], outcomes: dict[str, str]
+) -> None:
+    """Fold one collection summary's target items into ``runs`` and ``outcomes``."""
     finished_at = _optional_string(summary.get("finished_at"))
     targets = summary.get("targets")
     for item in targets if isinstance(targets, list) else []:
@@ -442,14 +480,6 @@ def _manifest_targets(
             runs[name] = finished_at
         else:
             runs.setdefault(name, None)
-    return [
-        {
-            "name": name,
-            "last_successful_run": runs[name],
-            "last_run_outcome": outcomes.get(name),
-        }
-        for name in sorted(runs)
-    ]
 
 
 def _run_outcome(item: Mapping[str, object]) -> str:
