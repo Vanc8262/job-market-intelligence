@@ -16,6 +16,28 @@ to check) and in `schema.json`.
   requirement rules), and data fixes within a field's existing meaning. Tuning that moves
   values a lot is noted here without a version bump.
 
+## 1.1 (2026-12-03)
+
+`manifest.json` gains run status. No line change: `schema-1.1.json` differs from 1.0 only in
+its `feed_version` value.
+
+- Top-level `quality_gate`: `{"passed": bool, "failed_checks": [metric names, sorted]}`, or
+  `null` when the build ran without a quality summary. `failed_checks` lists the rule-based
+  blocking checks that failed; while the Bayesian gate is advisory (today) `passed` is false
+  exactly when that list is non-empty.
+- Per target, `last_run_outcome`: `"succeeded"`, `"partial"` (the run's budget stopped the
+  target part way), `"failed"`, `"skipped"`, or `null` (the target was not in this run).
+- `last_successful_run` advances only on `"succeeded"`. A `"partial"` run no longer moves
+  it, so it names the last run that fetched the target in full. A `last_successful_run`
+  that 1.0 advanced for a budget-cut target is carried forward until that target next fully
+  succeeds.
+
+Consumer: accept `1.1` and update the expected `schema_hash` (only the version value
+changed). Treat the lines of a `partial`, `failed` or `skipped` target as from its
+`last_successful_run`. A target with no file and an outcome other than `succeeded` is
+unknown, not empty. `quality_gate.passed == false` means the data landed but JMIP's checks
+failed: report it; the lines are still the run's best data.
+
 ## 1.0 (2026-12-01)
 
 First version.

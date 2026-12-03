@@ -75,20 +75,34 @@ def main(argv: list[str] | None = None) -> int:
     lifecycle = PostingLifecycleRunner().run(collection_summary=collection.summary())
     profile, source = resolve_resume_profile(config)
     gold = SilverToGoldRunner(config, resume_profile=profile, profile_source=source).run()
+    # Quality runs before the feed so the manifest can carry its verdict. The gateway reads
+    # Silver and collection/latest only, never gold/feed/.
+    # A gateway crash must not cost the feed: record it (type name only, CI logs are public),
+    # publish the feed with quality_gate null, and still fail the run.
+    quality_summary: dict[str, object]
+    quality_passed = True
+    try:
+        quality = DataQualityGateway().run(collection_summary=collection.summary())
+        quality_summary = quality.summary()
+        quality_passed = quality.passed
+        feed_quality: dict[str, object] | None = quality_summary
+    except Exception as exc:
+        quality_summary = {"failures": [f"quality gate: {type(exc).__name__}"]}
+        quality_passed = False
+        feed_quality = None
     # The feed for job-search-agent is written on the same run, so collect.yml pushes it
     # with the rest of Gold. A feed failure fails the run like any other stage.
     try:
-        feed_summary = build_configured_feed(config).summary()
+        feed_summary = build_configured_feed(config, quality=feed_quality).summary()
     except Exception as exc:  # the type only: a message may hold a path, and CI logs are public
         feed_summary = {"failures": [f"feed build: {type(exc).__name__}"]}
-    quality = DataQualityGateway().run(collection_summary=collection.summary())
     output.update(
         {
             "processing": processing.summary(),
             "lifecycle": lifecycle.summary(),
             "gold": gold.summary(),
             "feed": feed_summary,
-            "quality": quality.summary(),
+            "quality": quality_summary,
         }
     )
     print(json.dumps(output, indent=2, sort_keys=True))
@@ -97,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
         or lifecycle.failures
         or gold.failed
         or feed_summary.get("failures")
-        or not quality.passed
+        or not quality_passed
     )
     return 1 if failed else 0
 

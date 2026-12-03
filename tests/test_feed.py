@@ -18,6 +18,7 @@ from analytics.feed import (
     FeedLine,
     FeedRequirementLine,
     FeedResult,
+    build_configured_feed,
     build_feed,
     feed_line,
     schema_bytes,
@@ -45,7 +46,7 @@ from utils.config import Config, FeedConfig
 GENERATED_AT = datetime(2026, 12, 1, 18, 0, tzinfo=UTC)
 FIRST_SEEN = datetime(2026, 11, 2, 10, 30, tzinfo=UTC)
 CHANGELOG_SOURCE = Path(__file__).resolve().parents[1] / "config" / "feed" / "CHANGELOG.md"
-COMMITTED_SCHEMA = CHANGELOG_SOURCE.parent / "schema-1.0.json"
+COMMITTED_SCHEMA = CHANGELOG_SOURCE.parent / "schema-1.1.json"
 PRIVATE_FIELDS = {"last_seen_at", "lifecycle_status", "target", "watchlist", "superseded_by"}
 
 
@@ -105,18 +106,24 @@ def silver(
 
 
 def summary(
-    *targets: tuple[str, bool], finished_at: str = "2026-12-01T15:00:00+00:00"
+    *targets: tuple[str, bool],
+    finished_at: str = "2026-12-01T15:00:00+00:00",
+    items: Iterable[Mapping[str, object]] = (),
 ) -> dict[str, object]:
-    """Return a collection summary shaped like ``CandidateCollectionResult.summary()``."""
+    """Return a collection summary shaped like ``CandidateCollectionResult.summary()``.
+
+    ``items`` are extra target items (``outcome``, ``budget_stop`` ...) given in full.
+    """
     return {
         "run_id": "run-20261201",
         "finished_at": finished_at,
-        "targets": [{"target": name, "succeeded": ok} for name, ok in targets],
+        "targets": [{"target": name, "succeeded": ok} for name, ok in targets]
+        + [dict(item) for item in items],
     }
 
 
 def settings() -> FeedConfig:
-    return FeedConfig(version=1, feed_version="1.0", output_dir="feed", requirement_lines_limit=40)
+    return FeedConfig(version=1, feed_version="1.1", output_dir="feed", requirement_lines_limit=40)
 
 
 def build(
@@ -125,6 +132,7 @@ def build(
     collection: Mapping[str, object] | None = None,
     *,
     generated_at: datetime = GENERATED_AT,
+    quality: Mapping[str, object] | None = None,
 ) -> FeedResult:
     return build_feed(
         postings,
@@ -132,6 +140,7 @@ def build(
         settings(),
         out,
         generated_at=generated_at,
+        quality=quality,
     )
 
 
@@ -342,10 +351,10 @@ def test_unchanged_run_rewrites_no_feed_file(tmp_path: Path) -> None:
 def test_feed_version_is_major_minor_string(tmp_path: Path) -> None:
     build([silver("a1")], tmp_path)
 
-    assert manifest(tmp_path)["feed_version"] == "1.0"
-    assert written_schema(tmp_path)["feed_version"] == "1.0"
+    assert manifest(tmp_path)["feed_version"] == "1.1"
+    assert written_schema(tmp_path)["feed_version"] == "1.1"
     assert written_schema(tmp_path)["$schema"] == "https://json-schema.org/draft/2020-12/schema"
-    assert Config().feed.feed_version == "1.0"
+    assert Config().feed.feed_version == "1.1"
     with pytest.raises(ValueError):
         FeedConfig(version=1, feed_version="1", output_dir="feed", requirement_lines_limit=40)
 
@@ -363,7 +372,7 @@ def test_schema_hash_matches_schema_file_bytes(tmp_path: Path) -> None:
 def test_schema_bytes_are_deterministic() -> None:
     first = COMMITTED_SCHEMA.read_bytes()
 
-    assert schema_bytes("1.0") == schema_bytes("1.0")
+    assert schema_bytes("1.1") == schema_bytes("1.1")
     assert first.endswith(b"}\n")
     assert not first.endswith(b"}\n\n")
     assert b"\r" not in first
@@ -384,6 +393,16 @@ def test_committed_schema_matches_the_line_model() -> None:
         "the new schema file from analytics.feed.schema_bytes(). If the change is cosmetic "
         "(a docstring or pydantic upgrade), restore the old output instead."
     )
+
+
+def test_schema_1_1_lines_equal_1_0() -> None:
+    # 1.1 changed the manifest only; the line schema is 1.0's apart from its version value.
+    old = json.loads((CHANGELOG_SOURCE.parent / "schema-1.0.json").read_text(encoding="utf-8"))
+    new = json.loads(COMMITTED_SCHEMA.read_text(encoding="utf-8"))
+
+    assert old.pop("feed_version") == "1.0"
+    assert new.pop("feed_version") == "1.1"
+    assert old == new
 
 
 def test_missing_committed_schema_is_a_failure(tmp_path: Path) -> None:
@@ -443,7 +462,9 @@ def test_edited_posting_keeps_key_and_first_seen_in_feed(tmp_path: Path) -> None
 def test_failed_target_keeps_last_successful_run(tmp_path: Path) -> None:
     t0 = "2026-11-30T15:00:00+00:00"
     build([silver("a1", target="T1")], tmp_path, summary(("T1", True), finished_at=t0))
-    assert manifest(tmp_path)["targets"] == [{"name": "T1", "last_successful_run": t0}]
+    assert manifest(tmp_path)["targets"] == [
+        {"name": "T1", "last_successful_run": t0, "last_run_outcome": "succeeded"}
+    ]
 
     build(
         [silver("a1", target="T1")],
@@ -452,9 +473,90 @@ def test_failed_target_keeps_last_successful_run(tmp_path: Path) -> None:
     )
 
     assert manifest(tmp_path)["targets"] == [
-        {"name": "T1", "last_successful_run": t0},
-        {"name": "T2", "last_successful_run": None},
+        {"name": "T1", "last_successful_run": t0, "last_run_outcome": "failed"},
+        {"name": "T2", "last_successful_run": None, "last_run_outcome": "failed"},
     ]
+
+
+def test_budget_stopped_target_keeps_last_successful_run(tmp_path: Path) -> None:
+    t0 = "2026-11-30T15:00:00+00:00"
+    build([silver("a1", target="T1")], tmp_path, summary(("T1", True), finished_at=t0))
+    stopped = {"succeeded": True, "outcome": "succeeded", "budget_stop": "4 throttled requests"}
+
+    build(
+        [silver("a1", target="T1")],
+        tmp_path,
+        summary(
+            items=[{"target": "T1", **stopped}, {"target": "T2", **stopped}],
+            finished_at="2026-12-01T15:00:00+00:00",
+        ),
+    )
+
+    assert manifest(tmp_path)["targets"] == [
+        {"name": "T1", "last_successful_run": t0, "last_run_outcome": "partial"},
+        {"name": "T2", "last_successful_run": None, "last_run_outcome": "partial"},
+    ]
+
+
+def test_last_run_outcome_per_target(tmp_path: Path) -> None:
+    build([silver("a1", target="T0")], tmp_path, summary(("T0", True)))
+
+    build(
+        [silver("a1", target="T0")],
+        tmp_path,
+        summary(
+            ("ok", True),
+            ("bad", False),
+            items=[
+                {"target": "off", "succeeded": False, "outcome": "skipped: disabled"},
+                {"target": "late", "succeeded": False, "outcome": "skipped: budget"},
+                {"target": "err", "succeeded": False, "outcome": "failed"},
+            ],
+        ),
+    )
+
+    outcomes = {item["name"]: item["last_run_outcome"] for item in manifest(tmp_path)["targets"]}
+    assert outcomes == {
+        "T0": None,
+        "ok": "succeeded",
+        "bad": "failed",
+        "off": "skipped",
+        "late": "skipped",
+        "err": "failed",
+    }
+
+
+def test_manifest_reports_quality_gate(tmp_path: Path) -> None:
+    build([silver("a1")], tmp_path, quality={"passed": True, "failed_metrics": []})
+    assert manifest(tmp_path)["quality_gate"] == {"passed": True, "failed_checks": []}
+
+    build(
+        [silver("a1")],
+        tmp_path,
+        quality={"passed": False, "failed_metrics": ["known_country_coverage", "b_metric"]},
+    )
+    assert manifest(tmp_path)["quality_gate"] == {
+        "passed": False,
+        "failed_checks": ["b_metric", "known_country_coverage"],
+    }
+
+    build([silver("a1")], tmp_path)
+    assert manifest(tmp_path)["quality_gate"] is None
+
+
+def test_configured_feed_passes_quality_to_manifest(tmp_path: Path) -> None:
+    config = Config()
+    config.settings.paths.gold_dir = str(tmp_path / "gold")
+    config.settings.paths.silver_dir = str(tmp_path / "silver")
+    quality = {"passed": False, "failed_metrics": ["known_country_coverage"]}
+
+    build_configured_feed(config, generated_at=GENERATED_AT, quality=quality)
+
+    out = tmp_path / "gold" / config.feed.output_dir
+    assert manifest(out)["quality_gate"] == {
+        "passed": False,
+        "failed_checks": ["known_country_coverage"],
+    }
 
 
 def test_new_target_adds_a_file_without_version_change(tmp_path: Path) -> None:
@@ -467,7 +569,7 @@ def test_new_target_adds_a_file_without_version_change(tmp_path: Path) -> None:
 
     assert (tmp_path / "postings" / "example-ashby.jsonl").exists()
     second = manifest(tmp_path)
-    assert second["feed_version"] == first["feed_version"] == "1.0"
+    assert second["feed_version"] == first["feed_version"] == "1.1"
     assert second["schema_hash"] == first["schema_hash"]
     assert (tmp_path / "schema.json").read_bytes() == schema_before
     assert [target["name"] for target in second["targets"]] == [
