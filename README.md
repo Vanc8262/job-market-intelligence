@@ -445,11 +445,13 @@ watchlist-only Workday boards are collected from this computer instead. The GitH
 them out and lists them as `local_targets` in its collection summary.
 `scripts\collect_local.ps1` keeps its own clone of the data repository at
 `%LOCALAPPDATA%\jmip\jmip-data-collector` (override with `-DataDir`; `-Remote` defaults to
-`git@github.com:Vanc8262/jmip-data.git`). It never touches your `..\jmip-data` clone and
+`https://github.com/Vanc8262/jmip-data.git`). It never touches your `..\jmip-data` clone and
 refuses to run against it. Each run resets the clone to `origin/main`, runs
 `collect_candidates.py --local`, commits only `bronze/`, `checkpoints/` and
 `gold/collection/local/` (anything else changed: it stops without committing), and pushes with
-up to 3 rebase retries. The log is `logs\collect_local_<date>.log`.
+up to 3 rebase retries. The transcript is `logs\collect_local_<date>.log`; error text from git and Python goes to the
+console and to `logs\jmip.log` / `logs\errors.log`, not the transcript. The task runs only
+while you are logged on (intended: it uses your git sign-in).
 
 Run it once by hand, then check the result in the clone:
 

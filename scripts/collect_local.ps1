@@ -18,12 +18,15 @@
   a local board failed, a path outside the allowed ones changed, or the push did not land.
   Data collected before a board failed is still committed and pushed.
 
-  Windows PowerShell 5.1 compatible. The transcript goes to logs\collect_local_<date>.log.
+  Windows PowerShell 5.1 compatible. The transcript goes to logs\collect_local_<date>.log. The
+  error text of git and Python goes to the console and to logs\jmip.log / logs\errors.log, not
+  to the transcript (stderr is deliberately not redirected). The registered task runs only while
+  the owner is logged on; that is intended, it uses their git sign-in (Git Credential Manager).
 #>
 [CmdletBinding()]
 param(
     [string]$DataDir = (Join-Path $env:LOCALAPPDATA 'jmip\jmip-data-collector'),
-    [string]$Remote = 'git@github.com:Vanc8262/jmip-data.git'
+    [string]$Remote = 'https://github.com/Vanc8262/jmip-data.git'
 )
 
 Set-StrictMode -Version Latest
@@ -94,7 +97,7 @@ function Test-AllowedChange([string]$Line) {
     if ($path.StartsWith('"') -and $path.EndsWith('"') -and $path.Length -ge 2) {
         $path = $path.Substring(1, $path.Length - 2)
     }
-    if ($path.Contains('..')) { return $false }
+    if (@($path -split '/') -contains '..') { return $false }
     foreach ($prefix in $AllowedPrefixes) {
         if ($path.StartsWith($prefix, [System.StringComparison]::Ordinal)) { return $true }
     }

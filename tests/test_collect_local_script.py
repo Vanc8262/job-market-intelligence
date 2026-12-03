@@ -63,3 +63,12 @@ def test_no_variable_followed_by_colon_inside_double_quoted_strings(text: str) -
             if re.search(r"(?<!`)\$[A-Za-z_]\w*:(?![A-Za-z_{$])", string):
                 bad.append(number)
     assert not bad, f"unbraced $name: in double-quoted strings on lines {bad}"
+
+
+def test_script_defaults_to_the_https_remote_and_checks_dot_dot_by_segment(text: str) -> None:
+    assert "'https://github.com/Vanc8262/jmip-data.git'" in text
+    assert "git@github.com" not in text
+    # Only a path segment equal to '..' is refused, so "file..json" is allowed.
+    assert "@($path -split '/') -contains '..'" in text
+    assert "Contains('..')" not in text
+    assert "2>&1" not in text

@@ -120,7 +120,7 @@ Files: `scripts/collect_local.ps1` (new), `README.md`, `docs/testing-and-verific
 
 - The script follows design section 7 exactly: dedicated clone at
   `$env:LOCALAPPDATA\jmip\jmip-data-collector` (parameter `-DataDir` to override; clone URL
-  parameter `-Remote` defaulting to `git@github.com:Vanc8262/jmip-data.git`), fetch + hard
+  parameter `-Remote` defaulting to `https://github.com/Vanc8262/jmip-data.git`), fetch + hard
   reset to `origin/main`, run `.venv\Scripts\python.exe scripts\collect_candidates.py --local`
   from the project root with `JMIP_PIPELINE_DATA_DIR` set to the clone, allowed-paths check
   (`bronze/`, `checkpoints/`, `gold/collection/local/`) using `git status --porcelain`, commit
