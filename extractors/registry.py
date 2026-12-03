@@ -129,6 +129,18 @@ class ExtractorRegistry:
         """Return whether a target exists only because the private watchlist lists it."""
         return self._target(target_name).cohort == WATCHLIST_COHORT
 
+    def is_local(self, target_name: str) -> bool:
+        """Return whether only the local run collects a target.
+
+        True for a watchlist-only target whose source is in ``local_collection.sources``; a
+        public board (even one that is also watchlisted) is never local.
+        """
+        target = self._target(target_name)
+        return (
+            target.cohort == WATCHLIST_COHORT
+            and target.source in self.config.collection.local_collection.sources
+        )
+
     def is_watchlist(self, target_name: str) -> bool:
         """Return whether a target's postings are on the watchlist (own or shared board)."""
         return self._target(target_name).name.casefold() in self._watchlisted

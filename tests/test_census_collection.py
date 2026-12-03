@@ -13,7 +13,7 @@ from pipeline import BronzeToSilverRunner, CandidateCollectionRunner
 from storage import BronzeStorage, GoldStorage, SilverStorage
 from tests.support.targets import COHORT_FIELDS
 from utils.checkpoint import CheckpointManager
-from utils.config import Config, ExtractorTargetsConfig
+from utils.config import Config, ExtractorTargetsConfig, LocalCollectionConfig
 
 
 def lever_job(job_id: str) -> dict[str, object]:
@@ -282,11 +282,22 @@ def watch_registry(
     public: list[dict[str, object]],
     watch_targets: list[dict[str, object]],
     monkeypatch: pytest.MonkeyPatch,
+    local_sources: list[str] | None = None,
 ) -> ExtractorRegistry:
-    """Return a registry over the shared config with a synthetic watchlist; no throttling."""
+    """Return a registry over the shared config with a synthetic watchlist; no throttling.
+
+    Nothing is local unless ``local_sources`` says so, so the watchlist budget tests keep
+    exercising watchlist-only Workday targets in the GitHub run.
+    """
     from utils.config import parse_watchlist
 
+    config = Config()
+    collection = config.collection.model_copy(
+        update={"local_collection": LocalCollectionConfig(sources=local_sources or [])}
+    )
+    monkeypatch.setattr(config, "_collection", collection)
     registry = ExtractorRegistry(
+        config=config,
         targets=ExtractorTargetsConfig.model_validate(
             {"targets": [{**COHORT_FIELDS, **target} for target in public]}
         ),
@@ -1108,6 +1119,9 @@ def test_quality_gate_crash_still_builds_the_feed_and_fails_the_run(
         def run(self, **kwargs: object) -> Done:
             return Done()
 
+        def pending_local_summary(self) -> None:
+            return None
+
     class CrashingGateway:
         def run(self, **kwargs: object) -> object:
             raise RuntimeError("secret/path")
@@ -1135,3 +1149,707 @@ def test_quality_gate_crash_still_builds_the_feed_and_fails_the_run(
     out = capsys.readouterr().out
     assert '"quality gate: RuntimeError"' in out
     assert "secret/path" not in out
+
+
+# Local targets: watchlist-only boards of local_collection.sources (design 2026-12-03).
+
+
+class LocalMixBoards(WorkdayBoards):
+    """Workday boards plus an empty Greenhouse board; records every host that was asked."""
+
+    def __init__(self) -> None:
+        super().__init__({"Software Engineer": ["R-1"]})
+        self.hosts: set[str] = set()
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.hosts.add(request.url.host)
+        if request.url.host == "boards-api.greenhouse.io":
+            return httpx.Response(200, json={"jobs": []})
+        return super().handler(request)
+
+
+def github_run(
+    tmp_path: Path, registry: ExtractorRegistry, boards: LocalMixBoards, **kwargs: object
+) -> dict[str, object]:
+    runner = CandidateCollectionRunner(registry, gold_storage=GoldStorage(tmp_path / "gold"))
+    result = runner.run(
+        client=httpx.Client(transport=httpx.MockTransport(boards.handler)),
+        run_id="local-test",
+        **kwargs,  # type: ignore[arg-type]
+    )
+    return result.summary()
+
+
+def local_mix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[ExtractorRegistry, LocalMixBoards]:
+    registry = watch_registry(
+        tmp_path,
+        [workday_target("example-public-workday", "examplepublic")],
+        [
+            workday_target(WATCH_NAME, WATCH_TENANT),
+            {
+                "name": "example-watch-greenhouse",
+                "source": "greenhouse",
+                "company_name": "Example Co",
+                "board_token": "examplewatchgh",
+            },
+        ],
+        monkeypatch,
+        local_sources=["workday"],
+    )
+    return registry, LocalMixBoards()
+
+
+def test_github_run_skips_local_targets_and_lists_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = local_mix(tmp_path, monkeypatch)
+    assert registry.is_local(WATCH_NAME)
+    assert not registry.is_local("example-watch-greenhouse")
+    assert not registry.is_local("example-public-workday")
+    summary = github_run(tmp_path, registry, boards)
+
+    assert summary["local_targets"] == [registry.log_name(WATCH_NAME)]
+    assert str(summary["local_targets"][0]).startswith("watchlist#")  # type: ignore[index]
+    assert WATCH_NAME not in json.dumps(summary["local_targets"])
+    assert sorted(by_target(summary)) == [
+        "example-public-workday",
+        "example-watch-greenhouse",
+    ]
+    assert "examplepublic.wd1.myworkdayjobs.com" in boards.hosts
+    assert "boards-api.greenhouse.io" in boards.hosts
+    assert f"{WATCH_TENANT}.wd1.myworkdayjobs.com" not in boards.hosts
+    assert summary["targets_attempted"] == 2
+    assert summary["targets_failed"] == 0
+    assert summary["budget_skipped_targets"] == []
+    health = GoldStorage(tmp_path / "gold").load("collection/board_health")
+    assert registry.log_name(WATCH_NAME) not in json.dumps(health)
+    assert WATCH_NAME not in health
+
+
+def test_local_targets_named_with_target_are_left_out_not_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = local_mix(tmp_path, monkeypatch)
+    summary = github_run(
+        tmp_path,
+        registry,
+        boards,
+        target_names=[WATCH_NAME, "example-public-workday"],
+    )
+
+    assert list(by_target(summary)) == ["example-public-workday"]
+    assert summary["local_targets"] == [registry.log_name(WATCH_NAME)]
+    assert f"{WATCH_TENANT}.wd1.myworkdayjobs.com" not in boards.hosts
+
+
+def test_empty_local_sources_make_nothing_local(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = local_mix(tmp_path, monkeypatch)
+    collection = registry.config.collection.model_copy(
+        update={"local_collection": LocalCollectionConfig(sources=[])}
+    )
+    monkeypatch.setattr(registry.config, "_collection", collection)
+    assert not registry.is_local(WATCH_NAME)
+    summary = github_run(tmp_path, registry, boards)
+
+    assert summary["local_targets"] == []
+    assert len(by_target(summary)) == 3
+    assert f"{WATCH_TENANT}.wd1.myworkdayjobs.com" in boards.hosts
+
+
+def test_local_collection_config_defaults_and_rejects_unknown_keys() -> None:
+    from utils.config import CollectionConfig, ConfigError, validate_collection_sources
+
+    config = Config()
+    assert config.collection.local_collection.sources == ["workday"]
+    data = config.collection.model_dump()
+    del data["local_collection"]
+    assert CollectionConfig.model_validate(data).local_collection.sources == []
+    with pytest.raises(ValueError):
+        CollectionConfig.model_validate({**data, "local_collection": {"unknown": 1}})
+    unknown = CollectionConfig.model_validate(
+        {**data, "local_collection": {"sources": ["nowhere"]}}
+    )
+    with pytest.raises(ConfigError, match="local_collection"):
+        validate_collection_sources(unknown, config.sources)
+
+
+# Local mode (`--local`): only local targets, no clock limits, everything under collection/local.
+
+
+def local_run(
+    tmp_path: Path, registry: ExtractorRegistry, boards: TimedBoards, **kwargs: object
+) -> tuple[dict[str, object], GoldStorage]:
+    gold = GoldStorage(tmp_path / "gold")
+    runner = CandidateCollectionRunner(registry, gold_storage=gold, clock=boards.clock)
+    result = runner.run(
+        client=httpx.Client(transport=httpx.MockTransport(boards.handler)),
+        run_id="local-run",
+        local=True,
+        **kwargs,  # type: ignore[arg-type]
+    )
+    return result.summary(), gold
+
+
+def timed_local_mix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **timing: dict[str, float]
+) -> tuple[ExtractorRegistry, TimedBoards]:
+    registry, _ = local_mix(tmp_path, monkeypatch)
+    boards = TimedBoards(FakeClock(), {"Software Engineer": ["R-1"]}, **timing)
+    return registry, boards
+
+
+def test_local_mode_collects_only_local_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    summary, gold = local_run(tmp_path, registry, boards)
+
+    assert list(by_target(summary)) == [WATCH_NAME]
+    assert summary["mode"] == "local"
+    assert summary["local_targets"] == []
+    assert set(boards.searches) == {WATCH_TENANT}
+    assert gold.exists("collection/local/latest")
+    assert gold.exists("collection/local/runs/local-run")
+    archived = gold.load("collection/local/runs/local-run")["targets"][0]
+    assert "discovered_references" not in archived
+    assert "discovered_references" in gold.load("collection/local/latest")["targets"][0]
+
+
+def test_market_summary_has_market_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    registry, boards = local_mix(tmp_path, monkeypatch)
+    assert github_run(tmp_path, registry, boards)["mode"] == "market"
+
+
+def test_local_mode_rejects_a_non_local_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    for name in ("example-public-workday", "example-watch-greenhouse", "nonexistent"):
+        with pytest.raises(ValueError, match="Not an enabled local candidate target: ") as caught:
+            local_run(tmp_path, registry, boards, target_names=[name])
+        if name == "nonexistent":
+            assert str(caught.value).endswith(name)
+        else:
+            assert str(caught.value).endswith(registry.log_name(name))
+    summary, _ = local_run(tmp_path, registry, boards, target_names=[WATCH_NAME])
+    assert list(by_target(summary)) == [WATCH_NAME]
+
+
+def test_local_mode_error_names_watchlist_targets_only_by_log_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    assert registry.is_watchlist_only("example-watch-greenhouse")
+    with pytest.raises(ValueError) as caught:
+        local_run(tmp_path, registry, boards, target_names=["EXAMPLE-WATCH-GREENHOUSE"])
+    message = str(caught.value)
+    assert "watchlist#" in message
+    assert "example-watch-greenhouse" not in message.casefold()
+
+
+def test_local_mode_with_no_local_targets_writes_an_empty_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = watch_registry(
+        tmp_path,
+        [workday_target("example-public-workday", "examplepublic")],
+        [workday_target(WATCH_NAME, WATCH_TENANT)],
+        monkeypatch,
+    )
+    boards = TimedBoards(FakeClock())
+    summary, gold = local_run(tmp_path, registry, boards)
+
+    assert summary["targets"] == []
+    assert summary["mode"] == "local"
+    assert gold.exists("collection/local/latest")
+    assert boards.searches == {}
+
+
+def test_local_mode_is_not_cut_by_the_clock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Each search takes longer than the whole 95 minute run budget and the 10 minute target
+    # budget; each fetch too. The GitHub run would stop this target after one request.
+    slow = BUDGET.stop_after_minutes * 60 + 1
+    registry, boards = timed_local_mix(
+        tmp_path,
+        monkeypatch,
+        search_seconds={WATCH_TENANT: slow},
+        fetch_seconds={WATCH_TENANT: slow},
+    )
+    summary, _ = local_run(tmp_path, registry, boards)
+
+    watch = by_target(summary)[WATCH_NAME]
+    assert watch["budget_stop"] is None
+    assert boards.searches[WATCH_TENANT] == [*MARKET_QUERIES, "Part Time"]
+    assert boards.fetches[WATCH_TENANT] == ["R-1"]
+    assert summary["budget_skipped_targets"] == []
+    assert watch["outcome"] == "succeeded"
+
+
+def test_local_mode_still_stops_on_throttled_streak(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, searches = throttling_registry(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        registry.config,
+        "_collection",
+        registry.config.collection.model_copy(
+            update={"local_collection": LocalCollectionConfig(sources=["workday"])}
+        ),
+    )
+    summary, _ = local_run(tmp_path, registry, TimedBoards(FakeClock()))
+
+    limit = BUDGET.throttled_request_limit
+    assert searches == {WATCH_NAME: limit}
+    assert by_target(summary)[WATCH_NAME]["budget_stop"] == f"{limit} throttled requests in a row"
+
+
+def test_local_run_writes_only_under_collection_local(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    gold = GoldStorage(tmp_path / "gold")
+    gold.save("collection/latest", {"run_id": "market-run", "targets": []})
+    latest = next((tmp_path / "gold").rglob("latest.json"))
+    before = latest.read_bytes()
+    summary, _ = local_run(tmp_path, registry, boards)
+
+    assert summary["run_id"] == "local-run"
+    assert latest.read_bytes() == before
+    files = sorted(
+        path.relative_to(tmp_path / "gold").as_posix()
+        for path in (tmp_path / "gold").rglob("*")
+        if path.is_file()
+    )
+    assert "collection/latest.json" in files
+    others = [name for name in files if name != "collection/latest.json"]
+    assert others
+    assert all(name.startswith("collection/local/") for name in others)
+    assert "collection/local/board_health.json" in others
+    assert not gold.exists("collection/board_health")
+
+
+def test_local_cli_parses_flag_and_skips_downstream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import collect_candidates
+
+    assert collect_candidates.build_parser().parse_args(["--local"]).local is True
+    assert collect_candidates.build_parser().parse_args([]).local is False
+    seen: dict[str, object] = {}
+
+    class StubRegistry:
+        @staticmethod
+        def log_name(name: str) -> str:
+            return name
+
+    class StubRunner:
+        registry = StubRegistry()
+
+        def run(self, **kwargs: object) -> object:
+            seen.update(kwargs)
+
+            class Result:
+                targets_failed = 0
+                extraction_failure_rate = 0.0
+
+                def summary(self) -> dict[str, object]:
+                    return {"mode": "local"}
+
+            return Result()
+
+    class Forbidden:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            raise AssertionError("downstream runner called in local mode")
+
+    monkeypatch.setattr(collect_candidates, "CandidateCollectionRunner", StubRunner)
+    for name in (
+        "BronzeToSilverRunner",
+        "PostingLifecycleRunner",
+        "SilverToGoldRunner",
+        "DataQualityGateway",
+    ):
+        monkeypatch.setattr(collect_candidates, name, Forbidden)
+    monkeypatch.setattr(collect_candidates, "build_configured_feed", Forbidden)
+
+    assert collect_candidates.main(["--local"]) == 0
+    assert seen["local"] is True
+    assert '"mode": "local"' in capsys.readouterr().out
+
+    StubRunner.run = lambda self, **kw: type(  # type: ignore[method-assign, assignment]
+        "R", (), {"targets_failed": 1, "summary": lambda s: {}, "extraction_failure_rate": 0.0}
+    )()
+    assert collect_candidates.main(["--local"]) == 1
+
+
+class _LocalFlowHarness:
+    """Stub every downstream stage except a real lifecycle runner over tmp storage."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from datetime import UTC, datetime
+
+        from pipeline import PostingLifecycleRunner
+        from scripts import collect_candidates
+        from tests.support.lifecycle import numbered_posting
+        from utils.config import LifecycleConfig
+
+        self.main = collect_candidates.main
+        self.at = datetime(2026, 8, 1, tzinfo=UTC)
+        silver = SilverStorage(tmp_path / "silver")
+        for number in (1, 2):
+            item = numbered_posting(self.at, number)
+            silver.save(f"{item.source.name}/{item.metadata.job_id}", item)
+        self.lifecycle = PostingLifecycleRunner(
+            silver_storage=silver,
+            gold_storage=GoldStorage(tmp_path / "gold"),
+            lifecycle_config=LifecycleConfig(missing_runs_before_removed=3),
+        )
+        self.processed: list[list[str]] = []
+        self.github_runs = 0
+        harness = self
+
+        class Done:
+            failed = 0
+
+            def summary(self) -> dict[str, object]:
+                return {}
+
+        class StubCollection:
+            outcomes: list[object] = []
+            extraction_failure_rate = 0
+
+            def __init__(self, run_id: str) -> None:
+                self.run_id = run_id
+
+            def summary(self) -> dict[str, object]:
+                return {
+                    "mode": "market",
+                    "run_id": self.run_id,
+                    "profile_name": "fixture-profile",
+                    "finished_at": harness.at.isoformat(),
+                    "targets": [],
+                }
+
+        class StubRunner:
+            def run(self, **kwargs: object) -> StubCollection:
+                harness.github_runs += 1
+                return StubCollection(f"github-{harness.github_runs}")
+
+        class StubRegistry:
+            configured_names = ["example-public-a", "Example-Local-Workday"]
+
+        class StubProcessing:
+            registry = StubRegistry()
+
+            def run(self, *, target_names: list[str]) -> Done:
+                harness.processed.append(list(target_names))
+                return Done()
+
+        class StubStage:
+            def run(self, **kwargs: object) -> Done:
+                return Done()
+
+        class Passing:
+            passed = True
+
+            def summary(self) -> dict[str, object]:
+                return {}
+
+        class StubGateway:
+            def run(self, **kwargs: object) -> Passing:
+                return Passing()
+
+        class FeedResult:
+            def summary(self) -> dict[str, object]:
+                return {}
+
+        monkeypatch.setattr(collect_candidates, "CandidateCollectionRunner", StubRunner)
+        monkeypatch.setattr(collect_candidates, "BronzeToSilverRunner", StubProcessing)
+        monkeypatch.setattr(collect_candidates, "PostingLifecycleRunner", lambda: self.lifecycle)
+        monkeypatch.setattr(collect_candidates, "SilverToGoldRunner", lambda *a, **k: StubStage())
+        monkeypatch.setattr(
+            collect_candidates, "resolve_resume_profile", lambda config: (None, None)
+        )
+        monkeypatch.setattr(collect_candidates, "DataQualityGateway", StubGateway)
+        self.feeds = 0
+
+        def fake_feed(config: object, quality: object) -> FeedResult:
+            harness.feeds += 1
+            return FeedResult()
+
+        monkeypatch.setattr(collect_candidates, "build_configured_feed", fake_feed)
+
+    def leave_local_summary(
+        self, run_id: str, observed: list[int], *, extra_targets: list[str] | None = None
+    ) -> None:
+        from tests.support.lifecycle import local_summary
+
+        summary = local_summary(run_id, self.at, observed)
+        targets = summary["targets"]
+        assert isinstance(targets, list)
+        for name in extra_targets or []:
+            targets.append({**targets[0], "target": name})
+        self.lifecycle.gold_storage.save("collection/local/latest", summary)
+
+    def entries(self) -> dict[str, tuple[str, int]]:
+        state = self.lifecycle.gold_storage.load("lifecycle/state")
+        return {
+            entry["source_reference"]: (entry["status"], entry["consecutive_missing_runs"])
+            for entry in state["entries"].values()
+        }
+
+
+def test_normal_run_applies_a_pending_local_summary_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness = _LocalFlowHarness(tmp_path, monkeypatch)
+    harness.leave_local_summary("local-1", [1, 2])
+
+    assert harness.main([]) == 0
+    first = json.loads(capsys.readouterr().out)
+    assert harness.processed[-1] == ["example-local-workday"]
+    assert first["local_lifecycle"]["collection_run_id"] == "local-1"
+    assert first["lifecycle"]["collection_run_id"] == "github-1"
+    applied = harness.lifecycle.gold_storage.load("lifecycle/state")
+    assert applied["last_collection_run_id"] == "github-1"
+    assert applied["last_local_collection_run_id"] == "local-1"
+    assert harness.entries() == {"external-1": ("active", 0), "external-2": ("active", 0)}
+
+    assert harness.main([]) == 0
+    second = json.loads(capsys.readouterr().out)
+    assert second["local_lifecycle"] is None
+    assert harness.processed[-1] == []
+    after = harness.lifecycle.gold_storage.load("lifecycle/state")
+    assert after["entries"] == applied["entries"]
+    assert after["last_collection_run_id"] == "github-2"
+
+
+def test_a_local_miss_ages_the_posting_exactly_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness = _LocalFlowHarness(tmp_path, monkeypatch)
+    harness.leave_local_summary("local-1", [1, 2])
+    assert harness.main([]) == 0
+    harness.leave_local_summary("local-2", [1])
+
+    assert harness.main([]) == 0
+    assert harness.main([]) == 0
+    capsys.readouterr()
+
+    assert harness.entries() == {"external-1": ("active", 0), "external-2": ("missing", 1)}
+
+
+def test_a_local_lifecycle_crash_fails_the_run_but_still_builds_the_feed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import collect_candidates
+
+    harness = _LocalFlowHarness(tmp_path, monkeypatch)
+    harness.leave_local_summary("local-1", [1, 2])
+    real_run = harness.lifecycle.run
+
+    def crash_local(**kwargs: object) -> object:
+        if kwargs.get("local"):
+            raise RuntimeError("secret/path")
+        return real_run(**kwargs)  # type: ignore[arg-type]
+
+    built: list[object] = []
+
+    class FeedResult:
+        def summary(self) -> dict[str, object]:
+            return {}
+
+    def fake_feed(config: object, quality: object) -> FeedResult:
+        built.append(quality)
+        return FeedResult()
+
+    monkeypatch.setattr(harness.lifecycle, "run", crash_local)
+    monkeypatch.setattr(collect_candidates, "build_configured_feed", fake_feed)
+
+    assert harness.main([]) == 1
+    out = capsys.readouterr().out
+    assert json.loads(out)["local_lifecycle"] == {"failures": ["local lifecycle: RuntimeError"]}
+    assert "secret/path" not in out
+    assert built
+
+
+def test_local_summary_naming_an_unconfigured_target_is_applied_without_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from utils.config import watchlist_label
+
+    unknown = "example-removed-watch-board"
+    harness = _LocalFlowHarness(tmp_path, monkeypatch)
+    harness.leave_local_summary("local-1", [1, 2], extra_targets=[unknown])
+
+    assert harness.main([]) == 0
+    captured = capsys.readouterr()
+    output = json.loads(captured.out)
+
+    assert harness.processed[-1] == ["example-local-workday"]
+    assert harness.feeds == 1
+    assert output["local_lifecycle"]["collection_run_id"] == "local-1"
+    assert output["local_lifecycle"]["unconfigured_targets"] == [watchlist_label(unknown)]
+    state = harness.lifecycle.gold_storage.load("lifecycle/state")
+    assert state["last_local_collection_run_id"] == "local-1"
+    assert {entry["target_name"] for entry in state["entries"].values()} == {
+        "example-local-workday"
+    }
+    assert unknown not in captured.out + captured.err
+
+
+def test_local_target_names_skips_malformed_items_and_duplicates() -> None:
+    from scripts.collect_candidates import local_target_names
+
+    assert local_target_names(None) == []
+    assert local_target_names({"targets": "not-a-list"}) == []
+    assert local_target_names(
+        {
+            "targets": [
+                "not-a-dict",
+                {"target": ""},
+                {"target": 7},
+                {"target": "example-b"},
+                {"target": "example-a"},
+                {"target": "example-b"},
+            ]
+        }
+    ) == ["example-b", "example-a"]
+
+
+def test_configured_local_summary_keeps_configured_targets_case_insensitively() -> None:
+    from scripts.collect_candidates import configured_local_summary
+    from utils.config import watchlist_label
+
+    summary = {"run_id": "local-1", "targets": [{"target": "example-a"}, {"target": "gone"}, 3]}
+
+    kept, dropped = configured_local_summary(summary, ["Example-A"])
+
+    assert kept == {"run_id": "local-1", "targets": [{"target": "example-a"}]}
+    assert dropped == [watchlist_label("gone")]
+    assert configured_local_summary({"run_id": "x"}, ["a"]) == ({"run_id": "x", "targets": []}, [])
+
+
+def test_local_cli_prints_labels_not_watchlist_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import collect_candidates
+
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    gold = GoldStorage(tmp_path / "gold")
+
+    class RealRunner(CandidateCollectionRunner):
+        def __init__(self) -> None:
+            super().__init__(registry, gold_storage=gold, clock=boards.clock)
+
+        def run(self, **kwargs: object) -> object:  # type: ignore[override]
+            client = httpx.Client(transport=httpx.MockTransport(boards.handler))
+            return super().run(client=client, run_id="local-cli", **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(collect_candidates, "CandidateCollectionRunner", RealRunner)
+    assert collect_candidates.main(["--local"]) == 0
+    out = capsys.readouterr().out
+
+    assert WATCH_NAME not in out
+    assert WATCH_TENANT not in out
+    printed = json.loads(out)["collection"]
+    assert printed["mode"] == "local"
+    assert printed["run_id"] == "local-cli"
+    assert printed["targets"][0]["target"] == registry.log_name(WATCH_NAME)
+    assert printed["targets"][0]["target"].startswith("watchlist#")
+    assert printed["targets"][0]["succeeded"] is True
+    for forbidden in ("observations", "discovered_references", "queries"):
+        assert forbidden not in printed["targets"][0]
+    # The saved file keeps everything lifecycle needs.
+    saved = gold.load("collection/local/latest")["targets"][0]
+    assert saved["target"] == WATCH_NAME
+    assert saved["observations"]
+
+
+def test_saved_local_summary_flows_through_lifecycle_and_feed_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from analytics import build_configured_feed
+    from pipeline import PostingLifecycleRunner
+    from utils.config import LifecycleConfig
+
+    registry, boards = timed_local_mix(tmp_path, monkeypatch)
+    summary, gold = local_run(tmp_path, registry, boards)
+    # The watched posting's Silver record, as processing would have built it.
+    from datetime import UTC, datetime
+
+    from tests.support.lifecycle import numbered_posting
+
+    observation = gold.load("collection/local/latest")["targets"][0]["observations"][0]
+    silver = SilverStorage(tmp_path / "silver")
+    item = numbered_posting(datetime(2026, 12, 1, tzinfo=UTC), 1)
+    item.metadata.job_id = observation["job_id"]
+    item.source.external_id = observation["external_id"]
+    silver.save(f"{item.source.name}/{item.metadata.job_id}", item)
+    lifecycle = PostingLifecycleRunner(
+        silver_storage=silver,
+        gold_storage=gold,
+        lifecycle_config=LifecycleConfig(missing_runs_before_removed=3),
+    )
+
+    pending = lifecycle.pending_local_summary()
+    assert pending is not None
+    assert pending["run_id"] == summary["run_id"]
+    result = lifecycle.run(collection_summary=pending, local=True)
+    assert not result.failures, result.failures
+    assert gold.load("lifecycle/state")["last_local_collection_run_id"] == "local-run"
+    assert lifecycle.pending_local_summary() is None
+
+    config = Config()
+    config.settings.paths.gold_dir = str(tmp_path / "gold")
+    config.settings.paths.silver_dir = str(tmp_path / "silver")
+    build_configured_feed(config)
+    feed_dir = tmp_path / "gold" / config.feed.output_dir
+    manifest = json.loads((feed_dir / "manifest.json").read_text(encoding="utf-8"))
+    entry = next(item for item in manifest["targets"] if item["name"] == WATCH_NAME)
+    assert entry["last_run_outcome"] == "succeeded"
+    assert entry["last_successful_run"] == summary["finished_at"]
+
+
+def _captured_warnings(call: object) -> str:
+    from loguru import logger
+
+    lines: list[str] = []
+    sink = logger.add(lines.append, serialize=True, level="DEBUG")
+    try:
+        call()  # type: ignore[operator]
+    finally:
+        logger.remove(sink)
+    return "\n".join(lines)
+
+
+@pytest.mark.parametrize("bad", [[1, 2], {"mode": "github", "run_id": "x"}])
+def test_an_unusable_local_summary_is_skipped_with_a_warning(tmp_path: Path, bad: object) -> None:
+    from analytics import build_configured_feed
+    from pipeline import PostingLifecycleRunner
+
+    gold = GoldStorage(tmp_path / "gold")
+    gold.save("collection/local/latest", bad)  # type: ignore[arg-type]
+    lifecycle = PostingLifecycleRunner(
+        silver_storage=SilverStorage(tmp_path / "silver"), gold_storage=gold
+    )
+    config = Config()
+    config.settings.paths.gold_dir = str(tmp_path / "gold")
+    config.settings.paths.silver_dir = str(tmp_path / "silver")
+
+    found: list[object] = []
+    logged = _captured_warnings(lambda: found.append(lifecycle.pending_local_summary()))
+    assert found == [None]
+    assert "local_summary_ignored" in logged
+    assert "collection/local/latest" in logged
+    assert str(tmp_path) not in logged
+
+    logged = _captured_warnings(lambda: build_configured_feed(config))
+    assert "local_summary_ignored" in logged
+    assert "WARNING" in logged
+    assert str(tmp_path) not in logged

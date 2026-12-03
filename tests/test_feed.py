@@ -41,6 +41,7 @@ from models.job_posting import (
     WorkplaceType,
 )
 from processors.requirements import Requirement, RequirementKind
+from storage import GoldStorage
 from utils.config import Config, FeedConfig
 
 GENERATED_AT = datetime(2026, 12, 1, 18, 0, tzinfo=UTC)
@@ -753,4 +754,125 @@ def test_watchlist_postings_are_still_written_to_the_feed(tmp_path: Path) -> Non
 
     assert [line["job_id"] for line in lines(tmp_path, "example-watch-board")] == ["w1"]
     assert [line["job_id"] for line in lines(tmp_path)] == ["a1"]
+    assert result.failures == []
+
+
+def local_summary(*targets: tuple[str, bool], finished_at: str) -> dict[str, object]:
+    return {
+        "mode": "local",
+        "run_id": "local-1",
+        "finished_at": finished_at,
+        "targets": [{"target": name, "succeeded": ok} for name, ok in targets],
+    }
+
+
+def test_local_target_outcome_and_last_run_come_from_the_local_summary(tmp_path: Path) -> None:
+    t_local = "2026-12-02T08:00:00+00:00"
+    build_feed(
+        [silver("a1", target="T1")],
+        summary(("T1", True), finished_at="2026-12-01T15:00:00+00:00"),
+        settings(),
+        tmp_path,
+        generated_at=GENERATED_AT,
+        local_summary=local_summary(("L1", True), finished_at=t_local),
+    )
+
+    assert manifest(tmp_path)["targets"] == [
+        {"name": "L1", "last_successful_run": t_local, "last_run_outcome": "succeeded"},
+        {
+            "name": "T1",
+            "last_successful_run": "2026-12-01T15:00:00+00:00",
+            "last_run_outcome": "succeeded",
+        },
+    ]
+
+
+def test_failed_local_run_keeps_previous_last_successful_run(tmp_path: Path) -> None:
+    t0 = "2026-12-02T08:00:00+00:00"
+
+    def run(ok: bool, finished_at: str) -> None:
+        build_feed(
+            [silver("a1", target="T1")],
+            summary(("T1", True)),
+            settings(),
+            tmp_path,
+            generated_at=GENERATED_AT,
+            local_summary=local_summary(("L1", ok), finished_at=finished_at),
+        )
+
+    run(True, t0)
+    run(False, "2026-12-03T08:00:00+00:00")
+
+    entry = next(t for t in manifest(tmp_path)["targets"] if t["name"] == "L1")
+    assert entry == {"name": "L1", "last_successful_run": t0, "last_run_outcome": "failed"}
+
+
+def test_local_summary_wins_for_a_target_in_both(tmp_path: Path) -> None:
+    build_feed(
+        [silver("a1", target="T1")],
+        summary(("T1", True), ("T2", True)),
+        settings(),
+        tmp_path,
+        generated_at=GENERATED_AT,
+        local_summary=local_summary(("T1", False), finished_at="2026-12-02T08:00:00+00:00"),
+    )
+
+    got = {t["name"]: t["last_run_outcome"] for t in manifest(tmp_path)["targets"]}
+    assert got == {"T1": "failed", "T2": "succeeded"}
+
+
+def test_manifest_without_local_summary_is_unchanged(tmp_path: Path) -> None:
+    build([silver("a1", target="T1")], tmp_path, summary(("T1", True)))
+
+    assert manifest(tmp_path)["targets"] == [
+        {
+            "name": "T1",
+            "last_successful_run": "2026-12-01T15:00:00+00:00",
+            "last_run_outcome": "succeeded",
+        }
+    ]
+    assert set(manifest(tmp_path)) == {
+        "feed_version",
+        "generated_at",
+        "collection_run_id",
+        "row_count",
+        "schema_hash",
+        "targets",
+        "quality_gate",
+    }
+    assert manifest(tmp_path)["feed_version"] == "1.1"
+
+
+def _configured(tmp_path: Path) -> Config:
+    config = Config()
+    config.settings.paths.gold_dir = str(tmp_path / "gold")
+    config.settings.paths.silver_dir = str(tmp_path / "silver")
+    return config
+
+
+def test_configured_feed_reads_local_summary(tmp_path: Path) -> None:
+    config = _configured(tmp_path)
+    t_local = "2026-12-02T08:00:00+00:00"
+    GoldStorage(config.settings.paths.gold_dir).save(
+        "collection/local/latest", local_summary(("L1", True), finished_at=t_local)
+    )
+
+    build_configured_feed(config, generated_at=GENERATED_AT)
+
+    out = tmp_path / "gold" / config.feed.output_dir
+    assert manifest(out)["targets"] == [
+        {"name": "L1", "last_successful_run": t_local, "last_run_outcome": "succeeded"}
+    ]
+
+
+def test_configured_feed_ignores_a_non_local_summary(tmp_path: Path) -> None:
+    config = _configured(tmp_path)
+    bad = local_summary(("L1", True), finished_at="2026-12-02T08:00:00+00:00")
+    bad["mode"] = "github"
+    GoldStorage(config.settings.paths.gold_dir).save("collection/local/latest", bad)
+
+    result = build_configured_feed(config, generated_at=GENERATED_AT)
+
+    out = tmp_path / "gold" / config.feed.output_dir
+    assert manifest(out)["targets"] == []
     assert result.failures == []

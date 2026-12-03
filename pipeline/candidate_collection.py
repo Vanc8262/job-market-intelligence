@@ -21,7 +21,12 @@ from extractors.base_extractor import (
     is_rate_limited,
 )
 from extractors.registry import ExtractorRegistry
-from pipeline.board_health import BoardHealth, BoardStatus
+from pipeline.board_health import (
+    BOARD_HEALTH_KEY,
+    LOCAL_BOARD_HEALTH_KEY,
+    BoardHealth,
+    BoardStatus,
+)
 from storage import GoldStorage
 from utils.config import CandidateQueryConfig, Config, WatchlistBudgetConfig
 from utils.logger import log_event
@@ -54,8 +59,13 @@ class _WatchlistBudget:
         clock: Callable[[], float],
         run_started: float,
         extractor: BaseExtractor,
+        *,
+        clock_limits: bool = True,
     ) -> None:
         self.config = config
+        # False in the local run: the run deadline and per-target minutes do not apply, only
+        # the throttled-request streak does.
+        self.clock_limits = clock_limits
         self.clock = clock
         self.run_started = run_started
         self.target_started = clock()
@@ -68,13 +78,15 @@ class _WatchlistBudget:
         return self.reason
 
     def _reason(self) -> str | None:
-        now = self.clock()
-        if now - self.run_started >= self.config.stop_after_minutes * 60:
-            return _run_budget_reason(self.config)
-        if now - self.target_started >= self.config.target_minutes * 60:
-            return (
-                f"watchlist target budget of {_number(self.config.target_minutes)} minutes reached"
-            )
+        if self.clock_limits:
+            now = self.clock()
+            if now - self.run_started >= self.config.stop_after_minutes * 60:
+                return _run_budget_reason(self.config)
+            if now - self.target_started >= self.config.target_minutes * 60:
+                return (
+                    f"watchlist target budget of {_number(self.config.target_minutes)} "
+                    "minutes reached"
+                )
         limit = self.config.throttled_request_limit
         if self.extractor.throttled_streak >= limit:
             return f"{limit} throttled requests in a row"
@@ -265,6 +277,10 @@ class CandidateCollectionResult:
     output_paths: dict[str, Path] = field(default_factory=dict)
     # Targets board health holds disabled after this run (skipped now or disabled by it).
     disabled_targets: list[str] = field(default_factory=list)
+    # Log names of local targets this run left to the laptop run (never attempted here).
+    local_targets: list[str] = field(default_factory=list)
+    # "market" for the GitHub run, "local" for the laptop run of local targets.
+    mode: str = "market"
 
     @property
     def targets_attempted(self) -> int:
@@ -385,6 +401,7 @@ class CandidateCollectionResult:
     def summary(self) -> dict[str, object]:
         """Return a persisted operational collection summary."""
         return {
+            "mode": self.mode,
             "run_id": self.run_id,
             "profile_name": self.profile_name,
             "started_at": self.started_at.isoformat(),
@@ -398,6 +415,7 @@ class CandidateCollectionResult:
             "targets_skipped_disabled": self.targets_skipped_disabled,
             "disabled_targets": self.disabled_targets,
             "budget_skipped_targets": self.budget_skipped_targets,
+            "local_targets": self.local_targets,
             "capped_targets": self.capped_targets,
             "search_attempts": self.search_attempts,
             "search_failures": self.search_failures,
@@ -444,8 +462,13 @@ class CandidateCollectionRunner:
         per_target_limit: int | None = None,
         client: httpx.Client | None = None,
         run_id: str | None = None,
+        local: bool = False,
     ) -> CandidateCollectionResult:
-        """Run selected profile queries with per-target union deduplication."""
+        """Run selected profile queries with per-target union deduplication.
+
+        Local targets (watchlist-only targets of ``local_collection.sources``) are collected
+        only by the local run; otherwise they are left out and listed under ``local_targets``.
+        """
         active_run_id = run_id or uuid4().hex
         started_at = datetime.now(UTC)
         run_started = self.clock()
@@ -453,7 +476,16 @@ class CandidateCollectionRunner:
         full_scope = {query.name for query in queries} == {
             query.name for query in self._selected_queries(None)
         }
-        targets = self._ordered_targets(self._selected_targets(target_names), started_at.date())
+        if local:
+            selected = self._selected_local_targets(target_names)
+            local_targets = []
+        else:
+            selected = self._selected_targets(target_names)
+            local_targets = sorted(
+                self.registry.log_name(name) for name in selected if self.registry.is_local(name)
+            )
+            selected = [name for name in selected if not self.registry.is_local(name)]
+        targets = self._ordered_targets(selected, started_at.date())
         queried_limit = per_target_limit or self.profile.per_target_limit.queried
         census_limit = per_target_limit or self.profile.per_target_limit.census
         limit = queried_limit
@@ -470,7 +502,11 @@ class CandidateCollectionRunner:
             queries=len(queries),
         )
 
-        health = BoardHealth(self.gold_storage, disable_after_404s=self.profile.disable_after_404s)
+        health = BoardHealth(
+            self.gold_storage,
+            disable_after_404s=self.profile.disable_after_404s,
+            key=LOCAL_BOARD_HEALTH_KEY if local else BOARD_HEALTH_KEY,
+        )
         outcomes: list[CandidateTargetOutcome] = []
         for target in targets:
             added_on = self.registry.target(target).added_on
@@ -483,7 +519,7 @@ class CandidateCollectionRunner:
                     )
                 )
                 continue
-            if watchlist_only and self._run_budget_spent(run_started):
+            if watchlist_only and not local and self._run_budget_spent(run_started):
                 outcomes.append(
                     replace(
                         self._budget_skipped_outcome(target, active_run_id),
@@ -500,6 +536,7 @@ class CandidateCollectionRunner:
                 active_run_id,
                 full_scope=full_scope,
                 run_started=run_started if watchlist_only else None,
+                clock_limits=not local,
             )
             outcome = replace(outcome, watchlist_only=watchlist_only)
             if outcome.budget_skipped:
@@ -529,14 +566,17 @@ class CandidateCollectionRunner:
             query_names=[query.name for query in queries],
             outcomes=outcomes,
             disabled_targets=health.disabled_targets(targets),
+            local_targets=local_targets,
+            mode="local" if local else "market",
         )
         summary = result.summary()
         # ``latest`` keeps the per-reference evidence lifecycle reads; the archived run keeps
         # counts only, so storage grows with runs rather than with postings.
+        prefix = "collection/local" if local else "collection"
         run_path = self.gold_storage.save(
-            f"collection/runs/{active_run_id}", self._without_references(summary)
+            f"{prefix}/runs/{active_run_id}", self._without_references(summary)
         )
-        latest_path = self.gold_storage.save("collection/latest", summary)
+        latest_path = self.gold_storage.save(f"{prefix}/latest", summary)
         if run_path is None or latest_path is None:
             raise RuntimeError("Gold storage did not return candidate collection paths")
         result = replace(
@@ -655,6 +695,7 @@ class CandidateCollectionRunner:
         *,
         full_scope: bool = False,
         run_started: float | None = None,
+        clock_limits: bool = True,
     ) -> CandidateTargetOutcome:
         """Search and fetch one target; ``run_started`` set applies the watchlist budget."""
         extractor = None
@@ -673,7 +714,11 @@ class CandidateCollectionRunner:
             source_name = extractor.source_name
             if run_started is not None:
                 budget = _WatchlistBudget(
-                    self.profile.watchlist_budget, self.clock, run_started, extractor
+                    self.profile.watchlist_budget,
+                    self.clock,
+                    run_started,
+                    extractor,
+                    clock_limits=clock_limits,
                 )
                 # Also checked before every HTTP attempt, so a paginated search or a slow
                 # retry stops mid-request; market targets never get this hook.
@@ -962,6 +1007,27 @@ class CandidateCollectionRunner:
                 selected.append(query)
         if not selected:
             raise ValueError("At least one candidate query must be selected")
+        return selected
+
+    def _selected_local_targets(self, requested: list[str] | None) -> list[str]:
+        """Return the enabled local targets, narrowed by ``requested``; others are an error."""
+        enabled = {name.casefold(): name for name in self.registry.enabled_names}
+        local = [name for name in self.registry.enabled_names if self.registry.is_local(name)]
+        # Local mode ignores profile.target_names on purpose: it collects every local target.
+        if not requested:
+            return local
+        by_name = {name.casefold(): name for name in local}
+        selected: list[str] = []
+        for name in requested:
+            target = by_name.get(name.casefold())
+            if target is None:
+                # A known target is named by its log name (watchlist#<hash>); only a name the
+                # registry does not know is echoed as typed.
+                known = enabled.get(name.casefold())
+                shown = self.registry.log_name(known) if known is not None else name
+                raise ValueError(f"Not an enabled local candidate target: {shown}")
+            if target not in selected:
+                selected.append(target)
         return selected
 
     def _selected_targets(self, requested: list[str] | None) -> list[str]:

@@ -1,4 +1,4 @@
-version: 2
+version: 3
 # Families that count as technical roles in market estimates. Each must exist in
 # titles.yaml `families`; changing this list breaks trend continuity.
 technical_families: [software_engineering, data_science, machine_learning, data_engineering,
@@ -25,6 +25,12 @@ watchlist_budget:
   stop_after_minutes: 95
   target_minutes: 10
   throttled_request_limit: 4
+# Watchlist-only targets of these sources are collected only by the laptop run
+# (`scripts/collect_candidates.py --local`); the GitHub run leaves them out and lists them as
+# `local_targets`. Public boards are never local. See
+# docs/design/2026-12-03-local-workday-watchlist.md.
+local_collection:
+  sources: [workday]
 # Industry labels a target may carry (extractors.yaml and the private watchlist). Each
 # target's `industry` must be one of these.
 industries: [software, fintech, financial_services, healthcare, biotech_pharma,
