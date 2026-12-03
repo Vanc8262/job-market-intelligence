@@ -1,0 +1,136 @@
+# Collect Workday watchlist boards from the laptop
+
+Date: 2026-12-03. Status: Van chose the laptop scheduled task (2026-12-03); building.
+Follows `docs/design/2026-11-28-market-refocus-design.md` (Part B watchlist, Part D feed) and
+the stage plan in the project's `handoffs/workday-watchlist-reenable-plan.md`.
+
+## Problem and evidence
+
+Stage 1 turned on 3 of the 14 Workday watchlist boards. Two runs later they have collected
+nothing:
+
+| Run | Start (UTC) | First Workday request | Workday watchlist result |
+| --- | --- | --- | --- |
+| #43 | 2026-11-30 23:25 | 429, retried | (before watchlist) |
+| #44 | 2026-12-02 07:58 | 429, retried | (Workday watchlist off) |
+| #46 | 2026-12-02 19:06 | 429, retried | 0 postings |
+| #47 | 2026-12-03 12:35 | 429, retried | 0 postings: one stopped after 4 throttled searches, one found 50 jobs but its 10 minutes ran out before any fetch, one cut by the 95-minute run limit; a 4th board never started |
+
+Every GitHub run, whatever the hour, is throttled on its very first Workday request. On
+2026-12-03 the same search from Van's laptop returned HTTP 200 three times in a row in about
+3 seconds each. So Workday throttles GitHub's runner addresses, not a busy hour or a high
+request rate. A second GitHub workflow at another hour or a lower rate would most likely be
+throttled the same way.
+
+## Decision
+
+Workday watchlist-only boards are collected by a daily Windows scheduled task on the laptop.
+The GitHub run stops trying them. Market Workday boards (the original 18 employers) stay on
+GitHub; they are throttled too but do finish, and moving them is a separate question.
+
+## Design
+
+### 1. Which boards are "local"
+
+New key in `config/collection.yaml`, validated in `utils/config.py`:
+
+```yaml
+local_collection:
+  sources: [workday]     # watchlist-only targets of these sources are collected only locally
+```
+
+A target is local when it is watchlist-only (`registry.is_watchlist_only`) and its source is
+listed. Public boards are never local, so the market data never depends on the laptop.
+
+### 2. The GitHub run skips local boards
+
+`CandidateCollectionRunner` leaves local targets out of the run when not in local mode and
+lists their names (as `watchlist#<hash>`) under `local_targets` in the collection summary, so a
+reader sees why they are missing. They are not attempted, failed or budget-skipped, and get no
+board-health result. The market run also drops the ~25 minutes they cost today.
+
+### 3. The laptop run collects Bronze only
+
+`scripts/collect_candidates.py --local` (new flag):
+
+- Selects only the enabled local targets; errors if `--target` names a non-local one.
+- No watchlist run budget (the laptop has no 120-minute limit). The per-target throttled
+  streak stays, so a board that does start throttling still stops quickly.
+- Writes Bronze as usual, then its summary to `gold/collection/local/latest.json` and
+  `gold/collection/local/runs/<run_id>.json`. It never writes `collection/latest`,
+  `collection/board_health`, Silver, lifecycle, Gold or the feed. Board health for local
+  boards goes to `gold/collection/local/board_health.json`.
+- Implies `--skip-downstream`.
+
+Why Bronze only: the GitHub run checks out jmip-data, runs ~100 minutes, then rebases its
+commit and pushes. If the laptop pushed Silver, lifecycle state, Gold or feed files in that
+window, the rebase would conflict on shared files and the GitHub run would fail to save. The
+laptop writes only paths the GitHub run never touches: the local boards' Bronze folders and
+`gold/collection/local/`. Both pushes then rebase cleanly in either order.
+
+### 4. The next GitHub run processes what the laptop collected
+
+At the start of downstream processing, the GitHub run reads `collection/local/latest.json`.
+If its `run_id` is newer than the last one applied (recorded in
+`gold/collection/local/applied.json`, written by the GitHub run only), it:
+
+- adds the local targets to `BronzeToSilverRunner(target_names=...)`;
+- runs `PostingLifecycleRunner` a second time with the local summary, so the local boards'
+  postings open, update and age on the laptop's evidence;
+- records the `run_id` as applied.
+
+A local summary is applied once only. Without that, a laptop that stays off for three days
+would make the same evidence age the boards' postings three times and close them wrongly.
+If no new local run is pending, nothing about the local boards changes.
+
+### 5. Feed manifest
+
+`build_configured_feed` also reads `collection/local/latest.json`. For targets in it, the
+manifest's `last_successful_run` and `last_run_outcome` come from that summary (its
+`finished_at`), so the agent sees when each Workday watchlist board was last collected even
+though the GitHub run skipped it. No new fields; the feed contract stays at 1.1.
+
+### 6. Lag
+
+Postings collected by the laptop reach Silver, Gold and the feed on the next GitHub run, so
+up to about a day late. The agent's 5 PM ET read sees laptop data from the day before at
+worst. Pushing processed data from the laptop would remove the lag but brings back the
+conflict in section 3.
+
+### 7. The laptop side
+
+- `scripts/collect_local.ps1`: in `..\jmip-data`, `git pull --rebase`; run
+  `python scripts\collect_candidates.py --local`; stage only `bronze/` and
+  `gold/collection/local/`; commit `Local Workday watchlist collection <UTC time>`; push,
+  rebasing and retrying 3 times like `collect.yml`. Logs go to `data/logs/` (git-ignored),
+  naming boards only as `watchlist#<hash>`.
+- It refuses to run if the jmip-data clone has uncommitted changes outside those paths, so a
+  scheduled run never commits Van's own edits.
+- README section with the `Register-ScheduledTask` command: daily at 1 PM ET, "run as soon as
+  possible after a missed start", only when on network, stop after 2 hours.
+
+### 8. Privacy
+
+Nothing new leaves jmip-data. Board names appear only as `watchlist#<hash>` in logs and the
+summary. The task runs from the existing laptop checkout with Van's own git credentials; no
+new secret.
+
+## Tests (added to `docs/testing-and-verification.md`)
+
+- A local Workday watchlist target is left out of a normal run and listed in `local_targets`;
+  a market Workday target and a watchlist Greenhouse target are not.
+- `--local` collects only local targets, applies no run budget, keeps the throttled streak,
+  and writes only `collection/local/*` and Bronze (asserted by listing the files written).
+- A pending local summary is processed and applied by lifecycle once; a second GitHub run
+  with the same local `run_id` changes nothing (no extra aging).
+- The feed manifest takes local targets' outcomes from the local summary.
+- Config: unknown `local_collection` keys are rejected.
+- Repo scan still finds no watchlist employer names.
+
+## Rollout
+
+1. PR with the code, tests and docs (this design). Van reviews and merges.
+2. Van runs `scripts\collect_local.ps1` by hand once and checks `collection/local/latest.json`.
+3. Van registers the scheduled task.
+4. Stages 2 and 3 of the re-enable plan become jmip-data `watchlist.yaml` edits (by PR) with
+   no effect on GitHub run time.
