@@ -172,9 +172,9 @@ Starts when: the agent's `jobsearch/sources/jmip.py` reads the live feed, or Van
 
 | Task | PR | Done when |
 | --- | --- | --- |
-| 12 | Done 2026-12-03, PR #TBD. Dashboard: remove Opportunities/shortlist, tracking, Resume review, resume Labels views and their API routes (design A3 list); bump asset version | Market intelligence and Pipeline operations work; `test_dashboard.py` updated |
-| 13 | Done 2026-12-03, PR #TBD. Delete `profiles/`, remaining `comparison/`, `analytics/priority.py`, `tracking_labels.py`, `relevance_model.py`, `bayesian/relevance.py`, `dashboard/resumes.py`, `tracking.py`, models, scripts, tests, resume config; Gold stops writing relevance | Gate passes; `grep -r resume` finds only docs and the tag note |
-| 14 | Done 2026-12-03, PR #TBD. Docs: README and CLAUDE.md rewritten around the market goal; roadmap updated; B3 design marked retired; testing doc section 2 table updated; the architecture Lucid chart redraw is deferred to a follow-up | Van reviews |
+| 12 | Done 2026-12-03, PR #39. Dashboard: remove Opportunities/shortlist, tracking, Resume review, resume Labels views and their API routes (design A3 list); bump asset version | Market intelligence and Pipeline operations work; `test_dashboard.py` updated |
+| 13 | Done 2026-12-03, PR #39. Delete `profiles/`, remaining `comparison/`, `analytics/priority.py`, `tracking_labels.py`, `relevance_model.py`, `bayesian/relevance.py`, `dashboard/resumes.py`, `tracking.py`, models, scripts, tests, resume config; Gold stops writing relevance | Gate passes; `grep -r resume` finds only docs and the tag note |
+| 14 | Done 2026-12-03, PR #39. Docs: README and CLAUDE.md rewritten around the market goal; roadmap updated; B3 design marked retired; testing doc section 2 table updated; the architecture Lucid chart redraw is deferred to a follow-up | Van reviews |
 
 ## Milestone 5: Measure, then report (Parts E and F)
 
