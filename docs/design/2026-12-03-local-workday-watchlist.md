@@ -66,18 +66,19 @@ Why Bronze only: the GitHub run checks out jmip-data, runs ~100 minutes, then re
 commit and pushes. If the laptop pushed Silver, lifecycle state, Gold or feed files in that
 window, the rebase would conflict on shared files and the GitHub run would fail to save. The
 laptop writes only paths the GitHub run never touches: the local boards' Bronze folders and
-`gold/collection/local/`. Both pushes then rebase cleanly in either order.
+checkpoints, and `gold/collection/local/`. Both pushes then rebase cleanly in either order.
 
 ### 4. The next GitHub run processes what the laptop collected
 
 At the start of downstream processing, the GitHub run reads `collection/local/latest.json`.
-If its `run_id` is newer than the last one applied (recorded in
-`gold/collection/local/applied.json`, written by the GitHub run only), it:
+If its `run_id` differs from the last local run lifecycle applied (a new
+`last_local_collection_run_id` field in `gold/lifecycle/state.json`, default null so old state
+still reads, written by the GitHub run only), it:
 
 - adds the local targets to `BronzeToSilverRunner(target_names=...)`;
 - runs `PostingLifecycleRunner` a second time with the local summary, so the local boards'
-  postings open, update and age on the laptop's evidence;
-- records the `run_id` as applied.
+  postings open, update and age on the laptop's evidence, and records its `run_id` in that
+  field. Lifecycle's existing `last_collection_run_id` keeps tracking the GitHub runs.
 
 A local summary is applied once only. Without that, a laptop that stays off for three days
 would make the same evidence age the boards' postings three times and close them wrongly.
@@ -99,13 +100,19 @@ conflict in section 3.
 
 ### 7. The laptop side
 
-- `scripts/collect_local.ps1`: in `..\jmip-data`, `git pull --rebase`; run
-  `python scripts\collect_candidates.py --local`; stage only `bronze/` and
-  `gold/collection/local/`; commit `Local Workday watchlist collection <UTC time>`; push,
-  rebasing and retrying 3 times like `collect.yml`. Logs go to `data/logs/` (git-ignored),
-  naming boards only as `watchlist#<hash>`.
-- It refuses to run if the jmip-data clone has uncommitted changes outside those paths, so a
-  scheduled run never commits Van's own edits.
+Van's own `..\jmip-data` clone is not used. `scripts/sync_data.py` rebuilds Gold there
+against the real resume, so it is normally dirty with private relevance scores (it was on
+2026-12-03) and must never be committed. The task keeps a dedicated clone that only it writes,
+under `%LOCALAPPDATA%\jmip\jmip-data-collector`.
+
+- `scripts/collect_local.ps1`: clone that folder on first use; then `git fetch` and
+  `git reset --hard origin/main` (safe: nothing else writes there); run
+  `python scripts\collect_candidates.py --local` with `JMIP_PIPELINE_DATA_DIR` set to the
+  clone; check that every changed path is under `bronze/`, `checkpoints/` or
+  `gold/collection/local/` and stop without committing if anything else changed; commit
+  `Local Workday watchlist collection <UTC time>`; push, rebasing and retrying 3 times like
+  `collect.yml`. Its log goes to `logs/` (git-ignored), naming boards only as
+  `watchlist#<hash>`.
 - README section with the `Register-ScheduledTask` command: daily at 1 PM ET, "run as soon as
   possible after a missed start", only when on network, stop after 2 hours.
 
