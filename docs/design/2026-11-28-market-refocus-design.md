@@ -446,7 +446,8 @@ choice the requests left open; each one is listed in section 15 for Van's sign-o
    - Run time: three more searches per watchlist Workday, Phenom or NextEra target per run,
      within the 100-minute estimate rule.
    - Run time, watchlist budget (*Builder's call (Claude), 2026-12-02*): watchlist-only
-     targets run after every market target, rotated daily by run date; no watchlist-only
+     targets run after every market target, rotated daily by run date (census, one-request
+     watchlist boards before queried ones); no watchlist-only
      target starts after 95 minutes, and a running one stops after 10 minutes or 4
      throttled requests in a row (`watchlist_budget` in `collection.yaml`). Run #45
      (2026-12-02) hit the 120-minute timeout with nothing saved because watchlist Workday

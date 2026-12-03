@@ -652,6 +652,48 @@ def test_watchlist_only_targets_rotate_by_run_date(
     assert runner._ordered_targets(["example-public-a"], day) == ["example-public-a"]
 
 
+def test_census_watchlist_targets_run_before_queried_watchlist_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import date, timedelta
+
+    census = ["example-watch-gh-a", "example-watch-gh-b"]
+    queried = ["example-watch-wd-a", "example-watch-wd-b"]
+    watch = [
+        *[
+            {
+                "name": name,
+                "source": "greenhouse",
+                "company_name": "Example Watch Co",
+                "board_token": name.replace("-", ""),
+            }
+            for name in census
+        ],
+        *[workday_target(name, name.replace("-", "")) for name in queried],
+    ]
+    registry = watch_registry(
+        tmp_path, [workday_target("example-public-a", "examplepublica")], watch, monkeypatch
+    )
+    runner = CandidateCollectionRunner(registry, gold_storage=GoldStorage(tmp_path / "gold"))
+    # Interleaved input: queried boards listed before the census ones.
+    targets = [queried[0], census[0], "example-public-a", queried[1], census[1]]
+    day = date(2026, 12, 2)
+    for offset in range(2):
+        run_date = day + timedelta(days=offset)
+        shift = run_date.toordinal() % 2
+        assert runner._ordered_targets(targets, run_date) == [
+            "example-public-a",
+            *census[shift:],
+            *census[:shift],
+            *queried[shift:],
+            *queried[:shift],
+        ]
+    # The two dates differ, so the rotation is actually exercised.
+    assert runner._ordered_targets(targets, day) != runner._ordered_targets(
+        targets, day + timedelta(days=1)
+    )
+
+
 def test_watchlist_target_past_the_run_deadline_is_skipped_not_failed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
