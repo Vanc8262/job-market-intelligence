@@ -25,12 +25,14 @@ TYPED_PACKAGES = [
 # Milestone 4 retired the candidate side: its word may appear only in the docs, the README,
 # CLAUDE.md and .gitignore. Built from parts so this file does not match itself.
 RETIRED_WORD = "res" + "ume"
+# Anchored at a word start so "presume" and "presumably" do not match.
+RETIRED_WORD_PATTERN = "(^|[^a-z])" + RETIRED_WORD
 RETIRED_WORD_ALLOWED = [":!docs", ":!README.md", ":!CLAUDE.md", ":!.gitignore"]
 
 
 def retired_word_command(git: str) -> list[str]:
     """Return the git grep that lists every tracked line still naming the retired word."""
-    return [git, "grep", "-n", "-i", RETIRED_WORD, "--", *RETIRED_WORD_ALLOWED]
+    return [git, "grep", "-n", "-i", "-E", RETIRED_WORD_PATTERN, "--", *RETIRED_WORD_ALLOWED]
 
 
 def retired_word_passed(returncode: int) -> bool:
