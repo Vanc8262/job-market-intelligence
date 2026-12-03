@@ -121,7 +121,6 @@ def _write_pipeline_outputs(root: Path) -> None:
         "manifest": {
             "run_id": "gold-1",
             "generated_at": "2026-08-26T13:03:00+00:00",
-            "profile_name": "Test Candidate",
             "input_fingerprint": "fingerprint-1",
             "records_analyzed": 5,
             "silver_records_found": 5,
@@ -223,20 +222,13 @@ def test_dashboard_serves_assets_health_and_market_views(market_server: str) -> 
     assert static_cache_control == "no-store"
 
 
-# One path per retired resume-facing group (Milestone 4), with each method it accepted.
+# One path per retired candidate-facing group (Milestone 4), with each method it accepted.
 REMOVED_ROUTES = [
     ("GET", "/api/opportunities"),
     ("GET", "/api/application-tracking"),
     ("PUT", "/api/application-tracking/job-1"),
     ("GET", "/api/candidate-profile"),
-    ("PUT", "/api/candidate-profile/active-resume"),
-    ("GET", "/api/resume-reviews"),
-    ("GET", "/api/resume-reviews/ex-1"),
-    ("PATCH", "/api/resume-reviews/ex-1"),
-    ("PUT", "/api/resume-reviews/ex-1"),
-    ("PUT", "/api/resume-reviews/ex-1/superseded"),
-    ("POST", "/api/resume-reviews/ex-1/revise"),
-    ("POST", "/api/resume-versions/rv-1/edited-text"),
+    ("PUT", "/api/candidate-profile/active-version"),
     ("GET", "/api/comparisons/job-1"),
     ("POST", "/api/requirement-labels"),
     ("GET", "/api/labels"),
@@ -253,7 +245,7 @@ REMOVED_ROUTES = [
 
 
 @pytest.mark.parametrize(("method", "path"), REMOVED_ROUTES)
-def test_removed_resume_routes_return_the_json_404(
+def test_removed_candidate_routes_return_the_json_404(
     market_server: str, method: str, path: str
 ) -> None:
     body = None if method == "GET" else b"{}"
@@ -392,8 +384,8 @@ def test_dashboard_assets_show_only_the_market_views() -> None:
     index = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 
     assert (STATIC_DIR / "styles.css").exists()
-    assert not (STATIC_DIR / "resume-review.js").exists()
-    assert not (STATIC_DIR / "labels.js").exists()
+    # Only the market script ships: no review or labels scripts beside it.
+    assert sorted(path.name for path in STATIC_DIR.glob("*.js")) == ["app.js"]
     for required in (
         "renderMarketIntelligence",
         "renderPipelineOperations",
@@ -406,7 +398,6 @@ def test_dashboard_assets_show_only_the_market_views() -> None:
         "/api/opportunities",
         "/api/application-tracking",
         "/api/candidate-profile",
-        "/api/resume-",
         "/api/comparisons",
         "/api/requirement-labels",
         "/api/labels",
@@ -418,7 +409,6 @@ def test_dashboard_assets_show_only_the_market_views() -> None:
         "fit_score",
         "priority",
         "shortlist",
-        "resume",
     ):
         assert removed not in javascript.casefold(), removed
     assert 'data-view="intelligence" class="active"' in index
@@ -426,11 +416,10 @@ def test_dashboard_assets_show_only_the_market_views() -> None:
     assert index.count("data-view=") == 2
     assert 'id="intelligencePanel" aria-label="Market intelligence">' in index
     assert 'id="operationsPanel" aria-label="Pipeline operations" hidden>' in index
-    for removed_view in ("opportunities", "shortlist", "simulator", "resume-review", "labels"):
+    for removed_view in ("opportunities", "shortlist", "simulator", "labels"):
         assert f'data-view="{removed_view}"' not in index
-    assert "resume" not in index.casefold()
-    assert "/app.js?v=market-v26" in index
-    assert "/styles.css?v=market-v26" in index
+    assert "/app.js?v=market-v27" in index
+    assert "/styles.css?v=market-v27" in index
 
 
 @pytest.mark.skipif(

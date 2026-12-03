@@ -1126,7 +1126,6 @@ def test_quality_gate_crash_still_builds_the_feed_and_fails_the_run(
     monkeypatch.setattr(collect_candidates, "BronzeToSilverRunner", StubStage)
     monkeypatch.setattr(collect_candidates, "PostingLifecycleRunner", StubStage)
     monkeypatch.setattr(collect_candidates, "SilverToGoldRunner", lambda *a, **k: StubStage())
-    monkeypatch.setattr(collect_candidates, "resolve_resume_profile", lambda config: (None, None))
     monkeypatch.setattr(collect_candidates, "DataQualityGateway", CrashingGateway)
     monkeypatch.setattr(collect_candidates, "build_configured_feed", fake_feed)
 

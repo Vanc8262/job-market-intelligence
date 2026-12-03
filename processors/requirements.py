@@ -8,7 +8,7 @@ is tagged required or preferred, and classified by what it asks for:
 * ``years`` - a minimum number of years of experience,
 * ``degree`` - a minimum degree, or a field of study ("fields such as Computer Science"),
 * ``concept`` - broad abilities in plain words ("APIs, data pipelines, cloud infrastructure"),
-* ``trait`` - disposition a resume cannot show ("You approach problems with curiosity"),
+* ``trait`` - disposition a work history cannot show ("You approach problems with curiosity"),
 * ``text`` - anything else, judged by shared words.
 
 Benefits, legal notices, and company blurbs are never treated as requirements.
@@ -123,7 +123,7 @@ DEGREE_ALTERNATIVE = re.compile(
     r"equivalent|in lieu of|or related experience|\bor\s+\d{1,2}\s*\+?\s*years", re.IGNORECASE
 )
 # "Must be graduating in December 2027 or Spring 2028": a graduation window, judged
-# against the resume's expected graduation, not by word overlap.
+# against the candidate's expected graduation, not by word overlap.
 GRADUATION = re.compile(r"\bgraduat(e|es|ed|ing|ion)\b", re.IGNORECASE)
 _MONTHS = {
     name: number
@@ -212,7 +212,7 @@ class Requirement:
     # Products a line names before "or comparable ..." ("Foundry, Contour, or comparable
     # platforms"); having one of them counts more than having something comparable.
     named: list[str] = field(default_factory=list)
-    # "equivalent": another product the resume shows counts fully; "comparable": less.
+    # "equivalent": another product the candidate has counts fully; "comparable": less.
     alternatives: str = ""
     any_of: bool = False
     min_years: float | None = None

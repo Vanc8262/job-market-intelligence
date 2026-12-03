@@ -18,12 +18,10 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
-    field_validator,
     model_validator,
 )
 
 TConfigModel = TypeVar("TConfigModel", bound=BaseModel)
-LOCAL_RESUME_PROFILE = "resume_profile.local.yaml"
 PIPELINE_DATA_FOLDERS = {
     "bronze_dir": "bronze",
     "silver_dir": "silver",
@@ -120,38 +118,6 @@ class ProcessingConfig(BaseModel):
     strict_validation: bool = True
 
 
-class CandidateProfileSettings(BaseModel):
-    """Local candidate-profile settings."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    default_profile_id: str = Field(
-        default="profile-default",
-        min_length=1,
-        max_length=64,
-        pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$",
-    )
-
-
-class ResumeIngestionConfig(BaseModel):
-    """Security limits and text-quality thresholds for resume ingestion."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    max_file_size_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
-    max_pdf_pages: int = Field(default=20, ge=1, le=500)
-    max_docx_entries: int = Field(default=500, ge=1, le=5000)
-    max_docx_uncompressed_bytes: int = Field(default=25 * 1024 * 1024, ge=1)
-    max_docx_compression_ratio: float = Field(default=100.0, ge=1)
-    max_extracted_characters: int = Field(default=100_000, ge=1)
-    minimum_characters: int = Field(default=200, ge=1)
-    minimum_words: int = Field(default=40, ge=1)
-    minimum_alphanumeric_ratio: float = Field(default=0.45, ge=0, le=1)
-    maximum_replacement_ratio: float = Field(default=0.01, ge=0, le=1)
-    maximum_repeated_line_ratio: float = Field(default=0.2, ge=0, le=1)
-    minimum_quality_score: float = Field(default=0.75, ge=0, le=1)
-
-
 class SettingsConfig(BaseModel):
     """Validated contents of settings.yaml."""
 
@@ -164,8 +130,6 @@ class SettingsConfig(BaseModel):
     logging: LoggingLevelConfig
     scraping: ScrapingConfig
     processing: ProcessingConfig
-    candidate_profile: CandidateProfileSettings = Field(default_factory=CandidateProfileSettings)
-    resume_ingestion: ResumeIngestionConfig = Field(default_factory=ResumeIngestionConfig)
 
 
 class SourceAccessPolicy(StrEnum):
@@ -297,144 +261,6 @@ class SkillsConfig(BaseModel):
         return self
 
 
-class ResumeRelevanceWeights(BaseModel):
-    """Relative contribution of each resume relevance signal."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    skills: float = Field(default=45, ge=0)
-    title: float = Field(default=30, ge=0)
-    experience: float = Field(default=15, ge=0)
-    location: float = Field(default=10, ge=0)
-
-    @model_validator(mode="after")
-    def validate_positive_total(self) -> ResumeRelevanceWeights:
-        """Require at least one relevance signal to carry weight."""
-        if self.skills + self.title + self.experience + self.location <= 0:
-            raise ValueError("resume relevance weights must have a positive total")
-        return self
-
-
-class ResumeRelevanceScoring(BaseModel):
-    """Configurable signal strengths and match-band policy."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    core_skills: list[str] = Field(default_factory=list)
-    core_skill_weight: float = Field(default=1.0, ge=0, le=1)
-    supporting_skill_weight: float = Field(default=0.6, ge=0, le=1)
-    explicit_skill_evidence: float = Field(default=1.0, ge=0, le=1)
-    inferred_skill_evidence: float = Field(default=0.7, ge=0, le=1)
-    phrase_title_signal: float = Field(default=0.9, ge=0, le=1)
-    fuzzy_title_max_signal: float = Field(default=0.6, ge=0, le=1)
-    seniority_signals: dict[str, float] = Field(
-        default_factory=lambda: {
-            "entry": 1.0,
-            "mid": 1.0,
-            "unknown": 0.4,
-            "senior": 0.25,
-            "staff": 0.05,
-            "manager": 0.05,
-            "director": 0.05,
-            "executive": 0.05,
-        }
-    )
-    maximum_preferred_experience_years: float = Field(default=4, ge=0)
-    near_experience_signal: float = Field(default=0.5, ge=0, le=1)
-    excessive_experience_signal: float = Field(default=0.1, ge=0, le=1)
-    allow_relocation: bool = False
-    hybrid_non_home_signal: float = Field(default=0.3, ge=0, le=1)
-    unknown_location_signal: float = Field(default=0.2, ge=0, le=1)
-    relocation_location_signal: float = Field(default=0.4, ge=0, le=1)
-    non_home_onsite_score_cap: float = Field(default=79, ge=0, le=100)
-    avoided_title_score_cap: float = Field(default=39, ge=0, le=100)
-    non_preferred_employment_score_cap: float | None = Field(default=None, ge=0, le=100)
-    strong_match_threshold: float = Field(default=80, ge=0, le=100)
-    moderate_match_threshold: float = Field(default=60, ge=0, le=100)
-
-    @model_validator(mode="after")
-    def validate_scoring_policy(self) -> ResumeRelevanceScoring:
-        """Require coherent bands and bounded seniority signal values."""
-        if self.moderate_match_threshold >= self.strong_match_threshold:
-            raise ValueError("moderate threshold must be below strong threshold")
-        invalid = {
-            name: value for name, value in self.seniority_signals.items() if value < 0 or value > 1
-        }
-        if invalid:
-            raise ValueError("seniority signal values must be between zero and one")
-        return self
-
-
-class HomeBase(BaseModel):
-    """A place the candidate can commute from, with nearby places and rough distances."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(..., min_length=1)
-    max_miles: float = Field(default=40, gt=0)
-    region_terms: list[str] = Field(
-        default_factory=list,
-        description="State names or codes; when set, one must appear too (avoids 'Wellington, NZ')",
-    )
-    places: dict[str, float] = Field(
-        ..., min_length=1, description="Place name as it appears in postings -> approx. miles"
-    )
-
-    @field_validator("places")
-    @classmethod
-    def validate_places(cls, value: dict[str, float]) -> dict[str, float]:
-        """Reject blank names and negative distances."""
-        if any(not name.strip() or miles < 0 for name, miles in value.items()):
-            raise ValueError("home base places need a name and a non-negative distance")
-        return value
-
-
-class TitleTier(BaseModel):
-    """A priority tier of role keywords; its signal scales the title score."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(..., min_length=1)
-    signal: float = Field(..., ge=0, le=1)
-    keywords: list[str] = Field(..., min_length=1)
-
-
-class ResumeProfileConfig(BaseModel):
-    """Auditable, job-relevant profile used to rank canonical postings.
-
-    Resume content (skills, experience) comes from the approved active resume when
-    ``resume_source`` is ``approved_resume`` and one exists; the lists here are the
-    fallback. Titles, locations, employment, and weights are preferences and stay here.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    profile_name: str = Field(..., min_length=1)
-    resume_source: Literal["approved_resume", "config"] = "approved_resume"
-    target_titles: list[str] = Field(..., min_length=1)
-    target_families: list[str] = Field(default_factory=list)
-    target_seniority: list[str] = Field(default_factory=list)
-    title_tiers: list[TitleTier] = Field(default_factory=list)
-    avoid_title_keywords: list[str] = Field(default_factory=list)
-    preferred_employment_types: list[str] = Field(default_factory=list)
-    skills: list[str] = Field(..., min_length=1)
-    desired_skill_matches: int = Field(default=4, ge=1)
-    home_regions: list[str] = Field(default_factory=list)
-    home_bases: list[HomeBase] = Field(default_factory=list)
-    remote_accessible: bool = True
-    weights: ResumeRelevanceWeights = Field(default_factory=ResumeRelevanceWeights)
-    scoring: ResumeRelevanceScoring = Field(default_factory=ResumeRelevanceScoring)
-
-    @model_validator(mode="after")
-    def validate_core_skills(self) -> ResumeProfileConfig:
-        """Require every weighted core skill to exist in the profile taxonomy."""
-        skills = {skill.casefold() for skill in self.skills}
-        missing = [skill for skill in self.scoring.core_skills if skill.casefold() not in skills]
-        if missing:
-            raise ValueError(f"core skills must be profile skills: {missing}")
-        return self
-
-
 class CandidateQueryConfig(BaseModel):
     """One role-focused search in the collection profile."""
 
@@ -506,105 +332,6 @@ class BayesianSkillSharesConfig(BaseModel):
     max_prior_strength: float = Field(default=1000, gt=0)
 
 
-class RelevanceTauPriorConfig(BaseModel):
-    """LogNormal prior on how sharply the relevance score separates kept from archived."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    median: float = Field(default=4.0, gt=0)
-    sigma: float = Field(default=0.75, gt=0)
-
-
-class RelevanceSensitivityConfig(BaseModel):
-    """Extra fits of the learned-weights model reported beside the main one."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    without_sync: bool = True
-    prior_strengths: list[float] = Field(default_factory=lambda: [20.0, 80.0])
-
-    @model_validator(mode="after")
-    def _positive(self) -> RelevanceSensitivityConfig:
-        if any(value <= 0 for value in self.prior_strengths):
-            raise ValueError("sensitivity prior strengths must be positive")
-        return self
-
-
-class RelevanceSamplerConfig(BaseModel):
-    """NUTS settings for every B3 fit."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: Literal["nutpie", "pymc"] = "nutpie"
-    chains: int = Field(default=4, ge=2, le=16)
-    tune: int = Field(default=1000, ge=100)
-    draws: int = Field(default=1000, ge=100)
-    target_accept: float = Field(default=0.95, gt=0.5, lt=1)
-    seed: int = Field(default=1, ge=0)
-
-
-class RelevanceRecommendConfig(BaseModel):
-    """When B3 says a weight should move rather than stay."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    direction_probability: float = Field(default=0.9, gt=0.5, lt=1)
-    elpd_se_multiple: float = Field(default=2.0, ge=0)
-    # Width (in weight points out of 100) the 90% intervals should shrink to.
-    target_interval_points: float = Field(default=10.0, gt=0, le=100)
-
-
-type RelevanceModelName = Literal[
-    "baseline", "current_score", "learned_weights", "weights_plus_fit"
-]
-RELEVANCE_MODELS: tuple[RelevanceModelName, ...] = (
-    "baseline",
-    "current_score",
-    "learned_weights",
-    "weights_plus_fit",
-)
-
-
-class BayesianRelevanceWeightsConfig(BaseModel):
-    """B3: relevance weights learned from tracking decisions (Bayesian logistic regression)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool = True
-    version: str = Field(default="1.0.0", min_length=1)
-    prior_strength: float = Field(default=40.0, gt=0)
-    tau_prior: RelevanceTauPriorConfig = Field(default_factory=RelevanceTauPriorConfig)
-    intercept_sigma: float = Field(default=1.5, gt=0)
-    fit_coefficient_sigma: float = Field(default=1.5, gt=0)
-    models: list[RelevanceModelName] = Field(default_factory=lambda: list(RELEVANCE_MODELS))
-    include_sync_rows: bool = True
-    sensitivity: RelevanceSensitivityConfig = Field(default_factory=RelevanceSensitivityConfig)
-    sampler: RelevanceSamplerConfig = Field(default_factory=RelevanceSamplerConfig)
-    recommend: RelevanceRecommendConfig = Field(default_factory=RelevanceRecommendConfig)
-    calibration_bins: int = Field(default=4, ge=2, le=20)
-    max_exact_refits: int = Field(default=10, ge=0, le=100)
-    pareto_k_threshold: float = Field(default=0.7, gt=0, le=1)
-
-    @model_validator(mode="after")
-    def _models(self) -> BayesianRelevanceWeightsConfig:
-        if "learned_weights" not in self.models:
-            raise ValueError("relevance_weights.models must include learned_weights")
-        if len(set(self.models)) != len(self.models):
-            raise ValueError("relevance_weights.models must not repeat a model")
-        return self
-
-
-class ComparisonWeights(BaseModel):
-    """Relative weight of each application-comparison dimension."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    requirements: float = Field(default=0.45, ge=0)
-    keywords: float = Field(default=0.30, ge=0)
-    seniority: float = Field(default=0.15, ge=0)
-    domain: float = Field(default=0.10, ge=0)
-
-
 class RequirementsConcept(BaseModel):
     """A broad ability postings name in plain words ("cloud infrastructure")."""
 
@@ -613,15 +340,6 @@ class RequirementsConcept(BaseModel):
     label: str = Field(min_length=1)
     posting: list[str] = Field(min_length=1)
     not_with: list[str] = Field(default_factory=list)
-
-
-class ComparisonConcept(BaseModel):
-    """Resume evidence for a concept defined in requirements.yaml."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    resume: list[str] = Field(default_factory=list)
-    fields: list[str] = Field(default_factory=list)
 
 
 class RequirementsGraduationConfig(BaseModel):
@@ -671,125 +389,6 @@ class RequirementsBoilerplateConfig(BaseModel):
         return self
 
 
-class ComparisonLeadershipConfig(BaseModel):
-    """Years lines that ask for leadership count only the resume roles that show it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool = False
-    line_patterns: list[str] = Field(default_factory=list)
-    evidence_patterns: list[str] = Field(default_factory=list)
-    manager_line_patterns: list[str] = Field(default_factory=list)
-    manager_title_patterns: list[str] = Field(default_factory=list)
-    skill_line_patterns: list[str] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def _patterns_compile(self) -> ComparisonLeadershipConfig:
-        for pattern in [
-            *self.line_patterns,
-            *self.skill_line_patterns,
-            *self.evidence_patterns,
-            *self.manager_line_patterns,
-            *self.manager_title_patterns,
-        ]:
-            try:
-                re.compile(pattern)
-            except re.error as exc:
-                raise ValueError(f"invalid leadership pattern {pattern!r}: {exc}") from exc
-        return self
-
-
-class ComparisonLineYearsConfig(BaseModel):
-    """How far short of a skill or concept line's years the resume may fall."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    missing_below_share: float = Field(default=0.0, ge=0, le=1)
-
-
-class ComparisonYearsSubjectConfig(BaseModel):
-    """Years lines that name a job count only the resume roles that show it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool = False
-    role_patterns: list[str] = Field(default_factory=list)
-    generic_terms: list[str] = Field(default_factory=list)
-    min_shared_terms: int = Field(default=2, ge=1, le=5)
-
-    @model_validator(mode="after")
-    def _patterns_compile(self) -> ComparisonYearsSubjectConfig:
-        for pattern in self.role_patterns:
-            try:
-                re.compile(pattern)
-            except re.error as exc:
-                raise ValueError(f"invalid role pattern {pattern!r}: {exc}") from exc
-        return self
-
-
-class ComparisonDegreeFieldsConfig(BaseModel):
-    """Credit for a degree at the right level in a field the resume does not show."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    unrelated_credit: float = Field(default=0.5, ge=0, le=1)
-    broad_fields: list[str] = Field(default_factory=list)
-    broad_credit: float = Field(default=0.5, ge=0, le=1)
-    technical_terms: list[str] = Field(default_factory=list)
-    technical_groups: list[str] = Field(default_factory=list)
-
-
-class ComparisonConfig(BaseModel):
-    """Validated contents of comparison.yaml (Phase 6.3 application comparison)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    version: str = Field(default="1.0.0", min_length=1)
-    weights: ComparisonWeights = Field(default_factory=ComparisonWeights)
-    preferred_weight: float = Field(default=0.5, ge=0, le=1)
-    text_requirement_weight: float = Field(default=0.5, ge=0, le=1)
-    text_match_threshold: float = Field(default=0.6, gt=0, le=1)
-    evidence_prior_weight: float = Field(default=2.0, ge=0)
-    strong_threshold: float = Field(default=75, ge=0, le=100)
-    moderate_threshold: float = Field(default=55, ge=0, le=100)
-    seniority_scores: dict[str, float] = Field(
-        default_factory=lambda: {
-            "entry": 1.0,
-            "mid": 1.0,
-            "unknown": 0.8,
-            "senior": 0.4,
-            "staff": 0.1,
-            "manager": 0.1,
-            "director": 0.05,
-            "executive": 0.05,
-        }
-    )
-    domains: dict[str, list[str]] = Field(default_factory=dict)
-    domain_minimum_hits: int = Field(default=2, ge=1)
-    concepts: dict[str, ComparisonConcept] = Field(default_factory=dict)
-    comparable_credit: float = Field(default=0.6, ge=0, le=1)
-    years_subject: ComparisonYearsSubjectConfig = Field(
-        default_factory=ComparisonYearsSubjectConfig
-    )
-    line_years: ComparisonLineYearsConfig = Field(default_factory=ComparisonLineYearsConfig)
-    leadership: ComparisonLeadershipConfig = Field(default_factory=ComparisonLeadershipConfig)
-    degree_fields: ComparisonDegreeFieldsConfig = Field(
-        default_factory=ComparisonDegreeFieldsConfig
-    )
-
-    def check_against(self, requirements: RequirementsConfig) -> None:
-        """Raise when resume evidence names a concept or field group requirements lack."""
-        unknown_concepts = set(self.concepts) - set(requirements.concepts)
-        if unknown_concepts:
-            raise ValueError(
-                f"comparison concepts not in requirements.yaml: {sorted(unknown_concepts)}"
-            )
-        for name, concept in self.concepts.items():
-            unknown = set(concept.fields) - set(requirements.fields_of_study)
-            if unknown:
-                raise ValueError(f"concept {name!r} names unknown field groups: {sorted(unknown)}")
-
-
 class RequirementsConfig(BaseModel):
     """Validated contents of requirements.yaml: finding and classifying requirement lines."""
 
@@ -807,51 +406,8 @@ class RequirementsConfig(BaseModel):
     synonyms: list[list[str]] = Field(default_factory=list)
 
 
-class LabelOrphanAlertConfig(BaseModel):
-    """When the Labels tab warns that labels no longer match the latest comparison."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    alert_count: int = Field(default=10, ge=1)
-    alert_share: float | None = Field(default=0.1, gt=0, le=1)
-    share_minimum_labels: int = Field(default=20, ge=1)
-
-
-class LabelQueueConfig(BaseModel):
-    """How many randomly sampled lines the review queue asks for in each group."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    target_per_group: int = Field(default=10, ge=1, le=500)
-    exclude_kinds: list[str] = Field(default_factory=lambda: ["trait"])
-    seed: int = Field(default=1, ge=0)
-
-
-class LabelTrackingProgressConfig(BaseModel):
-    """Which tracking decisions count as preference labels, and how many each model needs."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    positive_statuses: list[str] = Field(
-        default_factory=lambda: ["reviewing", "saved", "applied", "interviewing", "offer"]
-    )
-    negative_statuses: list[str] = Field(default_factory=lambda: ["archived"])
-    simulator_minimum: int = Field(default=10, ge=1)
-    simulator_minimum_each: int = Field(default=3, ge=1)
-    b3_minimum: int = Field(default=30, ge=1)
-    b3_target: int = Field(default=50, ge=1)
-
-    @model_validator(mode="after")
-    def _ordered(self) -> LabelTrackingProgressConfig:
-        if self.b3_target < self.b3_minimum:
-            raise ValueError("b3_target must be at least b3_minimum")
-        if set(self.positive_statuses) & set(self.negative_statuses):
-            raise ValueError("a status cannot be both positive and negative")
-        return self
-
-
 class LabelScorecardConfig(BaseModel):
-    """How the Scorecard turns labels into agreement estimates (Phase 7.2)."""
+    """How labeled samples become agreement estimates (``labeling.agreement``, Phase 7)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -869,30 +425,6 @@ class LabelScorecardConfig(BaseModel):
         return self
 
 
-class LabelsConfig(BaseModel):
-    """Validated contents of labels.yaml (Labels tab: review and monitor owner labels)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    version: str = Field(default="1.0.0", min_length=1)
-    orphans: LabelOrphanAlertConfig = Field(default_factory=LabelOrphanAlertConfig)
-    queue: LabelQueueConfig = Field(default_factory=LabelQueueConfig)
-    tracking: LabelTrackingProgressConfig = Field(default_factory=LabelTrackingProgressConfig)
-    scorecard: LabelScorecardConfig = Field(default_factory=LabelScorecardConfig)
-    recent_events: int = Field(default=200, ge=10, le=5000)
-
-
-class PriorityConfig(BaseModel):
-    """How the dashboard's Priority sort blends relevance with 6.3 application fit."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    # Share of the fit score in the blend: priority = (1 - w) * relevance + w * fit.
-    fit_weight: float = Field(default=0.3, ge=0, le=1)
-    # Keep a capped relevance score (avoided title, non-home onsite) capped in the blend.
-    respect_score_caps: bool = True
-
-
 class FeedConfig(BaseModel):
     """Validated contents of feed.yaml: the versioned posting feed for job-search-agent."""
 
@@ -907,15 +439,6 @@ class FeedConfig(BaseModel):
     requirement_lines_limit: int = Field(default=40, ge=1, le=200)
 
 
-class RankingConfig(BaseModel):
-    """Validated contents of ranking.yaml (dashboard ranking views, read time only)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    version: str = Field(default="1.0.0", min_length=1)
-    priority: PriorityConfig = Field(default_factory=PriorityConfig)
-
-
 class BayesianConfig(BaseModel):
     """Validated contents of bayesian.yaml (Phase 8)."""
 
@@ -926,9 +449,6 @@ class BayesianConfig(BaseModel):
     diagnostics: BayesianDiagnosticsConfig = Field(default_factory=BayesianDiagnosticsConfig)
     quality_gate: BayesianQualityGateConfig = Field(default_factory=BayesianQualityGateConfig)
     skill_shares: BayesianSkillSharesConfig = Field(default_factory=BayesianSkillSharesConfig)
-    relevance_weights: BayesianRelevanceWeightsConfig = Field(
-        default_factory=BayesianRelevanceWeightsConfig
-    )
 
 
 class DataQualityConfig(BaseModel):
@@ -1473,13 +993,9 @@ class Config:
         self._settings: SettingsConfig | None = None
         self._sources: SourcesConfig | None = None
         self._skills: SkillsConfig | None = None
-        self._resume_profile: ResumeProfileConfig | None = None
         self._data_quality: DataQualityConfig | None = None
         self._bayesian: BayesianConfig | None = None
-        self._comparison: ComparisonConfig | None = None
         self._requirements: RequirementsConfig | None = None
-        self._labels: LabelsConfig | None = None
-        self._ranking: RankingConfig | None = None
         self._feed: FeedConfig | None = None
         self._lifecycle: LifecycleConfig | None = None
         self._companies: GenericYamlConfig | None = None
@@ -1527,43 +1043,6 @@ class Config:
         return self._skills
 
     @property
-    def resume_profile(self) -> ResumeProfileConfig:
-        """Return the job-relevant profile used for resume relevance scoring."""
-        if self._resume_profile is None:
-            filename = self.resume_profile_filename
-            self._resume_profile = self._validate(
-                ResumeProfileConfig, self._read_yaml(filename), filename
-            )
-        return self._resume_profile
-
-    @property
-    def resume_profile_filename(self) -> str:
-        """Return ``resume_profile.local.yaml`` when present, else the committed template.
-
-        The local file holds personal job-search preferences and is never committed.
-        Setting ``JMIP_IGNORE_LOCAL_CONFIG=1`` (the test suite does) forces the template.
-        """
-        ignore = os.getenv("JMIP_IGNORE_LOCAL_CONFIG", "").strip().casefold()
-        local = self._config_dir / LOCAL_RESUME_PROFILE
-        if ignore not in {"1", "true", "yes"} and local.is_file():
-            return LOCAL_RESUME_PROFILE
-        return "resume_profile.yaml"
-
-    @property
-    def comparison(self) -> ComparisonConfig:
-        """Return application-comparison settings (defaults when the file is absent)."""
-        if self._comparison is None:
-            path = self._config_dir / "comparison.yaml"
-            data = self._read_yaml("comparison.yaml") if path.exists() else {}
-            comparison = self._validate(ComparisonConfig, data, "comparison.yaml")
-            try:
-                comparison.check_against(self.requirements)
-            except ValueError as exc:
-                raise ConfigError(f"Invalid configuration in comparison.yaml: {exc}") from exc
-            self._comparison = comparison
-        return self._comparison
-
-    @property
     def requirements(self) -> RequirementsConfig:
         """Return requirement-line settings (defaults when the file is absent)."""
         if self._requirements is None:
@@ -1571,24 +1050,6 @@ class Config:
             data = self._read_yaml("requirements.yaml") if path.exists() else {}
             self._requirements = self._validate(RequirementsConfig, data, "requirements.yaml")
         return self._requirements
-
-    @property
-    def labels(self) -> LabelsConfig:
-        """Return Labels tab settings (defaults when the file is absent)."""
-        if self._labels is None:
-            path = self._config_dir / "labels.yaml"
-            data = self._read_yaml("labels.yaml") if path.exists() else {}
-            self._labels = self._validate(LabelsConfig, data, "labels.yaml")
-        return self._labels
-
-    @property
-    def ranking(self) -> RankingConfig:
-        """Return dashboard ranking settings (defaults when the file is absent)."""
-        if self._ranking is None:
-            path = self._config_dir / "ranking.yaml"
-            data = self._read_yaml("ranking.yaml") if path.exists() else {}
-            self._ranking = self._validate(RankingConfig, data, "ranking.yaml")
-        return self._ranking
 
     @property
     def feed(self) -> FeedConfig:
@@ -1756,13 +1217,9 @@ class Config:
         self._settings = None
         self._sources = None
         self._skills = None
-        self._resume_profile = None
         self._data_quality = None
         self._bayesian = None
-        self._comparison = None
         self._requirements = None
-        self._labels = None
-        self._ranking = None
         self._feed = None
         self._lifecycle = None
         self._companies = None

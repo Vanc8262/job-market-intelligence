@@ -11,7 +11,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TYPED_PACKAGES = [
     "analytics",
     "bayesian",
-    "comparison",
     "dashboard",
     "enrichment",
     "extractors",
@@ -19,7 +18,6 @@ TYPED_PACKAGES = [
     "models",
     "pipeline",
     "processors",
-    "profiles",
     "storage",
     "utils",
 ]

@@ -99,15 +99,6 @@ def test_config_loads_settings_and_sources() -> None:
     assert config.sources.sources["successfactors"].access_policy == SourceAccessPolicy.PARTNER_API
     assert "programming_languages" in config.skills.categories
     assert config.skills.aliases["Go"] == ["Golang"]
-    assert "Data Scientist" in config.resume_profile.target_titles
-    assert config.resume_profile.weights.model_dump() == {
-        "skills": 35.0,
-        "title": 30.0,
-        "experience": 20.0,
-        "location": 15.0,
-    }
-    assert config.resume_profile.scoring.allow_relocation is False
-    assert config.resume_profile.scoring.strong_match_threshold == 80
     assert config.collection.per_target_limit.queried == 50
     assert len(config.collection.queries) == 9
     assert config.data_quality.thresholds.valid_title_coverage == 0.99
