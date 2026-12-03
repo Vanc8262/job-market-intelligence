@@ -13,7 +13,7 @@ from pipeline import BronzeToSilverRunner, CandidateCollectionRunner
 from storage import BronzeStorage, GoldStorage, SilverStorage
 from tests.support.targets import COHORT_FIELDS
 from utils.checkpoint import CheckpointManager
-from utils.config import Config, ExtractorTargetsConfig
+from utils.config import Config, ExtractorTargetsConfig, LocalCollectionConfig
 
 
 def lever_job(job_id: str) -> dict[str, object]:
@@ -282,11 +282,22 @@ def watch_registry(
     public: list[dict[str, object]],
     watch_targets: list[dict[str, object]],
     monkeypatch: pytest.MonkeyPatch,
+    local_sources: list[str] | None = None,
 ) -> ExtractorRegistry:
-    """Return a registry over the shared config with a synthetic watchlist; no throttling."""
+    """Return a registry over the shared config with a synthetic watchlist; no throttling.
+
+    Nothing is local unless ``local_sources`` says so, so the watchlist budget tests keep
+    exercising watchlist-only Workday targets in the GitHub run.
+    """
     from utils.config import parse_watchlist
 
+    config = Config()
+    collection = config.collection.model_copy(
+        update={"local_collection": LocalCollectionConfig(sources=local_sources or [])}
+    )
+    monkeypatch.setattr(config, "_collection", collection)
     registry = ExtractorRegistry(
+        config=config,
         targets=ExtractorTargetsConfig.model_validate(
             {"targets": [{**COHORT_FIELDS, **target} for target in public]}
         ),
@@ -1135,3 +1146,129 @@ def test_quality_gate_crash_still_builds_the_feed_and_fails_the_run(
     out = capsys.readouterr().out
     assert '"quality gate: RuntimeError"' in out
     assert "secret/path" not in out
+
+
+# Local targets: watchlist-only boards of local_collection.sources (design 2026-12-03).
+
+
+class LocalMixBoards(WorkdayBoards):
+    """Workday boards plus an empty Greenhouse board; records every host that was asked."""
+
+    def __init__(self) -> None:
+        super().__init__({"Software Engineer": ["R-1"]})
+        self.hosts: set[str] = set()
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.hosts.add(request.url.host)
+        if request.url.host == "boards-api.greenhouse.io":
+            return httpx.Response(200, json={"jobs": []})
+        return super().handler(request)
+
+
+def github_run(
+    tmp_path: Path, registry: ExtractorRegistry, boards: LocalMixBoards, **kwargs: object
+) -> dict[str, object]:
+    runner = CandidateCollectionRunner(registry, gold_storage=GoldStorage(tmp_path / "gold"))
+    result = runner.run(
+        client=httpx.Client(transport=httpx.MockTransport(boards.handler)),
+        run_id="local-test",
+        **kwargs,  # type: ignore[arg-type]
+    )
+    return result.summary()
+
+
+def local_mix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[ExtractorRegistry, LocalMixBoards]:
+    registry = watch_registry(
+        tmp_path,
+        [workday_target("example-public-workday", "examplepublic")],
+        [
+            workday_target(WATCH_NAME, WATCH_TENANT),
+            {
+                "name": "example-watch-greenhouse",
+                "source": "greenhouse",
+                "company_name": "Example Co",
+                "board_token": "examplewatchgh",
+            },
+        ],
+        monkeypatch,
+        local_sources=["workday"],
+    )
+    return registry, LocalMixBoards()
+
+
+def test_github_run_skips_local_targets_and_lists_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = local_mix(tmp_path, monkeypatch)
+    assert registry.is_local(WATCH_NAME)
+    assert not registry.is_local("example-watch-greenhouse")
+    assert not registry.is_local("example-public-workday")
+    summary = github_run(tmp_path, registry, boards)
+
+    assert summary["local_targets"] == [registry.log_name(WATCH_NAME)]
+    assert str(summary["local_targets"][0]).startswith("watchlist#")  # type: ignore[index]
+    assert WATCH_NAME not in json.dumps(summary["local_targets"])
+    assert sorted(by_target(summary)) == [
+        "example-public-workday",
+        "example-watch-greenhouse",
+    ]
+    assert "examplepublic.wd1.myworkdayjobs.com" in boards.hosts
+    assert "boards-api.greenhouse.io" in boards.hosts
+    assert f"{WATCH_TENANT}.wd1.myworkdayjobs.com" not in boards.hosts
+    assert summary["targets_attempted"] == 2
+    assert summary["targets_failed"] == 0
+    assert summary["budget_skipped_targets"] == []
+    health = GoldStorage(tmp_path / "gold").load("collection/board_health")
+    assert registry.log_name(WATCH_NAME) not in json.dumps(health)
+    assert WATCH_NAME not in health
+
+
+def test_local_targets_named_with_target_are_left_out_not_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = local_mix(tmp_path, monkeypatch)
+    summary = github_run(
+        tmp_path,
+        registry,
+        boards,
+        target_names=[WATCH_NAME, "example-public-workday"],
+    )
+
+    assert list(by_target(summary)) == ["example-public-workday"]
+    assert summary["local_targets"] == [registry.log_name(WATCH_NAME)]
+    assert f"{WATCH_TENANT}.wd1.myworkdayjobs.com" not in boards.hosts
+
+
+def test_empty_local_sources_make_nothing_local(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, boards = local_mix(tmp_path, monkeypatch)
+    collection = registry.config.collection.model_copy(
+        update={"local_collection": LocalCollectionConfig(sources=[])}
+    )
+    monkeypatch.setattr(registry.config, "_collection", collection)
+    assert not registry.is_local(WATCH_NAME)
+    summary = github_run(tmp_path, registry, boards)
+
+    assert summary["local_targets"] == []
+    assert len(by_target(summary)) == 3
+    assert f"{WATCH_TENANT}.wd1.myworkdayjobs.com" in boards.hosts
+
+
+def test_local_collection_config_defaults_and_rejects_unknown_keys() -> None:
+    from utils.config import CollectionConfig, ConfigError, validate_collection_sources
+
+    config = Config()
+    assert config.collection.local_collection.sources == ["workday"]
+    data = config.collection.model_dump()
+    del data["local_collection"]
+    assert CollectionConfig.model_validate(data).local_collection.sources == []
+    with pytest.raises(ValueError):
+        CollectionConfig.model_validate({**data, "local_collection": {"unknown": 1}})
+    unknown = CollectionConfig.model_validate(
+        {**data, "local_collection": {"sources": ["nowhere"]}}
+    )
+    with pytest.raises(ConfigError, match="local_collection"):
+        validate_collection_sources(unknown, config.sources)

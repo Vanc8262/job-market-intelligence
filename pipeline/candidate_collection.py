@@ -265,6 +265,8 @@ class CandidateCollectionResult:
     output_paths: dict[str, Path] = field(default_factory=dict)
     # Targets board health holds disabled after this run (skipped now or disabled by it).
     disabled_targets: list[str] = field(default_factory=list)
+    # Log names of local targets this run left to the laptop run (never attempted here).
+    local_targets: list[str] = field(default_factory=list)
 
     @property
     def targets_attempted(self) -> int:
@@ -398,6 +400,7 @@ class CandidateCollectionResult:
             "targets_skipped_disabled": self.targets_skipped_disabled,
             "disabled_targets": self.disabled_targets,
             "budget_skipped_targets": self.budget_skipped_targets,
+            "local_targets": self.local_targets,
             "capped_targets": self.capped_targets,
             "search_attempts": self.search_attempts,
             "search_failures": self.search_failures,
@@ -444,8 +447,15 @@ class CandidateCollectionRunner:
         per_target_limit: int | None = None,
         client: httpx.Client | None = None,
         run_id: str | None = None,
+        local: bool = False,
     ) -> CandidateCollectionResult:
-        """Run selected profile queries with per-target union deduplication."""
+        """Run selected profile queries with per-target union deduplication.
+
+        Local targets (watchlist-only targets of ``local_collection.sources``) are collected
+        only by the local run; otherwise they are left out and listed under ``local_targets``.
+        """
+        if local:
+            raise NotImplementedError("Task 2")
         active_run_id = run_id or uuid4().hex
         started_at = datetime.now(UTC)
         run_started = self.clock()
@@ -453,7 +463,12 @@ class CandidateCollectionRunner:
         full_scope = {query.name for query in queries} == {
             query.name for query in self._selected_queries(None)
         }
-        targets = self._ordered_targets(self._selected_targets(target_names), started_at.date())
+        selected = self._selected_targets(target_names)
+        local_targets = sorted(
+            self.registry.log_name(name) for name in selected if self.registry.is_local(name)
+        )
+        selected = [name for name in selected if not self.registry.is_local(name)]
+        targets = self._ordered_targets(selected, started_at.date())
         queried_limit = per_target_limit or self.profile.per_target_limit.queried
         census_limit = per_target_limit or self.profile.per_target_limit.census
         limit = queried_limit
@@ -529,6 +544,7 @@ class CandidateCollectionRunner:
             query_names=[query.name for query in queries],
             outcomes=outcomes,
             disabled_targets=health.disabled_targets(targets),
+            local_targets=local_targets,
         )
         summary = result.summary()
         # ``latest`` keeps the per-reference evidence lifecycle reads; the archived run keeps
