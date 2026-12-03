@@ -38,9 +38,11 @@ from analytics.tracking_labels import (
     unlogged,
 )
 from comparison.runner import load_results
-from dashboard.app import DEFAULT_TRACKING_PATH, configured_gold_root, load_opportunities_mart
+from dashboard.app import configured_gold_root, load_opportunities_mart
 from models.application_tracking import ApplicationTrackingState
 from utils.config import Config
+
+DEFAULT_TRACKING_PATH = PROJECT_ROOT / "data" / "application_tracking" / "state.json"
 
 
 def build_parser() -> argparse.ArgumentParser:

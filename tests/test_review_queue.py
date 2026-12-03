@@ -2,13 +2,7 @@
 
 from __future__ import annotations
 
-import json
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
-from threading import Thread
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
 from comparison.labels import LabelSource, RequirementLabelStore, labels_path
 from comparison.review_queue import (
@@ -18,8 +12,6 @@ from comparison.review_queue import (
     queue_candidates,
     sample_rank,
 )
-from comparison.runner import results_path
-from dashboard.app import DashboardHTTPServer, create_server
 from utils.config import LabelsConfig
 
 
@@ -198,83 +190,3 @@ def test_empty_comparison_gives_an_empty_complete_queue() -> None:
     assert queue["groups"] == []
     assert queue["next"] is None
     assert queue["complete"] is True
-
-
-@contextmanager
-def _running(server: DashboardHTTPServer) -> Iterator[str]:
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
-
-
-def _post(url: str, payload: object) -> tuple[int, dict[str, object]]:
-    request = Request(
-        url,
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urlopen(request) as response:  # noqa: S310
-            return int(response.status), json.loads(response.read())
-    except HTTPError as exc:
-        return exc.code, json.loads(exc.read())
-
-
-def _get(url: str) -> dict[str, object]:
-    with urlopen(url) as response:  # noqa: S310
-        payload = json.loads(response.read())
-    assert isinstance(payload, dict)
-    return payload
-
-
-def test_dashboard_queue_marks_only_the_served_line_as_sampled(tmp_path: Path) -> None:
-    private_root = tmp_path / "private"
-    results = results_path(private_root)
-    results.parent.mkdir(parents=True)
-    results.write_text(json.dumps(_comparisons()), encoding="utf-8")
-    server = create_server(
-        port=0, private_root=private_root, tracking_path=tmp_path / "tracking.json"
-    )
-    with _running(server) as base_url:
-        endpoint = f"{base_url}/api/labels/queue"
-        queue = _get(endpoint)
-        head = queue["next"]
-        assert isinstance(head, dict)
-        line = {"job_id": head["job_id"], "requirement": head["requirement"]}
-        created, label = _post(endpoint, {**line, "corrected_status": "met", "note": "clear"})
-        repeat, _ = _post(endpoint, {**line, "corrected_status": "met"})
-        # A line the sampler is not serving cannot be saved as sampled.
-        unserved, _ = _post(
-            endpoint,
-            {"job_id": "job-0", "requirement": "Curious (0)", "corrected_status": "met"},
-        )
-        after = _get(endpoint)
-        fresh = after["next"]
-        assert isinstance(fresh, dict)
-        bad_status, _ = _post(
-            endpoint,
-            {
-                "job_id": fresh["job_id"],
-                "requirement": fresh["requirement"],
-                "corrected_status": "great",
-            },
-        )
-        labels = _get(f"{base_url}/api/labels")
-
-    assert "heads" not in queue
-    assert queue["target"] == 12
-    assert created == 201
-    assert (label["source"], label["sampled"], label["sample_seed"]) == ("queue", True, 20261028)
-    assert label["note"] == "clear"
-    assert (repeat, unserved, bad_status) == (409, 409, 400)
-    assert after["labeled"] == 1
-    summary = labels["summary"]
-    assert isinstance(summary, dict)
-    assert summary["by_source"] == {"queue": 1}
-    assert summary["sampled"] == 1

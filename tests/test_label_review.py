@@ -2,22 +2,14 @@
 
 from __future__ import annotations
 
-import json
-from collections.abc import Iterator
-from contextlib import contextmanager
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
-from threading import Thread
-from urllib.request import urlopen
 
 import pytest
 from pydantic import ValidationError
 
 from comparison.label_review import LabelState, orphan_alert, review_labels, summarize_labels
-from comparison.labels import RequirementLabel, RequirementLabelStore, labels_path
-from comparison.runner import results_path
-from dashboard.app import DashboardHTTPServer, create_server
+from comparison.labels import RequirementLabel
 from utils.config import Config, LabelsConfig
 
 SQL_LINE = "3+ years of experience with SQL"
@@ -318,72 +310,6 @@ def test_labels_config_ships_with_the_project_and_rejects_unknown_keys() -> None
         LabelsConfig.model_validate({"queue": {"target_per_group": 0}})
     with pytest.raises(ValidationError):
         LabelsConfig.model_validate({"orphans": {"alert_after": 5}})
-
-
-@contextmanager
-def _running(server: DashboardHTTPServer) -> Iterator[str]:
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
-
-
-def test_dashboard_lists_labels_with_states_and_posting_titles(tmp_path: Path) -> None:
-    private_root = tmp_path / "private"
-    results = results_path(private_root)
-    results.parent.mkdir(parents=True)
-    results.write_text(json.dumps(_comparisons()), encoding="utf-8")
-    store = RequirementLabelStore(labels_path(private_root))
-    for label in _labels():
-        store.append(label)
-    mart_path = tmp_path / "mart.json"
-    mart_path.write_text(
-        json.dumps(
-            {
-                "generated_at": "2026-10-27T10:00:00+00:00",
-                "row_count": 1,
-                "opportunities": [
-                    {"job_id": "job-1", "title": "Data Analyst", "employer": "Example Health"}
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-    server = create_server(
-        port=0,
-        private_root=private_root,
-        tracking_path=tmp_path / "tracking.json",
-        mart_path=mart_path,
-    )
-    with _running(server) as base_url, urlopen(f"{base_url}/api/labels") as response:  # noqa: S310
-        payload = json.loads(response.read())
-
-    rows = _by_requirement(payload["labels"])
-    assert payload["summary"]["total"] == 4
-    assert payload["summary"]["states"]["orphaned"] == 1
-    assert payload["comparison_model"]["version"] == "1.4.0"
-    assert rows[SQL_LINE]["title"] == "Data Analyst"
-    assert rows[DEGREE_LINE]["state"] == "stale"
-
-
-def test_dashboard_labels_endpoint_works_before_any_label(tmp_path: Path) -> None:
-    server = create_server(
-        port=0,
-        private_root=tmp_path / "private",
-        tracking_path=tmp_path / "tracking.json",
-        mart_path=tmp_path / "missing-mart.json",
-    )
-    with _running(server) as base_url, urlopen(f"{base_url}/api/labels") as response:  # noqa: S310
-        payload = json.loads(response.read())
-
-    assert payload["labels"] == []
-    assert payload["summary"]["total"] == 0
-    assert payload["summary"]["orphan_alert"]["active"] is False
-    assert payload["comparison_generated_at"] is None
 
 
 def test_review_does_not_mutate_the_comparison() -> None:

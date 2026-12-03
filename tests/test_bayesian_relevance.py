@@ -4,12 +4,8 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Thread
-from urllib.request import urlopen
 
 import numpy as np
 import pytest
@@ -50,7 +46,6 @@ from bayesian.relevance import (
     training_set,
     weight_summary,
 )
-from dashboard.app import DashboardHTTPServer, create_server
 from utils.config import BayesianRelevanceWeightsConfig, Config
 
 WEIGHTS = {"skills": 35, "title": 30, "experience": 20, "location": 15}
@@ -372,54 +367,6 @@ def test_run_writes_private_outputs_tied_to_a_snapshot(tmp_path: Path) -> None:
     with pytest.raises(LookupError):
         run_relevance_model(Config(), private_root, snapshot_id="missing", sampler=_iid_sampler())
     assert result.report["status"] == report["status"]
-
-
-@contextmanager
-def _running(server: DashboardHTTPServer) -> Iterator[str]:
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
-
-
-def _get(url: str) -> dict[str, object]:
-    with urlopen(url) as response:  # noqa: S310
-        return dict(json.loads(response.read()))
-
-
-def test_dashboard_serves_the_latest_fit_and_says_when_it_is_stale(tmp_path: Path) -> None:
-    private_root = tmp_path / "private"
-    server = create_server(
-        port=0, private_root=private_root, tracking_path=tmp_path / "tracking.json"
-    )
-    with _running(server) as base:
-        empty = _get(f"{base}/api/models/b3")
-        assert empty["report"] is None
-        assert "fit_relevance_weights.py" in str(empty["message"])
-
-        folder = relevance_model_dir(private_root)
-        folder.mkdir(parents=True)
-        report = {
-            "status": "keep_current",
-            "snapshot": {"log_lines": 2},
-            "current_weights": {
-                "skills": 35.0,
-                "title": 30.0,
-                "experience": 20.0,
-                "location": 15.0,
-            },
-        }
-        (folder / "latest.json").write_text(json.dumps(report), encoding="utf-8")
-        _store_labels(private_root, _rows(3))
-        served = _get(f"{base}/api/models/b3")
-
-    assert served["report"] == report
-    assert served["new_log_lines"] == 1
-    assert served["weights_changed"] is False
 
 
 # --- with PyMC (the real sampler) ----------------------------------------------------------

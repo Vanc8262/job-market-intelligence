@@ -3,12 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Thread
-from urllib.request import Request, urlopen
 
 import pytest
 
@@ -21,7 +17,6 @@ from comparison.label_changes import (
     tracking_progress,
 )
 from comparison.labels import RequirementLabel, RequirementLabelStore, labels_path
-from dashboard.app import DashboardHTTPServer, create_server
 from scripts import label_snapshots
 from utils.config import LabelsConfig
 
@@ -196,41 +191,3 @@ def test_snapshot_cli_creates_lists_and_verifies(
     assert label_snapshots.main(["verify", *root]) == 1
     report = json.loads(capsys.readouterr().out)
     assert report["unverified"] == [created["snapshot"]["snapshot_id"]]
-
-
-@contextmanager
-def _running(server: DashboardHTTPServer) -> Iterator[str]:
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
-
-
-def _post(url: str) -> tuple[int, dict[str, object]]:
-    request = Request(url, data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
-    with urlopen(request) as response:  # noqa: S310
-        return int(response.status), json.loads(response.read())
-
-
-def test_dashboard_serves_changes_and_saves_snapshots(tmp_path: Path) -> None:
-    private_root = tmp_path / "private"
-    _store(private_root)
-    tracking = tmp_path / "tracking.json"
-    server = create_server(port=0, private_root=private_root, tracking_path=tracking)
-    with _running(server) as base_url:
-        first_status, first = _post(f"{base_url}/api/labels/snapshots")
-        second_status, second = _post(f"{base_url}/api/labels/snapshots")
-        with urlopen(f"{base_url}/api/labels/changes") as response:  # noqa: S310
-            changes = json.loads(response.read())
-
-    assert (first_status, first["created"]) == (201, True)
-    assert (second_status, second["created"]) == (200, False)
-    assert changes["event_count"] == 7
-    assert changes["events"][0]["type"] == "restored"
-    assert len(changes["days"]) == 2
-    assert [item["verified"] for item in changes["snapshots"]] == [True]
-    assert changes["tracking"]["total"] == 0

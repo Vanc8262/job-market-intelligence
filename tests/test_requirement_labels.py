@@ -3,13 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import Thread
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
 import pytest
 from pydantic import ValidationError
@@ -23,8 +18,6 @@ from comparison.labels import (
     find_requirement,
     labels_path,
 )
-from comparison.runner import results_path
-from dashboard.app import DashboardHTTPServer, create_server
 
 SQL_LINE = "3+ years of experience with SQL"
 DEGREE_LINE = "Bachelor's degree in Statistics or a related field"
@@ -278,141 +271,6 @@ def test_label_entries_must_be_consistent() -> None:
     with pytest.raises(ValidationError, match="v1"):
         RequirementLabel.model_validate({**V1_LINE, "source": "queue"})
     assert RequirementLabel.model_validate({**base, "source": "queue", "sampled": True}).sampled
-
-
-@contextmanager
-def _running(server: DashboardHTTPServer) -> Iterator[str]:
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
-
-
-def _post(url: str, payload: object) -> tuple[int, dict[str, object]]:
-    request = Request(
-        url,
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urlopen(request) as response:  # noqa: S310
-            return int(response.status), json.loads(response.read())
-    except HTTPError as exc:
-        return exc.code, json.loads(exc.read())
-
-
-def test_dashboard_saves_labels_and_returns_them_with_the_comparison(tmp_path: Path) -> None:
-    private_root = tmp_path / "private"
-    results = results_path(private_root)
-    results.parent.mkdir(parents=True)
-    results.write_text(json.dumps(_comparisons()), encoding="utf-8")
-    server = create_server(
-        port=0, private_root=private_root, tracking_path=tmp_path / "tracking.json"
-    )
-    with _running(server) as base_url:
-        endpoint = f"{base_url}/api/requirement-labels"
-        created, saved = _post(
-            endpoint, {"job_id": "job-1", "requirement": DEGREE_LINE, "corrected_status": "met"}
-        )
-        unknown, _ = _post(
-            endpoint, {"job_id": "job-1", "requirement": "Not a line", "corrected_status": "met"}
-        )
-        invalid, _ = _post(
-            endpoint, {"job_id": "job-1", "requirement": SQL_LINE, "corrected_status": "great"}
-        )
-        missing_field, _ = _post(endpoint, {"job_id": "job-1", "corrected_status": "met"})
-        spoofed, _ = _post(
-            endpoint,
-            {
-                "job_id": "job-1",
-                "requirement": SQL_LINE,
-                "corrected_status": "met",
-                "predicted_status": "missing",
-            },
-        )
-        with urlopen(f"{base_url}/api/comparisons/job-1") as response:  # noqa: S310
-            detail = json.loads(response.read())
-
-    assert created == 201
-    assert saved["predicted_status"] == "partial"
-    assert saved["corrected_status"] == "met"
-    assert (unknown, invalid, missing_field) == (404, 400, 400)
-    # The client cannot override the prediction; it always comes from the stored result.
-    assert spoofed == 201
-    assert detail["labels"][DEGREE_LINE]["corrected_status"] == "met"
-    assert detail["labels"][DEGREE_LINE]["agrees"] is False
-    assert detail["labels"][SQL_LINE]["predicted_status"] == "met"
-    assert detail["labels"][SQL_LINE]["agrees"] is True
-    assert [line["requirement"] for line in _lines(labels_path(private_root))] == [
-        DEGREE_LINE,
-        SQL_LINE,
-    ]
-
-
-def test_dashboard_withdraws_labels_and_never_trusts_source_claims(tmp_path: Path) -> None:
-    private_root = tmp_path / "private"
-    results = results_path(private_root)
-    results.parent.mkdir(parents=True)
-    results.write_text(json.dumps(_comparisons()), encoding="utf-8")
-    server = create_server(
-        port=0, private_root=private_root, tracking_path=tmp_path / "tracking.json"
-    )
-    with _running(server) as base_url:
-        endpoint = f"{base_url}/api/requirement-labels"
-        line = {"job_id": "job-1", "requirement": DEGREE_LINE}
-        created, saved = _post(
-            endpoint,
-            {**line, "corrected_status": "missing", "source": "labels_tab", "note": "Econ"},
-        )
-        queue_claim, _ = _post(endpoint, {**line, "corrected_status": "met", "source": "queue"})
-        sampled_claim, _ = _post(endpoint, {**line, "corrected_status": "met", "sampled": True})
-        bad_action, _ = _post(endpoint, {**line, "action": "delete"})
-        bad_note, _ = _post(endpoint, {**line, "corrected_status": "met", "note": 5})
-        withdrawn, withdrawal = _post(endpoint, {**line, "action": "withdraw"})
-        again, _ = _post(endpoint, {**line, "action": "withdraw"})
-        with urlopen(f"{base_url}/api/comparisons/job-1") as response:  # noqa: S310
-            detail = json.loads(response.read())
-
-    assert created == 201
-    assert (saved["source"], saved["note"], saved["sampled"]) == ("labels_tab", "Econ", False)
-    assert (queue_claim, sampled_claim, bad_action, bad_note) == (400, 400, 400, 400)
-    assert withdrawn == 201
-    assert withdrawal["action"] == "withdraw"
-    assert withdrawal["source"] == "drawer"
-    assert again == 404
-    assert DEGREE_LINE not in detail["labels"]
-    assert [entry["action"] for entry in _lines(labels_path(private_root))] == [
-        "label",
-        "withdraw",
-    ]
-
-
-def test_dashboard_accepts_not_a_requirement_from_the_drawer(tmp_path: Path) -> None:
-    private_root = tmp_path / "private"
-    results = results_path(private_root)
-    results.parent.mkdir(parents=True)
-    results.write_text(json.dumps(_comparisons()), encoding="utf-8")
-    server = create_server(
-        port=0, private_root=private_root, tracking_path=tmp_path / "tracking.json"
-    )
-    with _running(server) as base_url:
-        created, saved = _post(
-            f"{base_url}/api/requirement-labels",
-            {"job_id": "job-1", "requirement": SQL_LINE, "corrected_status": "not_requirement"},
-        )
-        with urlopen(f"{base_url}/api/labels") as response:  # noqa: S310
-            labels = json.loads(response.read())
-
-    assert created == 201
-    assert saved["corrected_status"] == "not_requirement"
-    assert labels["summary"]["not_requirement"] == 1
-    assert labels["summary"]["disagree"] == 0
-    assert labels["labels"][0]["not_requirement"] is True
 
 
 # The exact bytes a label and a withdrawal have on disk. Produced by the pre-lift

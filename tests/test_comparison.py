@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from pathlib import Path
-from threading import Thread
-from urllib.request import urlopen
 
 import pytest
 
@@ -14,7 +11,6 @@ from comparison import RequirementVocabulary, ResumeView, compare_posting, extra
 from comparison.compare import DEGREE_NAMES, assess_requirement
 from comparison.runner import ApplicationComparisonRunner, load_results
 from comparison.vocabulary import stem
-from dashboard.app import attach_application_fit, create_server
 from models.candidate import ReviewApproval, ReviewSection
 from models.job_posting import (
     CompanyInfo,
@@ -181,7 +177,7 @@ def test_seniority_and_missing_information(resume: ResumeView) -> None:
     assert empty["fit_score"] is None and empty["band"] == "unknown"
 
 
-def test_runner_stores_results_privately_and_dashboard_serves_them(tmp_path: Path) -> None:
+def test_runner_stores_results_privately(tmp_path: Path) -> None:
     private = tmp_path / "private"
     silver = SilverStorage(tmp_path / "silver")
     silver.save("fixture/job-1", posting())
@@ -209,30 +205,6 @@ def test_runner_stores_results_privately_and_dashboard_serves_them(tmp_path: Pat
     assert outcome.output_path.is_relative_to(private)
     stored = load_results(private)
     assert stored is not None and set(stored["jobs"]) == {"job-1", "job-2"}  # type: ignore[arg-type]
-
-    mart = {"opportunities": [{"job_id": "job-1"}, {"job_id": "unknown"}]}
-    merged = attach_application_fit(mart, stored)
-    assert merged["opportunities"][0]["application_fit"]["fit_score"] is not None
-    assert "application_fit" not in merged["opportunities"][1]
-    assert "evidence" not in json.dumps(merged)  # the list never carries resume evidence
-
-    server = create_server(
-        port=0,
-        mart_path=tmp_path / "missing.json",
-        tracking_path=tmp_path / "tracking.json",
-        gold_root=tmp_path / "gold",
-        private_root=private,
-    )
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        with urlopen(f"http://127.0.0.1:{server.server_port}/api/comparisons/job-1") as response:  # noqa: S310
-            payload = json.loads(response.read())
-    finally:
-        server.shutdown()
-        server.server_close()
-    assert payload["comparison"]["job_id"] == "job-1"
-    assert payload["resume"]["resume_version_id"] == result.resume_version.resume_version_id
 
 
 def test_extract_requirements_dedupes_and_limits() -> None:

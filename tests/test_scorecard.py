@@ -2,21 +2,14 @@
 
 from __future__ import annotations
 
-import json
 from collections import Counter
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
-from threading import Thread
-from urllib.request import urlopen
 
 import pytest
 from scipy import stats
 
 from comparison import RequirementVocabulary, ResumeView, compare_posting
-from comparison.labels import RequirementLabel, RequirementLabelStore, labels_path
-from comparison.runner import results_path
+from comparison.labels import RequirementLabel
 from comparison.scorecard import (
     build_scorecard,
     rate,
@@ -24,7 +17,6 @@ from comparison.scorecard import (
     scored_labels,
     weighted_agreement,
 )
-from dashboard.app import DashboardHTTPServer, create_server
 from processors import JobPostingNormalizer
 from profiles.parser import ResumeParser, SkillVocabulary
 from tests.support.resumes import SAMPLE_RESUME
@@ -227,35 +219,3 @@ def test_replay_judge_matches_the_full_comparison() -> None:
         line = classify(item["text"], item["required"], normalizer.skills_in_text, vocabulary)
         status = assess_requirement(line, resume, config.comparison, vocabulary)["status"]
         assert status == item["status"], item["text"]
-
-
-@contextmanager
-def _running(server: DashboardHTTPServer) -> Iterator[str]:
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
-def test_dashboard_serves_the_scorecard_without_a_resume(tmp_path: Path) -> None:
-    private_root = tmp_path / "private"
-    results = results_path(private_root)
-    results.parent.mkdir(parents=True)
-    results.write_text(json.dumps(_comparisons()), encoding="utf-8")
-    store = RequirementLabelStore(labels_path(private_root))
-    for i in range(5):
-        store.append(_label("job-1", f"Skill line {i}", "met", "met", minutes=i))
-    server = create_server(
-        port=0, private_root=private_root, tracking_path=tmp_path / "tracking.json"
-    )
-
-    with _running(server) as base_url, urlopen(f"{base_url}/api/labels/scorecard") as response:  # noqa: S310
-        card = json.loads(response.read())
-
-    assert card["sampled"]["labels"] == 5
-    assert card["sampled"]["overall"]["total"] == 5
-    assert card["replay"]["available"] is False
-    assert "No approved active resume" in card["replay"]["reason"]

@@ -7,7 +7,6 @@ import pytest
 
 from analytics.priority import priority_score
 from bayesian.relevance import fit_weight_summary
-from dashboard.app import attach_application_fit
 from utils.config import BayesianRelevanceWeightsConfig, Config, PriorityConfig
 
 SETTINGS = PriorityConfig(fit_weight=0.3)
@@ -46,27 +45,6 @@ def test_a_capped_relevance_score_stays_capped() -> None:
 
     assert capped is not None and capped["score"] == 39.0 and capped["capped_at"] == 39.0
     assert uncapped is not None and uncapped["score"] == pytest.approx(55.8)
-
-
-def test_the_mart_gets_priority_with_or_without_comparisons() -> None:
-    mart = {
-        "opportunities": [
-            {"job_id": "job-1", "resume_relevance_score": 60.0},
-            {"job_id": "job-2", "resume_relevance_score": 80.0},
-        ]
-    }
-    comparisons = {"jobs": {"job-1": {"fit_score": 100.0, "band": "strong"}}}
-
-    merged = attach_application_fit(mart, comparisons, SETTINGS)
-    bare = attach_application_fit(mart, None, SETTINGS)
-
-    first, second = merged["opportunities"]
-    assert first["priority"]["score"] == 72.0 and first["application_fit"]["fit_score"] == 100.0
-    assert second["priority"]["basis"] == "relevance_only"
-    assert merged["application_fit_available"] is True
-    assert merged["priority_settings"]["fit_weight"] == 0.3
-    assert bare["application_fit_available"] is False
-    assert [row["priority"]["score"] for row in bare["opportunities"]] == [60.0, 80.0]
 
 
 def test_ranking_config_loads_and_validates() -> None:

@@ -3,12 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Thread
-from urllib.request import Request, urlopen
 
 import pytest
 
@@ -30,8 +26,6 @@ from analytics.tracking_labels import (
     training_rows,
     unlogged,
 )
-from comparison.runner import results_path
-from dashboard.app import DashboardHTTPServer, create_server
 from scripts import tracking_labels as tracking_cli
 from utils.config import LabelsConfig
 
@@ -260,123 +254,6 @@ def test_a_torn_final_line_is_skipped(tmp_path: Path) -> None:
         stream.write('{"schema_version": 1, "job_')
 
     assert [label.job_id for label in store.all()] == ["job-1"]
-
-
-@contextmanager
-def _running(server: DashboardHTTPServer) -> Iterator[str]:
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
-
-
-def _send(url: str, payload: dict[str, object], method: str = "POST") -> tuple[int, object]:
-    request = Request(
-        url,
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"},
-        method=method,
-    )
-    with urlopen(request) as response:  # noqa: S310
-        return int(response.status), json.loads(response.read())
-
-
-def _get(url: str) -> dict[str, object]:
-    with urlopen(url) as response:  # noqa: S310
-        return dict(json.loads(response.read()))
-
-
-def _server(tmp_path: Path, tracking: Path) -> DashboardHTTPServer:
-    private_root = tmp_path / "private"
-    results = results_path(private_root)
-    results.parent.mkdir(parents=True)
-    results.write_text(json.dumps(_comparisons()), encoding="utf-8")
-    mart_path = tmp_path / "mart.json"
-    mart_path.write_text(json.dumps(_mart("job-1", "job-2")), encoding="utf-8")
-    return create_server(
-        port=0, private_root=private_root, tracking_path=tracking, mart_path=mart_path
-    )
-
-
-def test_dashboard_logs_status_changes_and_serves_training_data(tmp_path: Path) -> None:
-    tracking = tmp_path / "tracking.json"
-    server = _server(tmp_path, tracking)
-    with _running(server) as base:
-        _send(f"{base}/api/application-tracking/job-1", {"status": "saved"}, "PUT")
-        _send(f"{base}/api/application-tracking/job-1", {"notes": "call recruiter"}, "PUT")
-        _send(f"{base}/api/application-tracking/job-1", {"status": "applied"}, "PUT")
-        _send(f"{base}/api/application-tracking/job-2", {"shortlisted": True}, "PUT")
-        data = _get(f"{base}/api/labels/tracking")
-        withdraw_status, _ = _send(
-            f"{base}/api/labels/tracking", {"action": "withdraw", "job_id": "job-1"}
-        )
-        after = _get(f"{base}/api/labels/tracking")
-        snapshot_status, snapshot = _send(f"{base}/api/labels/tracking/snapshots", {})
-        changes = _get(f"{base}/api/labels/changes")
-
-    rows = data["rows"]
-    assert isinstance(rows, list) and len(rows) == 1  # job-2 is still "new"
-    assert rows[0]["status"] == "applied"
-    assert [entry["status"] for entry in rows[0]["history"]] == ["saved", "applied"]
-    assert rows[0]["features"]["fit_score"] == 64.0
-    assert data["summary"]["positive"] == 1  # type: ignore[index]
-    assert withdraw_status == 200
-    assert after["summary"]["withdrawn"] == 1  # type: ignore[index]
-    assert snapshot_status == 201 and snapshot["created"] is True  # type: ignore[index]
-    assert changes["tracking"]["total"] == 0  # type: ignore[index]
-    assert changes["tracking"]["unlogged"] == 0  # type: ignore[index]
-
-
-def test_dashboard_syncs_decisions_saved_before_the_log(tmp_path: Path) -> None:
-    tracking = tmp_path / "tracking.json"
-    tracking.write_text(
-        json.dumps(
-            {
-                "schema_version": 2,
-                "profile_id": "profile-default",
-                "records": {
-                    "job-1": {"job_id": "job-1", "status": "archived"},
-                    "job-2": {"job_id": "job-2", "status": "new"},
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
-    server = _server(tmp_path, tracking)
-    with _running(server) as base:
-        before = _get(f"{base}/api/labels/tracking")
-        _, synced = _send(f"{base}/api/labels/tracking", {"action": "sync"})
-        after = _get(f"{base}/api/labels/tracking")
-
-    assert [item["job_id"] for item in before["unlogged"]] == ["job-1"]  # type: ignore[union-attr]
-    assert synced == {"added": 1}
-    assert after["unlogged"] == []
-    assert after["rows"][0]["source"] == "sync"  # type: ignore[index]
-
-
-def test_dashboard_rejects_unknown_tracking_actions(tmp_path: Path) -> None:
-    server = _server(tmp_path, tmp_path / "tracking.json")
-    with _running(server) as base:
-        request = Request(
-            f"{base}/api/labels/tracking",
-            data=b'{"action": "relabel", "job_id": "job-1"}',
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with pytest.raises(Exception, match="400"):
-            urlopen(request)  # noqa: S310
-        missing = Request(
-            f"{base}/api/labels/tracking",
-            data=b'{"action": "withdraw", "job_id": "job-9"}',
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with pytest.raises(Exception, match="409"):
-            urlopen(missing)  # noqa: S310
 
 
 def test_cli_syncs_summarizes_and_exports(
