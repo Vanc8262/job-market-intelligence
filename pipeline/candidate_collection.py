@@ -628,18 +628,28 @@ class CandidateCollectionRunner:
         )
 
     def _ordered_targets(self, targets: list[str], run_date: date) -> list[str]:
-        """Put watchlist-only targets after every other target, rotated by the run date.
+        """Order targets: market first, then census watchlist boards, then queried ones.
 
         Market targets keep their order and always run first, so the watchlist budget can
-        only ever cut watchlist-only targets; rotating those by date means a different one
+        only ever cut watchlist-only targets. Census watchlist boards (Greenhouse, Lever,
+        Ashby) cost one listing request, so they come before queried boards (Workday,
+        Phenom, NextEra): a slow, throttled queried board must never push them past the
+        run budget. Each group rotates by the run date on its own, so a different target
         runs last (and is the first to be cut) each day.
         """
         market = [name for name in targets if not self.registry.is_watchlist_only(name)]
         watchlist = [name for name in targets if self.registry.is_watchlist_only(name)]
-        if watchlist:
-            shift = run_date.toordinal() % len(watchlist)
-            watchlist = watchlist[shift:] + watchlist[:shift]
-        return market + watchlist
+        census = [name for name in watchlist if self._is_census(name)]
+        queried = [name for name in watchlist if not self._is_census(name)]
+        return market + self._rotated(census, run_date) + self._rotated(queried, run_date)
+
+    @staticmethod
+    def _rotated(group: list[str], run_date: date) -> list[str]:
+        """Return the group rotated by the run date's ordinal."""
+        if not group:
+            return group
+        shift = run_date.toordinal() % len(group)
+        return group[shift:] + group[:shift]
 
     def _run_budget_spent(self, run_started: float) -> bool:
         """Return whether the watchlist run budget has passed since collection started."""

@@ -262,8 +262,8 @@ target, so lifecycle still ages postings recorded under an earlier set of watchl
 A full run likewise ages entries recorded by earlier `--query-name` subset runs, or found only
 by a query that has since been disabled in `collection.yaml`.
 
-**Watchlist run budget.** Watchlist-only targets run after every market target, in an order
-rotated by the run date, and are bounded by `watchlist_budget` in `collection.yaml`: after
+**Watchlist run budget.** Watchlist-only targets run after every market target (census, one-request
+watchlist boards before queried ones, each group in an order rotated by the run date), and are bounded by `watchlist_budget` in `collection.yaml`: after
 `stop_after_minutes` (95) since the run started no watchlist-only target starts (it is listed
 as `skipped: budget` under `budget_skipped_targets`, not as a failure); a running one stops
 searching and fetching after `target_minutes` (10) or after `throttled_request_limit` (4)
