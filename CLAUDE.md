@@ -42,6 +42,7 @@ are deferred to Phase 9.
 .\.venv\Scripts\python.exe -m dashboard.app                # http://127.0.0.1:8765 (run as a module)
 .\.venv\Scripts\python.exe scripts\manage_resumes.py list
 .\.venv\Scripts\python.exe scripts\cadence_report.py
+.\scripts\collect_local.ps1                                  # laptop task: local Workday watchlist boards (README)
 .\.venv\Scripts\python.exe scripts\fit_relevance_weights.py    # B3 (needs pip install -e ".[bayes]")
 ```
 
@@ -99,7 +100,7 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | `comparison/` | Phase 6.3 application comparison (below). |
 | `labeling/` | Item-agnostic Phase 7 machinery: `store.py` (`LabelItem` protocol with `key()`/`group()`, schema v2 `LabelRecord` header, append-only JSONL `LabelStore`), `sampling.py` (`sample_rank`, `stratified_heads`), `queue.py` (`build_queue`, `is_queue_head`), `agreement.py` (Beta-Binomial and population-weighted rates), `snapshots.py` (`create_snapshot`, SHA-256 prefix checks). `comparison/labels.py`, `review_queue.py`, `label_changes.py` are thin requirement-line adapters; posting labels (refocus Part E) will add their own item and record types. |
 | `dashboard/` | `ThreadingHTTPServer` JSON API + vanilla JS (`static/`). Reads `configured_gold_root()`; comparisons from `data/private/comparisons/latest.json`. |
-| `scripts/` | CLI entry points (JSON output, non-zero exit on failure). `check_board.py` dry-runs a Greenhouse/Lever/Ashby board before it is added. |
+| `scripts/` | CLI entry points (JSON output, non-zero exit on failure). `check_board.py` dry-runs a Greenhouse/Lever/Ashby board before it is added. `collect_local.ps1` is the laptop scheduled task: it runs `collect_candidates.py --local` (Bronze only, `local_collection.sources` targets) in a dedicated clone under `%LOCALAPPDATA%\jmip\jmip-data-collector`, never `..\jmip-data`, and pushes only `bronze/`, `checkpoints/`, `gold/collection/local/`; the next GitHub run processes it (README "Local Workday watchlist collection"). |
 | `utils/config.py` | Typed config loader for every YAML file. |
 
 ## Phase 6.3 application comparison (`comparison/`)

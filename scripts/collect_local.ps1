@@ -1,0 +1,184 @@
+<#
+.SYNOPSIS
+  Collect the local (Workday watchlist) boards from this computer and push their Bronze data.
+
+.DESCRIPTION
+  Design: docs/design/2026-12-03-local-workday-watchlist.md, section 7.
+
+  Works in a dedicated clone of the data repository that only this script writes
+  (default %LOCALAPPDATA%\jmip\jmip-data-collector). It is never the sibling ..\jmip-data
+  clone, which holds private Gold files and must not be reset or committed.
+
+  Steps: clone on first use; fetch and hard reset to origin/main; run
+  scripts\collect_candidates.py --local with JMIP_PIPELINE_DATA_DIR set to the clone; refuse
+  to commit unless every changed path is under bronze/, checkpoints/ or gold/collection/local/;
+  commit; push, rebasing and retrying 3 times like .github/workflows/collect.yml.
+
+  Exit code 0 means the collection and the push both succeeded. Any other code is a failure:
+  a local board failed, a path outside the allowed ones changed, or the push did not land.
+  Data collected before a board failed is still committed and pushed.
+
+  Windows PowerShell 5.1 compatible. The transcript goes to logs\collect_local_<date>.log.
+#>
+[CmdletBinding()]
+param(
+    [string]$DataDir = (Join-Path $env:LOCALAPPDATA 'jmip\jmip-data-collector'),
+    [string]$Remote = 'git@github.com:Vanc8262/jmip-data.git'
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$ProjectRoot = Split-Path -Parent $PSScriptRoot
+$AllowedPrefixes = @('bronze/', 'checkpoints/', 'gold/collection/local/')
+$DataIdentity = @('-c', 'user.name=Vanc8262', '-c', 'user.email=86838787+Vanc8262@users.noreply.github.com')
+
+function Get-FullPath([string]$Path) {
+    $full = [System.IO.Path]::GetFullPath($Path)
+    return $full.TrimEnd('\', '/')
+}
+
+function Invoke-Native([string]$Exe, [string[]]$Arguments) {
+    # Runs a native command, shows its output, and returns its exit code (never throws).
+    & $Exe @Arguments | Out-Host
+    return $LASTEXITCODE
+}
+
+function Invoke-Checked([string]$Exe, [string[]]$Arguments) {
+    $code = Invoke-Native $Exe $Arguments
+    if ($code -ne 0) {
+        throw "$Exe $($Arguments -join ' ') failed with exit code $code"
+    }
+}
+
+function Get-GitText([string[]]$Arguments) {
+    # Captures stdout of a git command; throws when git fails.
+    $text = & git -C $DataDir @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "git $($Arguments -join ' ') failed with exit code $LASTEXITCODE"
+    }
+    return @($text)
+}
+
+function Assert-SafeDataDir {
+    $target = Get-FullPath $DataDir
+    $personalClone = Get-FullPath (Join-Path (Split-Path -Parent $ProjectRoot) 'jmip-data')
+    if ([string]::Equals($target, $personalClone, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to use $target: that is the personal ..\jmip-data clone. This script hard-resets its data folder; use a dedicated clone."
+    }
+    if ([string]::Equals($target, (Get-FullPath $ProjectRoot), [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to use the project folder as the data folder."
+    }
+    if (-not (Test-Path -LiteralPath $target)) { return }
+    $entries = @(Get-ChildItem -LiteralPath $target -Force)
+    if ($entries.Count -eq 0) { return }
+    if (-not (Test-Path -LiteralPath (Join-Path $target '.git'))) {
+        throw "Refusing to use $target: it exists and is not a git clone."
+    }
+    $origin = & git -C $target config --get remote.origin.url
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($origin)) {
+        throw "Refusing to use $target: it has no origin remote."
+    }
+    if ($origin.Trim() -ne $Remote.Trim()) {
+        throw "Refusing to use $target: its origin does not match -Remote."
+    }
+}
+
+function Test-AllowedChange([string]$Line) {
+    # One `git status --porcelain` line: XY, a space, then the path.
+    if ($Line.Length -lt 4) { return $false }
+    $status = $Line.Substring(0, 2)
+    if ($status -match '[RC]') { return $false }
+    $path = $Line.Substring(3)
+    if ($path.Contains(' -> ')) { return $false }
+    if ($path.StartsWith('"') -and $path.EndsWith('"') -and $path.Length -ge 2) {
+        $path = $path.Substring(1, $path.Length - 2)
+    }
+    if ($path.Contains('..')) { return $false }
+    foreach ($prefix in $AllowedPrefixes) {
+        if ($path.StartsWith($prefix, [System.StringComparison]::Ordinal)) { return $true }
+    }
+    return $false
+}
+
+function Save-Data {
+    $changes = Get-GitText @('-c', 'core.quotepath=false', 'status', '--porcelain', '-uall')
+    $changes = @($changes | Where-Object { $_ -and $_.Trim().Length -gt 0 })
+    if ($changes.Count -eq 0) {
+        Write-Host 'No data changes.'
+        return
+    }
+    $outside = @($changes | Where-Object { -not (Test-AllowedChange $_) })
+    if ($outside.Count -gt 0) {
+        Write-Host 'Paths outside bronze/, checkpoints/ and gold/collection/local/ changed; not committing:'
+        $outside | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" }
+        throw "$($outside.Count) changed path(s) are outside the allowed folders."
+    }
+    Invoke-Checked 'git' @('-C', $DataDir, 'add', '-A')
+    $stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm') + 'Z'
+    Invoke-Checked 'git' (@('-C', $DataDir) + $DataIdentity + @('commit', '-q', '-m', "Local Workday watchlist collection $stamp"))
+    # Another push (the GitHub run, a local sync) may land first: rebase onto it and retry.
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        $ok = $false
+        if ((Invoke-Native 'git' @('-C', $DataDir, 'fetch', '-q', 'origin', 'main')) -eq 0) {
+            if ((Invoke-Native 'git' (@('-C', $DataDir) + $DataIdentity + @('rebase', '-q', 'origin/main'))) -eq 0) {
+                if ((Invoke-Native 'git' @('-C', $DataDir, 'push', '-q', 'origin', 'HEAD:main')) -eq 0) {
+                    $ok = $true
+                }
+            }
+        }
+        if ($ok) {
+            Write-Host "Pushed on attempt $attempt."
+            return
+        }
+        $null = Invoke-Native 'git' @('-C', $DataDir, 'rebase', '--abort')
+        Write-Host "Push attempt $attempt failed."
+        if ($attempt -lt 3) { Start-Sleep -Seconds ($attempt * 5) }
+    }
+    throw 'Could not push collected data to jmip-data after 3 attempts.'
+}
+
+$exitCode = 1
+$transcriptStarted = $false
+try {
+    $logDir = Join-Path $ProjectRoot 'logs'
+    if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
+    $logPath = Join-Path $logDir ("collect_local_{0}.log" -f (Get-Date -Format 'yyyy-MM-dd'))
+    Start-Transcript -Path $logPath -Append | Out-Null
+    $transcriptStarted = $true
+
+    Assert-SafeDataDir
+    $DataDir = Get-FullPath $DataDir
+    if (-not (Test-Path -LiteralPath (Join-Path $DataDir '.git'))) {
+        $parent = Split-Path -Parent $DataDir
+        if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent | Out-Null }
+        Invoke-Checked 'git' @('clone', '-q', $Remote, $DataDir)
+    }
+    # Safe: only this script writes in this clone (Assert-SafeDataDir refused any other folder).
+    Invoke-Checked 'git' @('-C', $DataDir, 'fetch', '-q', 'origin', 'main')
+    Invoke-Checked 'git' @('-C', $DataDir, 'reset', '--hard', '-q', 'origin/main')
+    Invoke-Checked 'git' @('-C', $DataDir, 'clean', '-fdq')
+
+    Set-Location -LiteralPath $ProjectRoot
+    $env:JMIP_PIPELINE_DATA_DIR = $DataDir
+    $python = Join-Path $ProjectRoot '.venv\Scripts\python.exe'
+    $collectCode = Invoke-Native $python @('scripts\collect_candidates.py', '--local')
+    if ($collectCode -ne 0) {
+        Write-Host "collect_candidates.py --local exited with $collectCode; saving what was collected."
+    }
+
+    Save-Data
+
+    if ($collectCode -ne 0) {
+        throw "Local collection reported a failure (exit code $collectCode)."
+    }
+    $exitCode = 0
+}
+catch {
+    Write-Host "ERROR: $($_.Exception.Message)"
+    $exitCode = 1
+}
+finally {
+    if ($transcriptStarted) { Stop-Transcript | Out-Null }
+}
+exit $exitCode

@@ -438,6 +438,45 @@ repository's `CADENCE.md` and in each run's summary. To change the schedule, edi
 `cron` line in the workflow (weekly: `17 10 * * 1`; every other week is not expressible
 in cron, so use weekly plus a week-number check, or the 1st and 15th: `17 10 1,15 * *`).
 
+## Local Workday watchlist collection
+
+Workday throttles GitHub's runner addresses (HTTP 429 on the first request of every run), so
+watchlist-only Workday boards are collected from this computer instead. The GitHub run leaves
+them out and lists them as `local_targets` in its collection summary.
+`scripts\collect_local.ps1` keeps its own clone of the data repository at
+`%LOCALAPPDATA%\jmip\jmip-data-collector` (override with `-DataDir`; `-Remote` defaults to
+`git@github.com:Vanc8262/jmip-data.git`). It never touches your `..\jmip-data` clone and
+refuses to run against it. Each run resets the clone to `origin/main`, runs
+`collect_candidates.py --local`, commits only `bronze/`, `checkpoints/` and
+`gold/collection/local/` (anything else changed: it stops without committing), and pushes with
+up to 3 rebase retries. The log is `logs\collect_local_<date>.log`.
+
+Run it once by hand, then check the result in the clone:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\collect_local.ps1
+Get-Content "$env:LOCALAPPDATA\jmip\jmip-data-collector\gold\collection\local\latest.json"
+```
+
+Then register the daily task (1:00 PM local time; runs as soon as possible after a missed
+start; only with a network; stops after 2 hours):
+
+```powershell
+$root = (Get-Location).Path
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' `
+  -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$root\scripts\collect_local.ps1`"" `
+  -WorkingDirectory $root
+$trigger = New-ScheduledTaskTrigger -Daily -At 1:00PM
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable `
+  -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+Register-ScheduledTask -TaskName 'JMIP local collection' -Action $action `
+  -Trigger $trigger -Settings $settings
+```
+
+Data collected here reaches Silver, Gold and the feed on the next GitHub run, so it is up to a
+day late. Each local summary is applied to posting lifecycle once, so a few days with the
+laptop off do not age postings repeatedly.
+
 ## Pipeline Commands
 
 Collect Bronze only:

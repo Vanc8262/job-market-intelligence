@@ -1,6 +1,6 @@
 # Collect Workday watchlist boards from the laptop
 
-Date: 2026-12-03. Status: Van chose the laptop scheduled task (2026-12-03); building.
+Date: 2026-12-03. Status: Van chose the laptop scheduled task (2026-12-03); built in this PR.
 Follows `docs/design/2026-11-28-market-refocus-design.md` (Part B watchlist, Part D feed) and
 the stage plan in the project's `handoffs/workday-watchlist-reenable-plan.md`.
 

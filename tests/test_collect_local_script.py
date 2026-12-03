@@ -1,0 +1,54 @@
+"""Checks on scripts/collect_local.ps1 (the laptop task). CI has no PowerShell, so the script
+text is checked for its safety rules; a real syntax check runs only when pwsh is on PATH."""
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "collect_local.ps1"
+
+
+@pytest.fixture(scope="module")
+def text() -> str:
+    return SCRIPT.read_text(encoding="utf-8")
+
+
+def test_script_allows_only_the_local_collection_paths(text: str) -> None:
+    assert "@('bronze/', 'checkpoints/', 'gold/collection/local/')" in text
+    assert "--porcelain" in text
+    # Anything else (renames, odd statuses) is a stop, not a commit.
+    assert "'[RC]'" in text
+
+
+def test_script_refuses_the_personal_data_clone_and_foreign_folders(text: str) -> None:
+    assert "'jmip-data'" in text
+    assert "Split-Path -Parent $ProjectRoot" in text
+    assert "OrdinalIgnoreCase" in text
+    assert "is not a git clone" in text
+    assert "does not match -Remote" in text
+    # The refusal runs before the first reset --hard.
+    assert text.index("Assert-SafeDataDir\n") < text.index("'reset', '--hard'")
+
+
+def test_script_collects_locally_and_fails_loudly(text: str) -> None:
+    assert "scripts\\collect_candidates.py', '--local'" in text
+    assert "JMIP_PIPELINE_DATA_DIR" in text
+    assert "Set-StrictMode -Version Latest" in text
+    assert "$ErrorActionPreference = 'Stop'" in text
+    assert "origin/main" in text
+    assert "$attempt -le 3" in text
+    assert "collect_local_" in text
+    assert "&&" not in text
+
+
+def test_script_parses_when_powershell_is_available() -> None:
+    pwsh = shutil.which("pwsh")
+    if pwsh is None:
+        pytest.skip("pwsh is not installed")
+    command = f"[ScriptBlock]::Create((Get-Content -Raw '{SCRIPT}')) | Out-Null"
+    result = subprocess.run(
+        [pwsh, "-NoProfile", "-Command", command], capture_output=True, text=True, timeout=60
+    )
+    assert result.returncode == 0, result.stderr
