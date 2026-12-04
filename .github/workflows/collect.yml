@@ -5,6 +5,10 @@ name: collect
 # Gold holds market summaries and the posting feed, with no per-person scores.
 on:
   schedule:
+    # Backup only. GitHub starts scheduled runs 4 to 13 hours late, so a daily scheduled task
+    # in the Claude project starts this workflow by workflow_dispatch at 10:17 UTC with
+    # count_for_cadence=true. A scheduled run that finds today's collection already in
+    # jmip-data stops early (see "Skip if today's data is already collected").
     - cron: "17 10 * * *" # 10:17 UTC daily (6:17 AM Eastern in summer, 5:17 AM in winter)
   workflow_dispatch:
     inputs:
@@ -52,16 +56,38 @@ jobs:
           ssh-key: ${{ secrets.JMIP_DATA_DEPLOY_KEY }}
           path: jmip-data
 
+      - name: Skip if today's data is already collected
+        id: guard
+        working-directory: jmip-data
+        run: |
+          # Only the backup cron run skips; a manual or dispatched run always collects.
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          today=$(date -u +%F)
+          git fetch -q --shallow-since="${today}T00:00:00Z" origin main || true
+          if git log FETCH_HEAD --since="${today}T00:00:00Z" --format=%s 2>/dev/null \
+              | grep -q "^Collection ${today}T"; then
+            echo "Today's collection is already in jmip-data; the backup run stops here."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-python@v5
+        if: steps.guard.outputs.skip != 'true'
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements.txt
 
       - name: Install dependencies
+        if: steps.guard.outputs.skip != 'true'
         run: python -m pip install -r requirements.txt
 
       - name: Collect, process, and score
+        if: steps.guard.outputs.skip != 'true'
         id: collect
         env:
           LIMIT: ${{ inputs.limit_per_target }}
@@ -84,6 +110,7 @@ jobs:
           echo "Collection finished with exit code $code"
 
       - name: Log the run and compare cadences
+        if: steps.guard.outputs.skip != 'true'
         env:
           SCHEDULED: ${{ github.event_name == 'schedule' || inputs.count_for_cadence }}
         run: |
@@ -96,6 +123,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save data to the data repository
+        if: steps.guard.outputs.skip != 'true'
         working-directory: jmip-data
         run: |
           git config user.name "jmip-collector"
@@ -123,7 +151,7 @@ jobs:
           exit 1
 
       - name: Fail if collection reported problems
-        if: steps.collect.outputs.exit_code != '0'
+        if: steps.guard.outputs.skip != 'true' && steps.collect.outputs.exit_code != '0'
         run: |
           echo "::error::collect_candidates.py exited with ${{ steps.collect.outputs.exit_code }}; see the data repository's gold/data_quality/latest.json"
           exit 1
