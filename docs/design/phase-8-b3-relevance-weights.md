@@ -1,5 +1,7 @@
 # Phase 8 B3: Bayesian relevance weights (design)
 
+> Retired 2026-12-03 with the resume side; see tag `v1.0-candidate-workflow`.
+
 Status: **approved 2026-11-03** (all recommendations Q1–Q7 accepted); implemented in
 `bayesian/relevance.py`, `bayesian/evaluation.py`, `analytics/relevance_model.py`, and
 `scripts/fit_relevance_weights.py`.

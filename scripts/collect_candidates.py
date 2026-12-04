@@ -21,7 +21,6 @@ from pipeline import (
     DataQualityGateway,
     PostingLifecycleRunner,
 )
-from profiles.profile_source import resolve_resume_profile
 from utils.config import Config, watchlist_label
 from utils.logger import configure_logging, log_event
 
@@ -198,8 +197,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:
             local_lifecycle_summary = {"failures": [f"local lifecycle: {type(exc).__name__}"]}
             local_lifecycle_failed = True
-    profile, source = resolve_resume_profile(config)
-    gold = SilverToGoldRunner(config, resume_profile=profile, profile_source=source).run()
+    gold = SilverToGoldRunner(config).run()
     # Quality runs before the feed so the manifest can carry its verdict. The gateway reads
     # Silver and collection/latest only, never gold/feed/.
     # A gateway crash must not cost the feed: record it (type name only, CI logs are public),

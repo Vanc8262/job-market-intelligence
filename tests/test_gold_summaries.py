@@ -10,7 +10,6 @@ from analytics import SilverToGoldRunner
 from models.job_posting import (
     CompanyInfo,
     DescriptionInfo,
-    EmploymentType,
     JobPosting,
     LocationInfo,
     PayPeriod,
@@ -80,30 +79,59 @@ def posting(
     ).with_derived_metadata()
 
 
+# Per-person scoring fields Gold used to write (retired in Milestone 4). None may come back.
+RELEVANCE_KEYS = {
+    "rank",
+    "score",
+    "match_band",
+    "matched_skills",
+    "skill_match_details",
+    "matched_title_signals",
+    "title_match_type",
+    "family_match",
+    "home_region_match",
+    "home_base",
+    "home_base_miles",
+    "title_tier",
+    "avoided_title_keywords",
+    "employment_preferred",
+    "pre_cap_score",
+    "score_cap",
+    "score_cap_reason",
+    "score_components",
+    "profile_name",
+    "profile_source",
+}
+
+
+def _keys(value: object) -> set[str]:
+    """Every dictionary key anywhere in a JSON payload."""
+    if isinstance(value, dict):
+        return set(value).union(*(_keys(item) for item in value.values()))
+    if isinstance(value, list):
+        return set().union(*(_keys(item) for item in value))
+    return set()
+
+
+def _scoring_keys(payload: object) -> set[str]:
+    return {
+        key
+        for key in _keys(payload)
+        if key in RELEVANCE_KEYS or "relevance" in key or key.startswith("score_")
+    }
+
+
 def build_runner(
     tmp_path: Path,
 ) -> tuple[SilverToGoldRunner, SilverStorage, GoldStorage]:
-    """Build a Gold runner with isolated local layers.
-
-    Role tiers, avoided titles, and employment preferences are switched off so these
-    tests pin the core scoring mechanics; preference behavior is tested separately.
-    """
+    """Build a Gold runner with isolated local layers."""
     silver = SilverStorage(tmp_path / "silver")
     gold = GoldStorage(tmp_path / "gold")
-    config = Config()
-    profile = config.resume_profile.model_copy(
-        update={"title_tiers": [], "avoid_title_keywords": [], "preferred_employment_types": []}
-    )
-    runner = SilverToGoldRunner(
-        config,
-        silver_storage=silver,
-        gold_storage=gold,
-        resume_profile=profile,
-    )
+    runner = SilverToGoldRunner(Config(), silver_storage=silver, gold_storage=gold)
     return runner, silver, gold
 
 
-def test_gold_runner_builds_all_summaries_and_resume_ranking(tmp_path: Path) -> None:
+def test_gold_runner_builds_all_summaries_and_the_posting_mart(tmp_path: Path) -> None:
     runner, silver, gold = build_runner(tmp_path)
     silver.save(
         "fixture/data-engineer",
@@ -146,20 +174,19 @@ def test_gold_runner_builds_all_summaries_and_resume_ranking(tmp_path: Path) -> 
             },
         ).model_dump(mode="json"),
     )
-    silver.save(
-        "fixture/veterinarian",
-        posting(
-            "veterinarian",
-            title="Veterinarian",
-            normalized_title="Veterinarian",
-            family="Veterinary",
-            employer="Example Health",
-            location="Orlando, FL",
-            region="Florida",
-            workplace=WorkplaceType.ONSITE,
-            skills=["patient care"],
-        ),
+    veterinarian = posting(
+        "veterinarian",
+        title="Veterinarian",
+        normalized_title="Veterinarian",
+        family="Veterinary",
+        employer="Example Health",
+        location="Orlando, FL",
+        region="Florida",
+        workplace=WorkplaceType.ONSITE,
+        skills=["patient care"],
     )
+    veterinarian.metadata.first_seen_at = datetime(2026, 8, 22, tzinfo=UTC)
+    silver.save("fixture/veterinarian", veterinarian)
     silver.save(
         "fixture/duplicate",
         posting(
@@ -191,9 +218,19 @@ def test_gold_runner_builds_all_summaries_and_resume_ranking(tmp_path: Path) -> 
         "employers",
         "locations",
         "salaries",
-        "resume_relevance",
         "current_opportunities",
         "manifest",
+    }
+    # Only these datasets (and lifecycle state written above) exist: no relevance folder.
+    assert {path.name for path in (tmp_path / "gold").iterdir()} == {
+        "skills",
+        "titles",
+        "employers",
+        "locations",
+        "salaries",
+        "current_opportunities",
+        "manifest",
+        "lifecycle",
     }
 
     skills = gold.load("skills/summary")
@@ -227,22 +264,16 @@ def test_gold_runner_builds_all_summaries_and_resume_ranking(tmp_path: Path) -> 
     }
     assert salaries["currencies"][0]["median_annual_midpoint"] == 120_000
 
-    relevance = gold.load("resume_relevance/summary")
-    ranked = relevance["ranked_postings"]
-    assert ranked[0]["job_id"] == "data-engineer"
-    assert ranked[0]["rank"] == 1
-    assert ranked[0]["match_band"] == "strong"
-    assert ranked[0]["matched_skills"] == ["Python", "SQL", "AWS"]
-    assert ranked[0]["score"] > ranked[1]["score"]
-    assert ranked[1]["home_region_match"] is True
-
     mart = gold.load("current_opportunities/mart")
     assert mart["row_count"] == 2
     assert mart["grain"] == "one row per active nonduplicate canonical job posting"
+    assert mart["schema_version"] == 2
     assert mart["coverage"]["lifecycle_tracked"] == 1
-    opportunity = mart["opportunities"][0]
+    # Newest first seen first: the veterinarian (Aug 22) before the data engineer (Aug 20).
+    assert [row["job_id"] for row in mart["opportunities"]] == ["veterinarian", "data-engineer"]
+    opportunity = mart["opportunities"][1]
     assert opportunity["job_id"] == "data-engineer"
-    assert opportunity["resume_relevance_score"] == ranked[0]["score"]
+    assert opportunity["first_seen_at"] == "2026-08-20T00:00:00+00:00"
     assert opportunity["lifecycle_status"] == "active"
     assert opportunity["lifecycle_target"] == "example-data"
     assert opportunity["age_days"] == 5
@@ -251,6 +282,45 @@ def test_gold_runner_builds_all_summaries_and_resume_ranking(tmp_path: Path) -> 
     assert opportunity["salary_midpoint"] == 120_000
     assert opportunity["skills"] == ["Python", "SQL", "AWS"]
     assert opportunity["url"] == "https://jobs.example.com/data-engineer"
+
+    # No output carries a per-person score, rank, match band or profile, and no key that
+    # names relevance (the titles/employers averages and the manifest's dataset entry).
+    for name in result.outputs:
+        payload = json.loads(result.outputs[name].read_text(encoding="utf-8"))
+        assert _scoring_keys(payload) == set(), name
+    assert set(gold.load("manifest/latest")["datasets"]) == set(result.outputs) - {"manifest"}
+
+
+def test_mart_rows_sort_by_first_seen_newest_first_then_job_id(tmp_path: Path) -> None:
+    runner, silver, gold = build_runner(tmp_path)
+    # Silver is read in path order. The tied pair is stored so path order is the reverse of
+    # job ID order (0-a holds z-tie, 1-z holds a-tie): only the job ID tie-break puts a-tie
+    # first.
+    seen = {
+        "fixture/2-b": ("b-older", datetime(2026, 8, 1, tzinfo=UTC)),
+        "fixture/3-c": ("c-newest", datetime(2026, 8, 10, tzinfo=UTC)),
+        "fixture/0-a": ("z-tie", datetime(2026, 8, 5, tzinfo=UTC)),
+        "fixture/1-z": ("a-tie", datetime(2026, 8, 5, tzinfo=UTC)),
+    }
+    for key, (job_id, first_seen) in seen.items():
+        record = posting(
+            job_id,
+            title="Data Engineer",
+            normalized_title="Data Engineer",
+            family="data_engineering",
+            employer="Example Data",
+            location="Remote",
+            region="United States",
+            workplace=WorkplaceType.REMOTE,
+            skills=["Python"],
+        )
+        record.metadata.first_seen_at = first_seen
+        silver.save(key, record)
+
+    runner.run(run_id="gold-test", generated_at=datetime(2026, 8, 25, tzinfo=UTC))
+
+    rows = gold.load("current_opportunities/mart")["opportunities"]
+    assert [row["job_id"] for row in rows] == ["c-newest", "a-tie", "z-tie", "b-older"]
 
 
 def test_gold_reports_last_seen_from_lifecycle(tmp_path: Path) -> None:
@@ -346,161 +416,10 @@ def test_gold_runner_handles_empty_silver_layer(tmp_path: Path) -> None:
     assert result.records_analyzed == 0
     assert result.failed == 0
     assert gold.load("skills/summary")["coverage"]["posting_share"] == 0.0
-    relevance = gold.load("resume_relevance/summary")
-    assert relevance["ranked_postings"] == []
-    assert relevance["score_summary"]["average"] is None
+    assert not any("relevance" in name for name in result.outputs)
     mart = gold.load("current_opportunities/mart")
     assert mart["opportunities"] == []
     assert mart["coverage"]["lifecycle_tracking_share"] == 0.0
-
-
-def test_relevance_signals_use_evidence_title_boundaries_and_eligibility_caps(
-    tmp_path: Path,
-) -> None:
-    runner, _, _ = build_runner(tmp_path)
-    fuzzy_title = posting(
-        "fuzzy-title",
-        title="Systems Engineer, Data Intelligence and Analytics",
-        normalized_title="Systems Engineer, Data Intelligence and Analytics",
-        family="Business Intelligence",
-        employer="Example",
-        location="New York, NY",
-        region="New York",
-        workplace=WorkplaceType.ONSITE,
-        skills=["Python", "SQL", "Java", "AWS"],
-    )
-    fuzzy_row = runner._relevance_row(fuzzy_title)
-
-    assert fuzzy_row["title_match_type"] == "fuzzy"
-    assert fuzzy_row["matched_title_signals"] == []
-    assert fuzzy_row["score_components"]["title"]["signal"] == 0.6
-
-    family_variant = posting(
-        "family-variant",
-        title="Platform Specialist",
-        normalized_title="Platform Specialist",
-        family="Data Engineering",
-        employer="Example",
-        location="Remote",
-        region="United States",
-        workplace=WorkplaceType.REMOTE,
-        skills=["Python"],
-    )
-    family_row = runner._relevance_row(family_variant)
-    assert family_row["family_match"] is True
-    assert family_row["title_match_type"] == "family"
-
-    inferred = posting(
-        "inferred",
-        title="Software Engineer",
-        normalized_title="Software Engineer",
-        family="software_engineering",
-        employer="Example",
-        location="Remote",
-        region="United States",
-        workplace=WorkplaceType.REMOTE,
-        skills=["Python", "SQL", "Java", "AWS"],
-    )
-    explicit = inferred.model_copy(deep=True)
-    explicit.skills = SkillInfo(explicit=inferred.skills.inferred)
-    inferred_row = runner._relevance_row(inferred)
-    explicit_row = runner._relevance_row(explicit)
-    assert (
-        explicit_row["score_components"]["skills"]["signal"]
-        > (inferred_row["score_components"]["skills"]["signal"])
-    )
-    assert explicit_row["skill_match_details"][0]["evidence"] == "explicit"
-
-    nonlocal_onsite = explicit.model_copy(deep=True)
-    nonlocal_onsite.location = LocationInfo(
-        raw="New York, NY",
-        region="New York",
-        country="United States",
-        workplace_type=WorkplaceType.ONSITE,
-    )
-    nonlocal_row = runner._relevance_row(nonlocal_onsite)
-    assert nonlocal_row["pre_cap_score"] == 85.0
-    assert nonlocal_row["score"] == 79.0
-    assert nonlocal_row["score_cap_reason"] == "non_home_onsite_without_relocation"
-    assert nonlocal_row["match_band"] == "moderate"
-
-    senior = explicit.model_copy(deep=True)
-    senior.position.seniority = "senior"
-    senior_row = runner._relevance_row(senior)
-    assert senior_row["score_components"]["experience"]["signal"] == 0.25
-
-
-def test_job_search_preferences_shape_relevance(tmp_path: Path) -> None:
-    config = Config()
-    profile = config.resume_profile.model_copy(
-        update={
-            "scoring": config.resume_profile.scoring.model_copy(
-                update={"non_preferred_employment_score_cap": 79}
-            )
-        }
-    )
-    runner = SilverToGoldRunner(
-        config,
-        silver_storage=SilverStorage(tmp_path / "silver"),
-        gold_storage=GoldStorage(tmp_path / "gold"),
-        resume_profile=profile,
-    )
-    skills = ["Python", "SQL", "AWS", "machine learning", "Java"]
-
-    def row(title: str, location: str, workplace: WorkplaceType) -> dict[str, object]:
-        return runner._relevance_row(
-            posting(
-                title.casefold().replace(" ", "-"),
-                title=title,
-                normalized_title=title,
-                family="Other",
-                employer="Example",
-                location=location,
-                region="",
-                workplace=workplace,
-                skills=skills,
-            )
-        )
-
-    scientist = row("Data Scientist", "Winter Park, FL, US, 32789", WorkplaceType.ONSITE)
-    assert scientist["title_tier"] == "primary"
-    assert scientist["home_base"] == "Orlando, FL"
-    assert scientist["home_base_miles"] == 6
-    assert scientist["score_cap_reason"] is None
-
-    colorado = row("Software Engineer", "Aurora, CO", WorkplaceType.HYBRID)
-    assert colorado["title_tier"] == "secondary" and colorado["home_base"] == "Denver, CO"
-    assert colorado["score_components"]["title"]["signal"] == 0.85
-
-    # A place name in another state is not a home base: no location credit on-site.
-    elsewhere = row("Data Scientist", "Aurora, Ontario, Canada", WorkplaceType.ONSITE)
-    assert elsewhere["home_base"] is None and elsewhere["home_region_match"] is False
-    assert elsewhere["score_components"]["location"]["signal"] == 0.0
-
-    analyst = row("Data Analyst", "Remote", WorkplaceType.REMOTE)
-    assert analyst["title_tier"] == "lower"
-
-    avoided = row("Data Entry Specialist", "Remote", WorkplaceType.REMOTE)
-    assert avoided["avoided_title_keywords"] == ["data entry"]
-    assert avoided["score_components"]["title"]["signal"] == 0.0
-    assert float(str(avoided["score"])) <= profile.scoring.avoided_title_score_cap
-
-    full_time = runner._relevance_row(
-        posting(
-            "full-time",
-            title="Data Scientist",
-            normalized_title="Data Scientist",
-            family="data_science",
-            employer="Example",
-            location="Remote",
-            region="",
-            workplace=WorkplaceType.REMOTE,
-            skills=skills,
-        ).model_copy(update={"employment_type": EmploymentType.FULL_TIME})
-    )
-    assert full_time["employment_preferred"] is False
-    assert full_time["score_cap_reason"] == "non_preferred_employment_type"
-    assert full_time["score"] == 79
 
 
 def test_watchlist_postings_stay_out_of_market_summaries(tmp_path: Path) -> None:
@@ -544,8 +463,6 @@ def test_watchlist_postings_stay_out_of_market_summaries(tmp_path: Path) -> None
             assert marker not in text, (name, marker)
     opportunities = gold.load("current_opportunities/mart")["opportunities"]
     assert "watched" in {row["job_id"] for row in opportunities}
-    ranked = gold.load("resume_relevance/summary")["ranked_postings"]
-    assert "watched" in {row["job_id"] for row in ranked}
     manifest = gold.load("manifest/latest")
     assert manifest["excluded_watchlist"] == 1
     assert manifest["market_records"] == 2

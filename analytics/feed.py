@@ -159,7 +159,7 @@ def feed_line(
     """Return the posting's feed line, or None when it has no ``posting_key`` (R-7).
 
     A key needs the routed target and the source's external id. The matcher and vocabulary
-    default to the configured ones (the same as the Phase 6.3 comparison uses).
+    default to the configured ones (the same the Silver normalizer uses).
     """
     metadata = posting.metadata
     target = metadata.target

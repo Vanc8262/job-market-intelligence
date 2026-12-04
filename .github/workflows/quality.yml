@@ -25,8 +25,8 @@ jobs:
           node-version: "20"
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt
-      # The optional Bayesian stack (PyMC, nutpie, ArviZ), so the B3 sampler tests run here
-      # too instead of being skipped.
+      # The optional Bayesian stack (PyMC, nutpie, ArviZ), so tests that need it (the ArviZ
+      # diagnostics cross-check) run here too instead of being skipped.
       - name: Install the bayes extra
         run: python -m pip install -e ".[bayes]"
       - name: Verify project

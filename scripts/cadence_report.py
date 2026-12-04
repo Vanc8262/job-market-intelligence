@@ -7,7 +7,7 @@ Usage (the scheduled GitHub Actions workflow runs the first form after each coll
   python scripts/cadence_report.py            # report only, from the existing log
 
 Writes gold/cadence/observations.jsonl (one line per run), gold/cadence/latest.json,
-and gold/cadence/latest.md. Output contains posting IDs and counts, never resume data.
+and gold/cadence/latest.md. Output contains posting IDs and counts, never personal data.
 """
 
 # ruff: noqa: E402

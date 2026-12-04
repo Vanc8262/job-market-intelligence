@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import dataclasses
 import json
 from pathlib import Path
 
 import pytest
 
-from comparison.vocabulary import RequirementVocabulary
 from models.job_posting import (
     CompanyInfo,
     DescriptionInfo,
@@ -23,14 +21,7 @@ from processors import JobPostingNormalizer
 from processors.requirement_vocabulary import RequirementsVocabulary
 from processors.requirements import extract_requirements
 from tests.support.requirement_fixtures import FIXTURES, build_posting
-from utils.config import (
-    ComparisonConcept,
-    ComparisonConfig,
-    Config,
-    RequirementsBoilerplateConfig,
-    RequirementsConcept,
-    RequirementsConfig,
-)
+from utils.config import Config, RequirementsBoilerplateConfig
 
 POSTING = """About the team
 We build data products for hospitals.
@@ -66,8 +57,8 @@ def _kinds(vocabulary: RequirementsVocabulary) -> list[tuple[str, bool, str]]:
     return [(item.text, item.required, item.kind) for item in found]
 
 
-def test_requirements_classify_without_the_comparison_settings() -> None:
-    """The market side needs requirement lines with no resume or comparison.yaml at all."""
+def test_requirements_classify_from_requirements_yaml_alone() -> None:
+    """Requirement lines need only config/requirements.yaml (posting side)."""
     kinds = _kinds(RequirementsVocabulary(Config().requirements))
 
     assert kinds == [
@@ -82,22 +73,6 @@ def test_requirements_classify_without_the_comparison_settings() -> None:
         ("Must be graduating in December 2027 or Spring 2028", True, "graduation"),
         ("A track record of owning projects from start to finish", True, "text"),
         ("Experience with Airflow or dbt is a plus", False, "skill"),
-    ]
-
-
-def test_comparison_vocabulary_classifies_exactly_like_the_processor() -> None:
-    """The 6.3 comparison's vocabulary only adds resume evidence; lines read the same."""
-    config = Config()
-    skills_in_text = JobPostingNormalizer().skills_in_text
-    plain = extract_requirements(
-        _posting(), skills_in_text, vocabulary=RequirementsVocabulary(config.requirements)
-    )
-    resume_side = extract_requirements(
-        _posting(), skills_in_text, vocabulary=RequirementVocabulary(config.comparison)
-    )
-
-    assert [dataclasses.asdict(item) for item in plain] == [
-        dataclasses.asdict(item) for item in resume_side
     ]
 
 
@@ -120,34 +95,22 @@ def test_boilerplate_patterns_are_validated() -> None:
         RequirementsBoilerplateConfig(phrases=["(unclosed"])
 
 
-def test_comparison_concepts_must_exist_in_requirements() -> None:
-    requirements = RequirementsConfig(
-        fields_of_study={"computing": ["computer science"]},
-        concepts={"apis": RequirementsConcept(label="APIs", posting=["API"])},
-    )
-
-    ComparisonConfig(concepts={"apis": ComparisonConcept(resume=["REST"])}).check_against(
-        requirements
-    )
-    with pytest.raises(ValueError, match="not in requirements.yaml"):
-        ComparisonConfig(concepts={"cloud": ComparisonConcept()}).check_against(requirements)
-    with pytest.raises(ValueError, match="unknown field groups"):
-        ComparisonConfig(concepts={"apis": ComparisonConcept(fields=["physics"])}).check_against(
-            requirements
-        )
-
-
 GOLDEN = Path(__file__).parent / "support" / "requirement_golden.json"
 
 
-def test_lifted_requirements_match_comparison_on_fixtures() -> None:
-    """Frozen output of comparison.requirements at the pre-lift commit (24eb5d4)."""
+def test_requirements_match_the_golden_output_on_fixtures() -> None:
+    """Frozen requirement lines from the pre-lift commit (24eb5d4), with and without config.
+
+    The "vocabulary" column was recorded with the old comparison vocabulary, which classified
+    lines exactly like ``RequirementsVocabulary`` (it only added candidate evidence), so the
+    posting-side vocabulary must still reproduce it.
+    """
     golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
     config = Config()
     skills_in_text = JobPostingNormalizer().skills_in_text
     vocabularies = {
         "plain": None,
-        "vocabulary": RequirementVocabulary(config.comparison),
+        "vocabulary": RequirementsVocabulary(config.requirements),
     }
     assert set(golden) == set(FIXTURES)
     for name, (text, qualifications) in FIXTURES.items():
@@ -166,13 +129,3 @@ def test_requirements_vocabulary_builds_from_config() -> None:
 
     assert isinstance(vocabulary, RequirementsVocabulary)
     assert vocabulary.requirements is config
-
-
-def test_comparison_requirements_import_path_still_works() -> None:
-    """comparison.requirements re-exports the lifted module until Task 15."""
-    from comparison import requirements as old
-    from processors import requirements as new
-
-    for name in new.__all__:
-        assert getattr(old, name) is getattr(new, name)
-    assert old.extract_requirements is new.extract_requirements

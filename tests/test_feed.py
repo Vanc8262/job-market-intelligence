@@ -396,6 +396,20 @@ def test_committed_schema_matches_the_line_model() -> None:
     )
 
 
+# Published schema files must stay byte-identical (CLAUDE.md rule 10, config/feed/CHANGELOG.md).
+PUBLISHED_SCHEMA_SHA256 = {
+    "1.0": "0c6f53b9e0029bc969c4854a57ac4773c304bf83969808fb5a04dfecec6b817a",
+    "1.1": "aad88269916d5ba40659e2b4b73f10b80e43c493cc6cd9135ba340629f9ec910",
+}
+
+
+@pytest.mark.parametrize("version", sorted(PUBLISHED_SCHEMA_SHA256))
+def test_published_schema_files_are_byte_identical(version: str) -> None:
+    path = Path(__file__).resolve().parents[1] / "config" / "feed" / f"schema-{version}.json"
+
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == PUBLISHED_SCHEMA_SHA256[version]
+
+
 def test_schema_1_1_lines_equal_1_0() -> None:
     # 1.1 changed the manifest only; the line schema is 1.0's apart from its version value.
     old = json.loads((CHANGELOG_SOURCE.parent / "schema-1.0.json").read_text(encoding="utf-8"))

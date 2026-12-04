@@ -1,7 +1,7 @@
 # How JMIP finds the requirement lines in a posting and classifies each one
 # (processors/requirements.py): skill, concept, degree (incl. field of study), years,
-# graduation, trait, or text. This is posting-side only; matching lines against a resume
-# is the Phase 6.3 comparison (config/comparison.yaml), which uses these settings too.
+# graduation, trait, or text. This is posting-side only: it describes what a posting asks
+# for and never judges a candidate against it.
 version: 1.0.0
 max_requirements: 40
 # Posting text that is never a requirement, beyond the built-in rules for diversity
@@ -35,14 +35,14 @@ boilerplate:
   # "to satisfy customer needs."). A continuation of a dropped line is dropped too.
   join_continuations: true
 # Lines asking when you graduate ("Must be graduating in December 2027 or Spring 2028")
-# become `graduation` lines with month windows. The 6.3 comparison meets one when an
-# expected graduation on the resume falls in a named month or season
+# become `graduation` lines with month windows: a candidate's expected graduation meets
+# one when it falls in a named month or season
 # (`seasons`: [first month, last month]; winter runs from the December before). Two dates
 # joined by "to", "through", "-" or "between ... and" are one window. `later_phrases`
 # after a date leave the window open-ended ("December 2027 or later"); `earlier_phrases`
 # after it or `by_phrases` before it mean any earlier graduation counts; a date after one
-# of `start_phrases` is a start date, met by graduating before it. With no expected
-# graduation on the resume, they are left to self-assess.
+# of `start_phrases` is a start date, met by graduating before it. With no known expected
+# graduation, they are left to self-assess.
 graduation:
   enabled: true
   seasons:
@@ -69,7 +69,7 @@ fields_of_study:
 # Broad abilities postings name in plain words ("APIs, data pipelines, and cloud
 # infrastructure"). `posting` phrases find the concept in a line; `not_with` phrases in
 # the same line override it. Matching ignores case, except terms of one or two characters
-# ("R", "Go"). The resume evidence for each concept is in config/comparison.yaml.
+# ("R", "Go").
 concepts:
   apis_integrations:
     label: APIs and integrations
@@ -148,8 +148,8 @@ concepts:
     label: Automation
     posting: [automation, automate, automating, workflow automation, scripting]
 # Lines about disposition or logistics rather than experience ("You approach challenges
-# with curiosity", "Available to start in June") cannot be checked against a resume. They are shown as "self-assess" and
-# left out of the coverage score.
+# with curiosity", "Available to start in June") cannot be checked from a work history.
+# They are shown as "self-assess" and left out of the coverage score.
 traits: [curiosity, curious, passion, passionate, self-starter, self-motivated, motivated, eager, eagerness, growth mindset, ownership, ambiguity, ambiguous, detail-oriented, attention to detail, team player, collaborative, collaborate, collaboration, communication, communicate, communicator, interpersonal, empathy, empathetic, humble, humility, adaptable, adaptability, resilient, resilience, proactive, initiative, creative, creativity, integrity, enthusiasm, enthusiastic, thrive, fast-paced, you approach, you enjoy, you love, you care, you're excited, you are excited, user of what, users of what, impact the user, impact users, customer obsession, bias for action, sense of urgency, work ethic, problem solver, problem-solver, problem solving, problem-solving, critical thinking, learn quickly, quick learner, willingness to learn, high agency, low ego, judgment, judgement, mission, values, mindset, grit, accountability, accountable, autonomy, autonomous, independently, available to, availability, able to relocate, willing to relocate, relocation, commute, on-site, onsite, in the office, in-office, authorized to work, work authorization, sponsorship, security clearance, travel up to, willing to travel]
 # Words that count as the same thing when a requirement is judged by shared words. Each
 # group folds to its first word; plurals and -ing/-ed/-er/-ment forms are handled by

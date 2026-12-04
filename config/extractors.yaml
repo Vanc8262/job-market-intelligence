@@ -1,4 +1,4 @@
-# Targets run in declaration order. Resume-aligned recommendations are listed
+# Targets run in declaration order. Technical-role recommendations are listed
 # first, followed by the previously selected company career sites.
 # Every target names its cohort (the batch it was added in, YYYY-MM-label), the day it was
 # added, an industry from collection.yaml `industries` and a size band (<200, 200-1k, 1k-10k,

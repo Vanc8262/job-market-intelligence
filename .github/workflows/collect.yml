@@ -2,8 +2,7 @@ name: collect
 
 # Daily job-posting collection. Pipeline data (Bronze, Silver, Gold, checkpoints) lives in
 # the private Vanc8262/jmip-data repository; nothing personal is used or written here.
-# Gold relevance scores in that repository use the template profile; rebuild Gold on your
-# own computer (scripts/build_gold.py) to rank postings against your approved resume.
+# Gold holds market summaries and the current-postings mart, with no per-person scores.
 on:
   schedule:
     - cron: "17 10 * * *" # 10:17 UTC daily (6:17 AM Eastern in summer, 5:17 AM in winter)

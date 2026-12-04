@@ -50,7 +50,7 @@ class _WatchlistBudget:
 
     Called before each search and each fetch; returns why the target must stop, or None.
     Once it has returned a reason it keeps returning it, so a target that stopped never
-    resumes within the run.
+    starts again within the run.
     """
 
     def __init__(

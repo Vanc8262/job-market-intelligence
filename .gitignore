@@ -63,7 +63,8 @@ scripts/logs/
 .DS_Store
 Thumbs.db
 
-# Personal job-search preferences (home bases, name); see config/resume_profile.yaml
+# Local config overrides, such as the owner's old resume_profile.local.yaml (kept on the
+# laptop after the resume side retired; never commit them)
 config/*.local.yaml
 
 # Claude Code: personal notes and machine-specific settings

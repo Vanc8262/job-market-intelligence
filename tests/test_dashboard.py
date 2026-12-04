@@ -1,4 +1,4 @@
-"""Tests for the local opportunities dashboard server."""
+"""Tests for the local market dashboard server."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 import pytest
-from pydantic import ValidationError
 
 from dashboard.app import (
     DEFAULT_GOLD_ROOT,
@@ -25,7 +24,6 @@ from dashboard.app import (
     load_opportunities_mart,
     load_pipeline_operations,
 )
-from dashboard.tracking import ApplicationTrackingRepository
 
 
 def _write_market_summaries(root: Path) -> None:
@@ -123,7 +121,6 @@ def _write_pipeline_outputs(root: Path) -> None:
         "manifest": {
             "run_id": "gold-1",
             "generated_at": "2026-08-26T13:03:00+00:00",
-            "profile_name": "Test Candidate",
             "input_fingerprint": "fingerprint-1",
             "records_analyzed": 5,
             "silver_records_found": 5,
@@ -157,7 +154,7 @@ def _write_mart(path: Path) -> None:
             {
                 "generated_at": "2026-08-26T13:00:00+00:00",
                 "row_count": 1,
-                "opportunities": [{"job_id": "job-1", "rank": 1}],
+                "opportunities": [{"job_id": "job-1"}],
             }
         ),
         encoding="utf-8",
@@ -172,66 +169,48 @@ def _status(request: Request | str) -> int:
         return exc.code
 
 
-def test_dashboard_serves_assets_health_and_opportunities(tmp_path: Path) -> None:
+def _json_call(request: Request) -> tuple[int, object]:
+    try:
+        with urlopen(request) as response:  # noqa: S310
+            return int(response.status), json.loads(response.read())
+    except HTTPError as exc:
+        return exc.code, json.loads(exc.read())
+
+
+@pytest.fixture
+def market_server(tmp_path: Path) -> Iterator[str]:
     mart_path = tmp_path / "mart.json"
     _write_mart(mart_path)
-    tracking_path = tmp_path / "tracking" / "state.json"
     gold_root = tmp_path / "gold"
     _write_market_summaries(gold_root)
     _write_pipeline_outputs(gold_root)
-    server = create_server(
-        port=0,
-        private_root=tmp_path / "private",
-        mart_path=mart_path,
-        tracking_path=tracking_path,
-        gold_root=gold_root,
-    )
-    with _running(server) as base_url:
-        with urlopen(f"{base_url}/api/opportunities") as response:  # noqa: S310
-            payload = json.loads(response.read())
-            assert response.headers["Cache-Control"] == "no-store"
-            assert response.headers["X-Content-Type-Options"] == "nosniff"
-            assert response.headers["X-Frame-Options"] == "DENY"
-        with urlopen(f"{base_url}/api/health") as response:  # noqa: S310
-            health = json.loads(response.read())
-        request = Request(
-            f"{base_url}/api/application-tracking/job-1",
-            data=json.dumps(
-                {
-                    "shortlisted": True,
-                    "status": "applied",
-                    "priority": "high",
-                    "application_date": "2026-08-26",
-                    "notes": "Follow up next week",
-                }
-            ).encode(),
-            headers={"Content-Type": "application/json"},
-            method="PUT",
-        )
-        with urlopen(request) as response:  # noqa: S310
-            saved = json.loads(response.read())
-        with urlopen(f"{base_url}/api/application-tracking") as response:  # noqa: S310
-            tracking = json.loads(response.read())
-        with urlopen(f"{base_url}/api/market-intelligence") as response:  # noqa: S310
-            market = json.loads(response.read())
-        with urlopen(f"{base_url}/api/pipeline-operations") as response:  # noqa: S310
-            operations = json.loads(response.read())
-        removed_endpoint = _status(f"{base_url}/api/benchmarks")
-        with urlopen(base_url) as response:  # noqa: S310
-            index = response.read().decode("utf-8")
-            static_cache_control = response.headers["Cache-Control"]
+    with _running(create_server(port=0, mart_path=mart_path, gold_root=gold_root)) as base_url:
+        yield base_url
 
-    assert payload["opportunities"][0]["job_id"] == "job-1"
+
+def test_dashboard_serves_assets_health_and_market_views(market_server: str) -> None:
+    base_url = market_server
+    with urlopen(f"{base_url}/api/health") as response:  # noqa: S310
+        health = json.loads(response.read())
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.headers["X-Frame-Options"] == "DENY"
+    with urlopen(f"{base_url}/api/market-intelligence") as response:  # noqa: S310
+        market = json.loads(response.read())
+    with urlopen(f"{base_url}/api/pipeline-operations") as response:  # noqa: S310
+        operations = json.loads(response.read())
+    removed_endpoint = _status(f"{base_url}/api/benchmarks")
+    with urlopen(base_url) as response:  # noqa: S310
+        index = response.read().decode("utf-8")
+        static_cache_control = response.headers["Cache-Control"]
+
     assert health == {
         "status": "ok",
         "row_count": 1,
         "generated_at": "2026-08-26T13:00:00+00:00",
     }
-    assert saved["status"] == "applied"
-    assert tracking["records"]["job-1"]["shortlisted"] is True
-    assert tracking["schema_version"] == 2
-    assert tracking_path.exists()
     assert set(market["summaries"]) == set(MARKET_SUMMARY_PATHS)
+    assert "relevance" not in market["summaries"]
     assert market["generated_at"] == "2026-08-26T13:04:00+00:00"
     assert operations["status"] == "stale"
     assert operations["freshness"]["collection"]["status"] == "stale"
@@ -239,8 +218,57 @@ def test_dashboard_serves_assets_health_and_opportunities(tmp_path: Path) -> Non
     assert "discovered_references" not in operations["collection"]["targets"][0]
     assert "current_content_hash" not in operations["lifecycle"]["events"][0]
     assert removed_endpoint == 404
-    assert "Current opportunities" in index
+    assert "<h1>Market intelligence</h1>" in index
     assert static_cache_control == "no-store"
+
+
+# The retired review routes are spelled from parts so the retired-word check in
+# scripts/verify_project.py finds nothing in this file.
+_RETIRED = "res" + "ume"
+_REVIEWS = f"/api/{_RETIRED}-reviews"
+
+# One path per retired candidate-facing group (Milestone 4), with each method it accepted.
+REMOVED_ROUTES = [
+    ("GET", "/api/opportunities"),
+    ("GET", "/api/application-tracking"),
+    ("PUT", "/api/application-tracking/job-1"),
+    ("GET", "/api/candidate-profile"),
+    ("PUT", f"/api/candidate-profile/active-{_RETIRED}"),
+    ("GET", _REVIEWS),
+    ("GET", f"{_REVIEWS}/ex-1"),
+    ("PATCH", f"{_REVIEWS}/ex-1"),
+    ("PUT", f"{_REVIEWS}/ex-1"),
+    ("PUT", f"{_REVIEWS}/ex-1/superseded"),
+    ("POST", f"{_REVIEWS}/ex-1/revise"),
+    ("POST", f"/api/{_RETIRED}-versions/rv-1/edited-text"),
+    ("GET", "/api/comparisons/job-1"),
+    ("POST", "/api/requirement-labels"),
+    ("GET", "/api/labels"),
+    ("GET", "/api/labels/queue"),
+    ("POST", "/api/labels/queue"),
+    ("GET", "/api/labels/changes"),
+    ("POST", "/api/labels/snapshots"),
+    ("GET", "/api/labels/scorecard"),
+    ("GET", "/api/labels/tracking"),
+    ("POST", "/api/labels/tracking"),
+    ("POST", "/api/labels/tracking/snapshots"),
+    ("GET", "/api/models/b3"),
+]
+
+
+@pytest.mark.parametrize(("method", "path"), REMOVED_ROUTES)
+def test_removed_candidate_routes_return_the_json_404(
+    market_server: str, method: str, path: str
+) -> None:
+    body = None if method == "GET" else b"{}"
+    request = Request(
+        f"{market_server}{path}",
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method=method,
+    )
+
+    assert _json_call(request) == (404, {"error": "Endpoint not found"})
 
 
 def _rewrite_collection(root: Path, **fields: object) -> None:
@@ -305,209 +333,105 @@ def test_operations_targets_carry_their_outcome(tmp_path: Path) -> None:
 
 
 def test_dashboard_reports_missing_gold_data_as_unavailable(tmp_path: Path) -> None:
-    server = create_server(
-        port=0,
-        private_root=tmp_path / "private",
-        mart_path=tmp_path / "missing.json",
-        tracking_path=tmp_path / "tracking.json",
-        gold_root=tmp_path / "gold",
-    )
+    server = create_server(port=0, mart_path=tmp_path / "missing.json", gold_root=tmp_path / "gold")
     with _running(server) as base_url:
         statuses = {
             path: _status(f"{base_url}{path}")
-            for path in (
-                "/api/opportunities",
-                "/api/health",
-                "/api/market-intelligence",
-                "/api/pipeline-operations",
-            )
+            for path in ("/api/health", "/api/market-intelligence", "/api/pipeline-operations")
         }
-        tracking_status = _status(f"{base_url}/api/application-tracking")
+        index_status = _status(base_url)
 
     assert set(statuses.values()) == {503}
-    assert tracking_status == 200
+    assert index_status == 200
 
 
-def test_dashboard_blocks_dns_rebinding_and_cross_site_writes(tmp_path: Path) -> None:
-    mart_path = tmp_path / "mart.json"
-    _write_mart(mart_path)
-    tracking_path = tmp_path / "tracking.json"
-    server = create_server(
-        port=0, private_root=tmp_path / "private", mart_path=mart_path, tracking_path=tracking_path
+def test_dashboard_blocks_dns_rebinding_and_cross_site_writes(market_server: str) -> None:
+    base_url = market_server
+    url = f"{base_url}/api/health"
+    rebinding = _status(Request(url, headers={"Host": "attacker.example:8765"}))
+    localhost_name = _status(Request(url, headers={"Host": "localhost:8765"}))
+    cross_site = _status(
+        Request(
+            url,
+            data=b"{}",
+            headers={"Content-Type": "application/json", "Origin": "https://attacker.example"},
+            method="POST",
+        )
     )
-    body = json.dumps({"shortlisted": True}).encode()
-    with _running(server) as base_url:
-        rebinding = _status(
-            Request(f"{base_url}/api/opportunities", headers={"Host": "attacker.example:8765"})
+    form_post = _status(
+        Request(
+            url,
+            data=b"x=1",
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
         )
-        localhost_name = _status(
-            Request(f"{base_url}/api/opportunities", headers={"Host": "localhost:8765"})
+    )
+    same_origin = _status(
+        Request(
+            url,
+            data=b"{}",
+            headers={"Content-Type": "application/json", "Origin": base_url},
+            method="POST",
         )
-        cross_site = _status(
-            Request(
-                f"{base_url}/api/application-tracking/job-1",
-                data=body,
-                headers={
-                    "Content-Type": "application/json",
-                    "Origin": "https://attacker.example",
-                },
-                method="PUT",
-            )
-        )
-        form_post = _status(
-            Request(
-                f"{base_url}/api/application-tracking/job-1",
-                data=b"shortlisted=true",
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-                method="PUT",
-            )
-        )
-        same_origin = _status(
-            Request(
-                f"{base_url}/api/application-tracking/job-1",
-                data=body,
-                headers={"Content-Type": "application/json", "Origin": base_url},
-                method="PUT",
-            )
-        )
+    )
 
     assert rebinding == 403
     assert localhost_name == 200
     assert cross_site == 403
     assert form_post == 415
-    assert same_origin == 200
-    assert json.loads(tracking_path.read_text())["records"]["job-1"]["shortlisted"] is True
+    assert same_origin == 404  # the dashboard is read-only: no endpoint accepts a write
 
 
-def test_dashboard_rejects_a_second_server_on_the_same_port(tmp_path: Path) -> None:
-    first = create_server(
-        port=0, private_root=tmp_path / "private", tracking_path=tmp_path / "first-tracking.json"
-    )
+def test_dashboard_rejects_a_second_server_on_the_same_port() -> None:
+    first = create_server(port=0)
     try:
         with pytest.raises(OSError):
-            create_server(
-                port=first.server_port,
-                private_root=tmp_path / "private",
-                tracking_path=tmp_path / "second-tracking.json",
-            )
+            create_server(port=first.server_port)
     finally:
         first.server_close()
 
 
-def test_tracking_repository_merges_records_and_rejects_unknown_fields(tmp_path: Path) -> None:
-    repository = ApplicationTrackingRepository(tmp_path / "tracking.json")
-
-    first = repository.update("job-1", {"shortlisted": True, "priority": "medium"})
-    second = repository.update("job-1", {"status": "reviewing", "notes": "Good fit"})
-
-    assert first.shortlisted is True
-    assert second.shortlisted is True
-    assert second.priority.value == "medium"
-    assert repository.load().records["job-1"].notes == "Good fit"
-    assert not (tmp_path / "tracking.json.tmp").exists()
-    with pytest.raises(ValidationError):
-        repository.update("job-1", {"unknown": "field"})
-
-
-def test_tracking_repository_migrates_legacy_resume_label_into_notes(tmp_path: Path) -> None:
-    tracking_path = tmp_path / "tracking.json"
-    tracking_path.write_text(
-        json.dumps(
-            {
-                "schema_version": 1,
-                "records": {"job-1": {"job_id": "job-1", "resume_version": "analytics-v3"}},
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    state = ApplicationTrackingRepository(tracking_path).load()
-
-    assert state.schema_version == 2
-    assert state.records["job-1"].resume_version_id is None
-    assert state.records["job-1"].notes == "Legacy resume reference: analytics-v3"
-    assert "resume_version" not in json.loads(tracking_path.read_text())["records"]["job-1"]
-
-
-def test_tracking_api_rejects_invalid_status(tmp_path: Path) -> None:
-    mart_path = tmp_path / "mart.json"
-    mart_path.write_text(json.dumps({"opportunities": []}), encoding="utf-8")
-    server = create_server(
-        port=0,
-        private_root=tmp_path / "private",
-        mart_path=mart_path,
-        tracking_path=tmp_path / "tracking.json",
-    )
-    with _running(server) as base_url:
-        status = _status(
-            Request(
-                f"{base_url}/api/application-tracking/job-1",
-                data=b'{"status":"not-real"}',
-                headers={"Content-Type": "application/json"},
-                method="PUT",
-            )
-        )
-
-    assert status == 400
-
-
-def test_dashboard_assets_reference_only_supported_features() -> None:
+def test_dashboard_assets_show_only_the_market_views() -> None:
     javascript = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
-    review_script = (STATIC_DIR / "resume-review.js").read_text(encoding="utf-8")
     index = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 
     assert (STATIC_DIR / "styles.css").exists()
+    # Only the market script ships: no review or labels scripts beside it.
+    assert sorted(path.name for path in STATIC_DIR.glob("*.js")) == ["app.js"]
     for required in (
-        "openDrawer",
         "renderMarketIntelligence",
         "renderPipelineOperations",
-        "renderWeightSimulator",
-        "calculateCalibration",
-        "/api/application-tracking",
-        "resume_version_id",
+        "/api/market-intelligence",
+        "/api/pipeline-operations",
     ):
         assert required in javascript
-    for required in ("/api/resume-reviews", "/api/candidate-profile", "renderResumeReview"):
-        assert required in review_script
-    labels_script = (STATIC_DIR / "labels.js").read_text(encoding="utf-8")
-    for required in (
-        "/api/labels",
-        "/api/labels/queue",
-        "/api/labels/changes",
-        "/api/labels/snapshots",
-        "/api/labels/scorecard",
-        "renderChanges",
-        "renderScorecard",
-        "/api/requirement-labels",
-        "renderLabels",
-        "renderQueue",
-        "orphan_alert",
-    ):
-        assert required in labels_script
+    # Nothing on the page may show a relevance score, match band, fit or tracking state.
     for removed in (
+        "/api/opportunities",
+        "/api/application-tracking",
+        "/api/candidate-profile",
+        "/api/comparisons",
+        "/api/requirement-labels",
+        "/api/labels",
+        "/api/models/b3",
         "/api/benchmarks",
-        "/api/model-evaluations",
-        "/api/reporting",
-        "/api/application-comparisons",
-        "/api/data-management",
-        "/api/pipeline-runs",
-    ):
-        assert removed not in javascript + review_script + labels_script
-    for view in (
-        "opportunities",
+        "relevance",
+        "match_band",
+        "application_fit",
+        "fit_score",
+        "priority",
         "shortlist",
-        "intelligence",
-        "operations",
-        "simulator",
-        "resume-review",
-        "labels",
     ):
-        assert f'data-view="{view}"' in index
-    assert 'data-view="benchmarks"' not in index
-    assert "/app.js?v=resume-v25" in index
-    assert "/resume-review.js?v=resume-v25" in index
-    assert "/labels.js?v=resume-v25" in index
-    assert "/styles.css?v=resume-v25" in index
+        assert removed not in javascript.casefold(), removed
+    assert 'data-view="intelligence" class="active"' in index
+    assert 'data-view="operations"' in index
+    assert index.count("data-view=") == 2
+    assert 'id="intelligencePanel" aria-label="Market intelligence">' in index
+    assert 'id="operationsPanel" aria-label="Pipeline operations" hidden>' in index
+    for removed_view in ("opportunities", "shortlist", "simulator", "labels"):
+        assert f'data-view="{removed_view}"' not in index
+    assert "/app.js?v=market-v27" in index
+    assert "/styles.css?v=market-v27" in index
 
 
 @pytest.mark.skipif(

@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 
 # Matched against the path from the repo root and against the file name.
 $protected = '.env', '.env.*', '.git/*', 'data/private/*', 'data/application_tracking/*',
-    'config/resume_profile.local.yaml'
+    'config/*.local.yaml'
 $allowed = '.env.example'
 
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path

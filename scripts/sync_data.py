@@ -1,4 +1,4 @@
-"""Pull the latest collected data and re-rank it against your approved resume.
+"""Pull the latest collected data and rebuild Gold on your computer.
 
 Collection runs in GitHub Actions and commits Bronze, Silver, and Gold to the private
 data repository. On your computer, set ``JMIP_PIPELINE_DATA_DIR`` (in ``.env``) to your
@@ -7,10 +7,9 @@ clone of that repository and run:
   python scripts/sync_data.py
 
 It discards local edits in the data clone (Gold files rebuilt here are derived outputs),
-fast-forwards it to the collector's latest commit, then rebuilds Gold so relevance uses
-your approved resume and ``config/resume_profile.local.yaml``, and compares every
-current opportunity with that resume (Phase 6.3; results stay in ``data/private``).
-Application tracking and resumes are stored elsewhere and are never touched.
+fast-forwards it to the collector's latest commit, then rebuilds the Gold market
+summaries and the current-postings mart from the pulled Silver records. Nothing under
+``data/private`` is read or written.
 """
 
 # ruff: noqa: E402
@@ -30,8 +29,6 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from analytics import SilverToGoldRunner
-from comparison.runner import ApplicationComparisonRunner
-from profiles.profile_source import resolve_resume_profile
 from utils.config import Config
 from utils.logger import configure_logging
 
@@ -59,7 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Update the data clone, then rebuild Gold with the personal profile."""
+    """Update the data clone, then rebuild Gold."""
     args = build_parser().parse_args(argv)
     config = Config()
     configure_logging(config)
@@ -87,12 +84,8 @@ def main(argv: list[str] | None = None) -> int:
         detail = getattr(exc, "stderr", None) or str(exc)
         print(json.dumps({**output, "error": str(detail).strip()}, indent=2))
         return 1
-    profile, source = resolve_resume_profile(config)
-    gold = SilverToGoldRunner(config, resume_profile=profile, profile_source=source).run()
-    comparison = ApplicationComparisonRunner(config).run()
-    output.update(
-        {"profile_source": source, "gold": gold.summary(), "comparison": comparison.summary()}
-    )
+    gold = SilverToGoldRunner(config).run()
+    output["gold"] = gold.summary()
     print(json.dumps(output, indent=2, sort_keys=True, default=str))
     return 1 if gold.failed else 0
 
