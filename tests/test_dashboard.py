@@ -331,6 +331,21 @@ def test_dashboard_reports_missing_gold_data_as_unavailable(tmp_path: Path) -> N
     assert index_status == 200
 
 
+@pytest.mark.parametrize(
+    "manifest",
+    ["[]", '{"records_analyzed": 5}', "not json"],
+    ids=["not-an-object", "no-generated-at", "invalid-json"],
+)
+def test_health_reports_a_malformed_gold_manifest_as_unavailable(
+    tmp_path: Path, manifest: str
+) -> None:
+    path = tmp_path / "gold" / "manifest" / "latest.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(manifest, encoding="utf-8")
+    with _running(create_server(port=0, gold_root=tmp_path / "gold")) as base_url:
+        assert _status(f"{base_url}/api/health") == 503
+
+
 def test_dashboard_blocks_dns_rebinding_and_cross_site_writes(market_server: str) -> None:
     base_url = market_server
     url = f"{base_url}/api/health"

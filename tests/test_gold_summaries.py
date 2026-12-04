@@ -22,7 +22,6 @@ from models.job_posting import (
     SourceType,
     WorkplaceType,
 )
-from models.lifecycle import LifecycleEntry, LifecycleState, LifecycleStatus
 from storage import GoldStorage, SilverStorage
 from utils.config import Config
 
@@ -131,7 +130,7 @@ def build_runner(
     return runner, silver, gold
 
 
-def test_gold_runner_builds_all_summaries_and_the_posting_mart(tmp_path: Path) -> None:
+def test_gold_runner_builds_all_summaries_and_no_posting_mart(tmp_path: Path) -> None:
     runner, silver, gold = build_runner(tmp_path)
     silver.save(
         "fixture/data-engineer",
@@ -147,32 +146,6 @@ def test_gold_runner_builds_all_summaries_and_the_posting_mart(tmp_path: Path) -
             skills=["Python", "SQL", "AWS"],
             salary=(100_000, 140_000),
         ),
-    )
-    gold.save(
-        "lifecycle/state",
-        LifecycleState(
-            updated_at=datetime(2026, 8, 25, tzinfo=UTC),
-            last_collection_run_id="collection-test",
-            entries={
-                "data-engineer": LifecycleEntry(
-                    target_name="example-data",
-                    source_name="fixture",
-                    source_reference="data-engineer",
-                    job_id="data-engineer",
-                    external_id="data-engineer",
-                    title="Data Engineer",
-                    employer="Example Data",
-                    profile_name="fixture-profile",
-                    query_names=["data-engineering"],
-                    status=LifecycleStatus.ACTIVE,
-                    first_seen_at=datetime(2026, 8, 20, tzinfo=UTC),
-                    last_seen_at=datetime(2026, 8, 25, tzinfo=UTC),
-                    last_changed_at=datetime(2026, 8, 21, tzinfo=UTC),
-                    content_hash="fixture-hash",
-                    observation_count=2,
-                )
-            },
-        ).model_dump(mode="json"),
     )
     veterinarian = posting(
         "veterinarian",
@@ -220,7 +193,7 @@ def test_gold_runner_builds_all_summaries_and_the_posting_mart(tmp_path: Path) -
         "salaries",
         "manifest",
     }
-    # Only these datasets (and lifecycle state written above) exist: no relevance folder and
+    # Only these datasets exist: no relevance folder and
     # no posting mart (current_opportunities left Gold on 2026-12-04).
     assert {path.name for path in (tmp_path / "gold").iterdir()} == {
         "skills",
@@ -229,7 +202,6 @@ def test_gold_runner_builds_all_summaries_and_the_posting_mart(tmp_path: Path) -
         "locations",
         "salaries",
         "manifest",
-        "lifecycle",
     }
 
     skills = gold.load("skills/summary")
