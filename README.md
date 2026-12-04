@@ -20,10 +20,12 @@ Phenom-backed career sites**.
 
 ## System Flow
 
-For the module and data-flow picture before the market refocus, see the
-[architecture diagram in Lucidchart](https://lucid.app/lucidchart/cbbc8919-a380-4d43-b68f-759b40ae9853/view).
-It shows the architecture at tag `v1.0-candidate-workflow` (including the retired candidate
-side); a redraw for the market-only architecture is a planned follow-up.
+For the module and data-flow picture, see the
+[architecture diagram in Lucidchart](https://lucid.app/lucidchart/ce96d19b-4eba-486c-9da7-4902480efa64/view)
+(also in the repo as [`docs/architecture/jmip-architecture.drawio`](docs/architecture/jmip-architecture.drawio)
+for draw.io and as a [PNG](docs/architecture/jmip-architecture.png)). The
+[earlier chart](https://lucid.app/lucidchart/cbbc8919-a380-4d43-b68f-759b40ae9853/view)
+shows the architecture at tag `v1.0-candidate-workflow`, before the market refocus.
 
 ```text
 Configured targets (census boards + queried sources)
@@ -604,7 +606,7 @@ commands return nonzero when a required stage fails.
 - `tests/`: unit and integration tests.
 - `utils/`: configuration, logging, checkpoints, retries, hashing, and volatile-field handling.
 
-Architecture diagram: [JMIP architecture in Lucidchart](https://lucid.app/lucidchart/cbbc8919-a380-4d43-b68f-759b40ae9853/view) (shows the architecture at tag `v1.0-candidate-workflow`, before the market refocus; a market-only redraw is a planned follow-up)
+Architecture diagram: [JMIP architecture in Lucidchart](https://lucid.app/lucidchart/ce96d19b-4eba-486c-9da7-4902480efa64/view), or `docs/architecture/jmip-architecture.drawio` for draw.io
 (modules and data flow from ATS feeds through Bronze/Silver/Gold to the dashboard, the feed,
 and the Phase 7–8 label and Bayesian models).
 
