@@ -22,7 +22,6 @@ from utils.config import Config
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-DEFAULT_MART_PATH = PROJECT_ROOT / "data" / "gold" / "current_opportunities" / "mart.json"
 DEFAULT_GOLD_ROOT = PROJECT_ROOT / "data" / "gold"
 MARKET_SUMMARY_PATHS = {
     "skills": Path("skills/summary.json"),
@@ -74,17 +73,18 @@ def _hostname(value: str | None) -> str | None:
     return hostname.casefold() if hostname else None
 
 
-def load_opportunities_mart(path: Path = DEFAULT_MART_PATH) -> dict[str, Any]:
-    """Load and minimally validate the current-opportunities Gold mart (for health)."""
+def load_gold_manifest(gold_root: Path = DEFAULT_GOLD_ROOT) -> dict[str, Any]:
+    """Load and minimally validate the latest Gold build manifest (for health)."""
+    path = gold_root / "manifest" / "latest.json"
     if not path.exists():
         raise FileNotFoundError(
-            f"Current-opportunities mart not found: {path}. Run scripts/build_gold.py first."
+            f"Gold manifest not found: {path}. Run scripts/build_gold.py first."
         )
 
     payload = json.loads(path.read_text(encoding="utf-8"))
 
-    if not isinstance(payload, dict) or not isinstance(payload.get("opportunities"), list):
-        raise ValueError("Current-opportunities mart must contain an opportunities list")
+    if not isinstance(payload, dict) or not isinstance(payload.get("generated_at"), str):
+        raise ValueError("Gold manifest must be an object with a generated_at time")
 
     return cast(dict[str, Any], payload)
 
@@ -276,7 +276,6 @@ def load_pipeline_operations(
 class DashboardRequestHandler(SimpleHTTPRequestHandler):
     """Serve dashboard assets and live reporting endpoints."""
 
-    mart_path = DEFAULT_MART_PATH
     gold_root = DEFAULT_GOLD_ROOT
     static_dir = STATIC_DIR
     allowed_hosts: ClassVar[frozenset[str]] = LOOPBACK_HOSTS
@@ -340,12 +339,13 @@ class DashboardRequestHandler(SimpleHTTPRequestHandler):
             return
         if path == "/api/health":
             try:
-                mart = load_opportunities_mart(self.mart_path)
+                manifest = load_gold_manifest(self.gold_root)
                 self._send_json(
                     {
                         "status": "ok",
-                        "row_count": mart.get("row_count", 0),
-                        "generated_at": mart.get("generated_at"),
+                        "records_analyzed": manifest.get("records_analyzed", 0),
+                        "market_records": manifest.get("market_records", 0),
+                        "generated_at": manifest["generated_at"],
                     }
                 )
             except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
@@ -410,7 +410,6 @@ def create_server(
     host: str = "127.0.0.1",
     port: int = 8765,
     *,
-    mart_path: Path = DEFAULT_MART_PATH,
     static_dir: Path = STATIC_DIR,
     gold_root: Path = DEFAULT_GOLD_ROOT,
 ) -> DashboardHTTPServer:
@@ -420,7 +419,6 @@ def create_server(
         "ConfiguredDashboardRequestHandler",
         (DashboardRequestHandler,),
         {
-            "mart_path": mart_path,
             "gold_root": gold_root,
             "static_dir": static_dir,
             "allowed_hosts": frozenset(allowed_hosts),
@@ -434,11 +432,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Serve the JMIP market dashboard")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument(
-        "--mart",
-        type=Path,
-        help="Posting mart read by /api/health (default: in the configured Gold folder)",
-    )
     parser.add_argument(
         "--gold-root",
         type=Path,
@@ -456,9 +449,8 @@ def main(argv: list[str] | None = None) -> int:
     """Run the dashboard until interrupted."""
     args = build_parser().parse_args(argv)
     gold_root = args.gold_root or configured_gold_root()
-    mart_path = args.mart or gold_root / "current_opportunities" / "mart.json"
     try:
-        server = create_server(args.host, args.port, mart_path=mart_path, gold_root=gold_root)
+        server = create_server(args.host, args.port, gold_root=gold_root)
     except OSError as exc:
         print(
             f"Unable to start JMIP dashboard on http://{args.host}:{args.port}: {exc}. "

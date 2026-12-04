@@ -12,7 +12,6 @@ from uuid import uuid4
 
 from bayesian.skills import skill_share_report
 from models.job_posting import JobPosting, PostingStatus, WorkplaceType
-from models.lifecycle import LifecycleEntry, LifecycleState
 from storage import GoldStorage, SilverStorage
 from utils.config import Config
 from utils.hashing import stable_json_hash
@@ -77,7 +76,6 @@ class SilverToGoldRunner:
         "employers": "employers/summary",
         "locations": "locations/summary",
         "salaries": "salaries/summary",
-        "current_opportunities": "current_opportunities/mart",
         "manifest": "manifest/latest",
     }
 
@@ -108,8 +106,8 @@ class SilverToGoldRunner:
             record for record in records if include_inactive or self._is_market_record(record)
         ]
         excluded_inactive = len(records) - len(analyzed)
-        # Watchlist employers are collected for the feed and the per-posting views, but they
-        # are not part of the market, so the five market summaries leave them out.
+        # Watchlist employers are collected for the feed, but they are not part of the
+        # market, so the five market summaries leave them out.
         market = [record for record in analyzed if not record.metadata.watchlist]
         excluded_watchlist = len(analyzed) - len(market)
         fingerprint = self._input_fingerprint(analyzed)
@@ -140,12 +138,6 @@ class SilverToGoldRunner:
             "employers": self._employers_summary(market, context),
             "locations": self._locations_summary(market, context),
             "salaries": self._salaries_summary(market, context),
-            "current_opportunities": self._current_opportunities_mart(
-                analyzed,
-                self._load_lifecycle_by_job(),
-                context,
-                built_at,
-            ),
         }
 
         outputs: dict[str, Path] = {}
@@ -423,116 +415,6 @@ class SilverToGoldRunner:
             ],
         }
 
-    def _current_opportunities_mart(
-        self,
-        records: list[JobPosting],
-        lifecycle_by_job: dict[str, LifecycleEntry],
-        context: dict[str, object],
-        generated_at: datetime,
-    ) -> dict[str, object]:
-        """Build one analytics-ready row for each current posting, newest first.
-
-        Rows carry posting, canonical and lifecycle fields only (no scores). They sort by
-        first seen, newest first, then by job ID, so the order is deterministic.
-        """
-        rows = [
-            self._current_opportunity_row(
-                record, lifecycle_by_job.get(record.metadata.job_id), generated_at
-            )
-            for record in records
-        ]
-        # Two stable sorts: job ID ascending breaks ties within one first-seen time.
-        rows.sort(key=lambda row: str(row["job_id"]))
-        rows.sort(key=lambda row: datetime.fromisoformat(str(row["first_seen_at"])), reverse=True)
-        tracked = sum(bool(row["lifecycle_tracked"]) for row in rows)
-        salary = sum(bool(row["has_salary"]) for row in rows)
-        return {
-            **context,
-            # 2: relevance and ranking columns removed (Milestone 4); rows sort newest first.
-            "schema_version": 2,
-            "grain": "one row per active nonduplicate canonical job posting",
-            "row_count": len(rows),
-            "coverage": {
-                "lifecycle_tracked": tracked,
-                "lifecycle_tracking_share": self._share(tracked, len(rows)),
-                "postings_with_salary": salary,
-                "salary_share": self._share(salary, len(rows)),
-            },
-            "opportunities": rows,
-        }
-
-    def _current_opportunity_row(
-        self,
-        record: JobPosting,
-        lifecycle: LifecycleEntry | None,
-        generated_at: datetime,
-    ) -> dict[str, object]:
-        """Flatten canonical and lifecycle fields for one posting."""
-        all_skills = list(dict.fromkeys([*record.skills.explicit, *record.skills.inferred]))
-        first_seen = lifecycle.first_seen_at if lifecycle else record.metadata.first_seen_at
-        last_seen = lifecycle.last_seen_at if lifecycle else record.metadata.last_seen_at
-        last_changed = lifecycle.last_changed_at if lifecycle else record.updated_at
-        return {
-            "job_id": record.metadata.job_id,
-            "external_id": record.source.external_id,
-            "title": record.position.title,
-            "normalized_title": record.position.normalized_title or record.position.title,
-            "family": record.position.family,
-            "seniority": record.position.seniority,
-            "employer": record.company.normalized_name or record.company.name,
-            "industry": record.company.industry,
-            "location": record.location.raw,
-            "city": record.location.city,
-            "region": record.location.region,
-            "country": record.location.country,
-            "workplace_type": record.location.workplace_type.value,
-            "employment_type": record.employment_type.value,
-            "source": record.source.name,
-            "source_type": record.source.source_type.value,
-            "url": str(record.source.url) if record.source.url else None,
-            "posted_at": (
-                record.metadata.posted_at.isoformat() if record.metadata.posted_at else None
-            ),
-            "expires_at": (
-                record.metadata.expires_at.isoformat() if record.metadata.expires_at else None
-            ),
-            "canonical_status": record.metadata.status.value,
-            "first_seen_at": first_seen.isoformat(),
-            "last_seen_at": last_seen.isoformat(),
-            "last_changed_at": last_changed.isoformat(),
-            "age_days": self._elapsed_days(generated_at, first_seen),
-            "days_since_last_seen": self._elapsed_days(generated_at, last_seen),
-            "lifecycle_tracked": lifecycle is not None,
-            "lifecycle_status": lifecycle.status.value if lifecycle else "untracked",
-            "lifecycle_target": lifecycle.target_name if lifecycle else None,
-            "observation_count": lifecycle.observation_count if lifecycle else None,
-            "consecutive_missing_runs": (lifecycle.consecutive_missing_runs if lifecycle else None),
-            "skills": all_skills,
-            "skill_categories": record.skills.categories,
-            "experience_level": record.experience.level.value,
-            "minimum_experience_years": record.experience.min_years,
-            "maximum_experience_years": record.experience.max_years,
-            "minimum_degree": record.education.minimum_degree.value,
-            "salary_minimum": record.salary.min_amount,
-            "salary_maximum": record.salary.max_amount,
-            "salary_midpoint": self._salary_midpoint(record),
-            "salary_currency": record.salary.currency,
-            "salary_pay_period": record.salary.pay_period.value,
-            "has_salary": self._has_salary(record),
-        }
-
-    def _load_lifecycle_by_job(self) -> dict[str, LifecycleEntry]:
-        """Load the latest lifecycle entry for each canonical job when available."""
-        if not self.gold_storage.exists("lifecycle/state"):
-            return {}
-        state = LifecycleState.model_validate(self.gold_storage.load("lifecycle/state"))
-        by_job: dict[str, LifecycleEntry] = {}
-        for entry in state.entries.values():
-            previous = by_job.get(entry.job_id)
-            if previous is None or entry.last_seen_at > previous.last_seen_at:
-                by_job[entry.job_id] = entry
-        return by_job
-
     @staticmethod
     def _salary_statistics(records: list[JobPosting]) -> dict[str, object]:
         minimums = [
@@ -566,10 +448,6 @@ class SilverToGoldRunner:
         if minimum is not None and maximum is not None:
             return (minimum + maximum) / 2
         return minimum if minimum is not None else maximum
-
-    @staticmethod
-    def _elapsed_days(later: datetime, earlier: datetime) -> int:
-        return max(0, (later - earlier).days)
 
     @staticmethod
     def _has_salary(record: JobPosting) -> bool:

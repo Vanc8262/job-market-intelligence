@@ -14,14 +14,13 @@ import pytest
 
 from dashboard.app import (
     DEFAULT_GOLD_ROOT,
-    DEFAULT_MART_PATH,
     MARKET_SUMMARY_PATHS,
     OPERATIONS_PATHS,
     STATIC_DIR,
     DashboardHTTPServer,
     create_server,
+    load_gold_manifest,
     load_market_intelligence,
-    load_opportunities_mart,
     load_pipeline_operations,
 )
 
@@ -123,6 +122,7 @@ def _write_pipeline_outputs(root: Path) -> None:
             "generated_at": "2026-08-26T13:03:00+00:00",
             "input_fingerprint": "fingerprint-1",
             "records_analyzed": 5,
+            "market_records": 4,
             "silver_records_found": 5,
             "excluded_inactive": 0,
             "invalid_silver_records": 0,
@@ -148,19 +148,6 @@ def _running(server: DashboardHTTPServer) -> Iterator[str]:
         thread.join(timeout=2)
 
 
-def _write_mart(path: Path) -> None:
-    path.write_text(
-        json.dumps(
-            {
-                "generated_at": "2026-08-26T13:00:00+00:00",
-                "row_count": 1,
-                "opportunities": [{"job_id": "job-1"}],
-            }
-        ),
-        encoding="utf-8",
-    )
-
-
 def _status(request: Request | str) -> int:
     try:
         with urlopen(request) as response:  # noqa: S310
@@ -179,12 +166,10 @@ def _json_call(request: Request) -> tuple[int, object]:
 
 @pytest.fixture
 def market_server(tmp_path: Path) -> Iterator[str]:
-    mart_path = tmp_path / "mart.json"
-    _write_mart(mart_path)
     gold_root = tmp_path / "gold"
     _write_market_summaries(gold_root)
     _write_pipeline_outputs(gold_root)
-    with _running(create_server(port=0, mart_path=mart_path, gold_root=gold_root)) as base_url:
+    with _running(create_server(port=0, gold_root=gold_root)) as base_url:
         yield base_url
 
 
@@ -206,8 +191,9 @@ def test_dashboard_serves_assets_health_and_market_views(market_server: str) -> 
 
     assert health == {
         "status": "ok",
-        "row_count": 1,
-        "generated_at": "2026-08-26T13:00:00+00:00",
+        "records_analyzed": 5,
+        "market_records": 4,
+        "generated_at": "2026-08-26T13:03:00+00:00",
     }
     assert set(market["summaries"]) == set(MARKET_SUMMARY_PATHS)
     assert "relevance" not in market["summaries"]
@@ -333,7 +319,7 @@ def test_operations_targets_carry_their_outcome(tmp_path: Path) -> None:
 
 
 def test_dashboard_reports_missing_gold_data_as_unavailable(tmp_path: Path) -> None:
-    server = create_server(port=0, mart_path=tmp_path / "missing.json", gold_root=tmp_path / "gold")
+    server = create_server(port=0, gold_root=tmp_path / "gold")
     with _running(server) as base_url:
         statuses = {
             path: _status(f"{base_url}{path}")
@@ -343,6 +329,21 @@ def test_dashboard_reports_missing_gold_data_as_unavailable(tmp_path: Path) -> N
 
     assert set(statuses.values()) == {503}
     assert index_status == 200
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    ["[]", '{"records_analyzed": 5}', "not json"],
+    ids=["not-an-object", "no-generated-at", "invalid-json"],
+)
+def test_health_reports_a_malformed_gold_manifest_as_unavailable(
+    tmp_path: Path, manifest: str
+) -> None:
+    path = tmp_path / "gold" / "manifest" / "latest.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(manifest, encoding="utf-8")
+    with _running(create_server(port=0, gold_root=tmp_path / "gold")) as base_url:
+        assert _status(f"{base_url}/api/health") == 503
 
 
 def test_dashboard_blocks_dns_rebinding_and_cross_site_writes(market_server: str) -> None:
@@ -435,14 +436,14 @@ def test_dashboard_assets_show_only_the_market_views() -> None:
 
 
 @pytest.mark.skipif(
-    not DEFAULT_MART_PATH.exists() or not (DEFAULT_GOLD_ROOT / "manifest/latest.json").exists(),
+    not (DEFAULT_GOLD_ROOT / "manifest/latest.json").exists(),
     reason="requires locally built Gold data (run the pipeline first)",
 )
 def test_live_gold_outputs_match_the_dashboard_contract() -> None:
-    mart = load_opportunities_mart()
+    manifest = load_gold_manifest()
     market = load_market_intelligence()
     operations = load_pipeline_operations()
 
-    assert mart["row_count"] == len(mart["opportunities"])
+    assert "current_opportunities" not in manifest["datasets"]
     assert set(market["summaries"]) == set(MARKET_SUMMARY_PATHS)
     assert operations["collection"]["targets_attempted"] >= 1

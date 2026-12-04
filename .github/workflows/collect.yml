@@ -2,7 +2,7 @@ name: collect
 
 # Daily job-posting collection. Pipeline data (Bronze, Silver, Gold, checkpoints) lives in
 # the private Vanc8262/jmip-data repository; nothing personal is used or written here.
-# Gold holds market summaries and the current-postings mart, with no per-person scores.
+# Gold holds market summaries and the posting feed, with no per-person scores.
 on:
   schedule:
     - cron: "17 10 * * *" # 10:17 UTC daily (6:17 AM Eastern in summer, 5:17 AM in winter)

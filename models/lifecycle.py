@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class LifecycleStatus(StrEnum):
-    """Observed availability state within a configured candidate profile."""
+    """Observed availability state within a configured collection profile."""
 
     ACTIVE = "active"
     MISSING = "missing"

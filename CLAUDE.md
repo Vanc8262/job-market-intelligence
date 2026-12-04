@@ -108,7 +108,7 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | `pipeline/` | Collection (census vs queried, watchlist merge and `watchlist_budget`), processing, lifecycle (stable posting identity across retitles), data-quality gateway. `board_health.py` counts straight 404 runs per board and disables dead boards (`gold/collection/board_health.json`). |
 | `config/collection.yaml` | Census vs queried sources, technical families, the nine market queries, per-target caps, `disable_after_404s`, `watchlist_budget`, industries. |
 | `utils/volatile.py`, `storage/current_version.py` | Bronze churn control: per-source `volatile_fields` (`config/sources.yaml`) are left out of the version hash; each Bronze posting folder in jmip-data holds a `_current.txt` pointer naming the version last fetched, which processing replays last. |
-| `analytics/gold_summaries.py` | Gold: skills, titles, employers, locations, salaries (market records only: active, not duplicate, not watchlist), the `current_opportunities` posting mart (no scores, `schema_version` 2, sorted first seen newest first, then job ID), and the manifest (`market_records`, `excluded_watchlist`). |
+| `analytics/gold_summaries.py` | Gold: skills, titles, employers, locations, salaries (market records only: active, not duplicate, not watchlist) and the manifest (`market_records`, `excluded_watchlist`). |
 | `analytics/feed.py`, `config/feed.yaml`, `config/feed/` | The versioned posting feed for job-search-agent (`gold/feed/`): one JSONL file per target keyed by `posting_key`, `schema.json` and `CHANGELOG.md` copied byte for byte, `manifest.json` (feed 1.1: `quality_gate`, per-target `last_successful_run` and `last_run_outcome`). Fails closed per target. |
 | `analytics/cadence.py` | Cadence monitoring: replays daily runs as weekly/biweekly schedules (`scripts/cadence_report.py`). |
 | `bayesian/` | Phase 8: diagnostics (ArviZ-equivalent R-hat/ESS), Beta-Binomial posteriors, quality-gate verdicts, skill-share shrinkage, model cards (B0–B1); `evaluation.py` (PSIS-LOO, LOO Brier, reliability) for later sampled models. |
@@ -125,7 +125,7 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | 6 Candidate workflow | Retired to tag `v1.0-candidate-workflow`; lives on in job-search-agent |
 | 7 Bayesian evaluation | Re-pointed: taxonomy accuracy (Part E, posting labels on `labeling/`) |
 | 8 B0–B1 | Complete; skill weekly view next (Part F) |
-| 8 B3 | Retired with Phase 6 (design kept in `docs/design/phase-8-b3-relevance-weights.md`) |
+| 8 B3 | Retired with Phase 6 (design and code at tag `v1.0-candidate-workflow`) |
 | 8 B2, B4, B5 | Next, in that order, each with its own design when data allows; B5 delivers the headline |
 | 9 Embeddings | Future; feeds Part E normalization first |
 | New: Market report | Weekly public page from Gold, after B2 |
