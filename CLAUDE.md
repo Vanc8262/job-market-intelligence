@@ -36,7 +36,10 @@ to Phase 9.
   `..\jmip-data`. `.env` sets `JMIP_PIPELINE_DATA_DIR=../jmip-data`, which rebases
   bronze/silver/gold/checkpoints there.
 - GitHub Actions `collect.yml` runs collection daily at **10:17 UTC** (120-minute timeout)
-  and pushes to jmip-data (deploy key secret `JMIP_DATA_DEPLOY_KEY`). Keep that schedule
+  and pushes to jmip-data (deploy key secret `JMIP_DATA_DEPLOY_KEY`). GitHub's own cron
+  starts hours late, so a daily scheduled task in the Claude project starts the workflow by
+  `workflow_dispatch` (`count_for_cadence=true`) at 10:17 UTC; the cron stays as a backup
+  that stops early when today's collection is already in jmip-data. Keep that schedule
   unless asked. `quality.yml` runs the verify gate on push and PR, with the `bayes` extra
   installed.
 

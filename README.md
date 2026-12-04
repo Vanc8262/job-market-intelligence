@@ -390,6 +390,13 @@ Bronze, Silver, Gold (including the feed), and checkpoints to the private
 secret). It can also be run by hand from the Actions tab, with an optional per-target limit
 and targets file. The job has a 120-minute timeout.
 
+GitHub treats scheduled runs as best effort: from November to December 2026 the 10:17 UTC
+cron started 4 to 13 hours late, after job-search-agent's 7:52 AM Eastern read. So a daily
+scheduled task in the owner's Claude project starts the workflow at 10:17 UTC through
+`workflow_dispatch` with `count_for_cadence=true`. The cron stays as a backup: a scheduled
+run that finds a `Collection <today>` commit already in jmip-data stops after its first
+steps, so a day is never collected or counted twice.
+
 On your computer, clone the data repository next to the project and point JMIP at it:
 
 ```powershell
