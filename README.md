@@ -248,8 +248,8 @@ target, so lifecycle still ages postings recorded under an earlier set of watchl
 A full run likewise ages entries recorded by earlier `--query-name` subset runs, or found only
 by a query that has since been disabled in `collection.yaml`.
 
-**Watchlist run budget.** Watchlist-only targets run after every market target, in an order
-rotated by the run date, and are bounded by `watchlist_budget` in `collection.yaml`: after
+**Watchlist run budget.** Watchlist-only targets run after every market target (census, one-request
+watchlist boards before queried ones, each group in an order rotated by the run date), and are bounded by `watchlist_budget` in `collection.yaml`: after
 `stop_after_minutes` (95) since the run started no watchlist-only target starts (it is listed
 as `skipped: budget` under `budget_skipped_targets`, not as a failure); a running one stops
 searching and fetching after `target_minutes` (10) or after `throttled_request_limit` (4)
@@ -409,6 +409,59 @@ slowest schedule that misses at most 5% of postings. The latest report is in the
 repository's `CADENCE.md` and in each run's summary. To change the schedule, edit the
 `cron` line in the workflow (weekly: `17 10 * * 1`; every other week is not expressible
 in cron, so use weekly plus a week-number check, or the 1st and 15th: `17 10 1,15 * *`).
+
+## Local Workday watchlist collection
+
+Workday throttles GitHub's runner addresses (HTTP 429 on the first request of every run), so
+watchlist-only Workday boards are collected from this computer instead. The GitHub run leaves
+them out and lists them as `local_targets` in its collection summary.
+`scripts\collect_local.ps1` keeps its own clone of the data repository at
+`%LOCALAPPDATA%\jmip\jmip-data-collector` (override with `-DataDir`; `-Remote` defaults to
+`https://github.com/Vanc8262/jmip-data.git`). It never touches your `..\jmip-data` clone and
+refuses to run against it. Each run resets the clone to `origin/main`, runs
+`collect_candidates.py --local`, commits only `bronze/`, `checkpoints/` and
+`gold/collection/local/` (anything else changed: it stops without committing), and pushes with
+up to 3 rebase retries. The transcript is `logs\collect_local_<date>.log`; error text from git and Python goes to the
+console and to `logs\jmip.log` / `logs\errors.log`, not the transcript. The task runs only
+while you are logged on (intended: it uses your git sign-in). The script warns (and still runs)
+when this project checkout is not on `master`, because lifecycle matches the collected data to Silver
+built by master's code. The console and transcript summary names each watchlist board only as
+`watchlist#<hash>` and lists no references; the full summary stays in `gold/collection/local/latest`.
+
+Run it once by hand, then check the result in the clone:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\collect_local.ps1
+Get-Content "$env:LOCALAPPDATA\jmip\jmip-data-collector\gold\collection\local\latest.json"
+```
+
+Then register the daily task (1:00 PM local time; runs as soon as possible after a missed
+start; only with a network; stops after 4 hours):
+
+```powershell
+$root = (Get-Location).Path
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' `
+  -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$root\scripts\collect_local.ps1`"" `
+  -WorkingDirectory $root
+$trigger = New-ScheduledTaskTrigger -Daily -At 1:00PM
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable `
+  -ExecutionTimeLimit (New-TimeSpan -Hours 4)
+Register-ScheduledTask -TaskName 'JMIP local collection' -Action $action `
+  -Trigger $trigger -Settings $settings
+```
+
+The 4-hour limit exists because the local run is deliberately slow: `local_collection.rate_limit_per_minute`
+in `config/collection.yaml` (10, one request every 6 s) replaces Workday's 30 per minute, which drew
+many HTTP 429 retries. Expect about 8 minutes per board (77 requests); omit the key to use each
+source's own rate. To raise the limit on an already registered task:
+
+```powershell
+Set-ScheduledTask -TaskName 'JMIP local collection' -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4))
+```
+
+Data collected here reaches Silver, Gold and the feed on the next GitHub run, so it is up to a
+day late. Each local summary is applied to posting lifecycle once, so a few days with the
+laptop off do not age postings repeatedly.
 
 ## Pipeline Commands
 

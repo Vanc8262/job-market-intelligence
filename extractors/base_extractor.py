@@ -108,6 +108,12 @@ class BaseExtractor(ABC):
         # paginated search or a slow retry cannot overrun the watchlist budget.
         self.request_stop: Callable[[], str | None] | None = None
 
+    def set_request_rate(self, requests_per_minute: int) -> None:
+        """Space requests ``60 / requests_per_minute`` seconds apart instead of the source rate."""
+        if requests_per_minute < 1:
+            raise ValueError("requests_per_minute must be at least 1")
+        self._minimum_request_interval = 60.0 / requests_per_minute
+
     def check_request_stop(self) -> None:
         """Raise ``BudgetStopped`` when the ``request_stop`` hook returns a reason."""
         if self.request_stop is None:

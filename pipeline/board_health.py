@@ -16,6 +16,7 @@ from typing import Literal
 from storage import GoldStorage
 
 BOARD_HEALTH_KEY = "collection/board_health"
+LOCAL_BOARD_HEALTH_KEY = "collection/local/board_health"
 
 BoardStatus = Literal["ok", "not_found", "error"]
 
@@ -38,18 +39,25 @@ class BoardHealthEntry:
 class BoardHealth:
     """Load, check, update and save the board health record in Gold storage."""
 
-    def __init__(self, storage: GoldStorage, *, disable_after_404s: int) -> None:
+    def __init__(
+        self,
+        storage: GoldStorage,
+        *,
+        disable_after_404s: int,
+        key: str = BOARD_HEALTH_KEY,
+    ) -> None:
         """Bind the Gold storage that holds ``collection/board_health.json``."""
         if disable_after_404s < 1:
             raise ValueError("disable_after_404s must be at least 1")
         self.storage = storage
+        self.key = key
         self.disable_after_404s = disable_after_404s
         self.entries: dict[str, BoardHealthEntry] = self._load()
 
     def _load(self) -> dict[str, BoardHealthEntry]:
-        if not self.storage.exists(BOARD_HEALTH_KEY):
+        if not self.storage.exists(self.key):
             return {}
-        payload = self.storage.load(BOARD_HEALTH_KEY)
+        payload = self.storage.load(self.key)
         if not isinstance(payload, dict):
             raise ValueError("board_health.json must hold a mapping of target names")
         entries: dict[str, BoardHealthEntry] = {}
@@ -94,7 +102,7 @@ class BoardHealth:
     def save(self) -> None:
         """Write the record back to ``collection/board_health.json``."""
         self.storage.save(
-            BOARD_HEALTH_KEY,
+            self.key,
             {name: asdict(entry) for name, entry in sorted(self.entries.items())},
         )
 
@@ -108,4 +116,10 @@ class BoardHealth:
         return entry
 
 
-__all__ = ["BOARD_HEALTH_KEY", "BoardHealth", "BoardHealthEntry", "BoardStatus"]
+__all__ = [
+    "BOARD_HEALTH_KEY",
+    "LOCAL_BOARD_HEALTH_KEY",
+    "BoardHealth",
+    "BoardHealthEntry",
+    "BoardStatus",
+]

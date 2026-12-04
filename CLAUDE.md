@@ -54,6 +54,7 @@ to Phase 9.
 .\.venv\Scripts\python.exe scripts\check_board.py greenhouse <token>   # dry-run a board before adding it
 .\.venv\Scripts\python.exe -m dashboard.app                # http://127.0.0.1:8765 (run as a module)
 .\.venv\Scripts\python.exe scripts\cadence_report.py
+.\scripts\collect_local.ps1                                  # laptop task: local Workday watchlist boards (README)
 ```
 
 How we test and verify correctness, completeness, and data cleanliness (and the checks each
@@ -113,7 +114,7 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | `bayesian/` | Phase 8: diagnostics (ArviZ-equivalent R-hat/ESS), Beta-Binomial posteriors, quality-gate verdicts, skill-share shrinkage, model cards (B0–B1); `evaluation.py` (PSIS-LOO, LOO Brier, reliability) for later sampled models. |
 | `labeling/` | Item-agnostic Phase 7 machinery: `store.py` (`LabelItem` protocol with `key()`/`group()`, schema v2 `LabelRecord` header, append-only JSONL `LabelStore`), `sampling.py` (`sample_rank`, `stratified_heads`), `queue.py` (`build_queue`, `is_queue_head`), `agreement.py` (Beta-Binomial and population-weighted rates), `snapshots.py` (`create_snapshot`, SHA-256 prefix checks). Posting labels (refocus Part E) will add their own item and record types. |
 | `dashboard/` | Read-only `ThreadingHTTPServer` JSON API (`/api/market-intelligence`, `/api/pipeline-operations`, `/api/health`; anything else is a JSON 404) + vanilla JS (`static/app.js`). Views: Market intelligence (default) and Pipeline operations. Reads `configured_gold_root()`. |
-| `scripts/` | CLI entry points (JSON output, non-zero exit on failure). `check_board.py` dry-runs a Greenhouse/Lever/Ashby board before it is added; `verify_project.py` is the gate. |
+| `scripts/` | CLI entry points (JSON output, non-zero exit on failure). `check_board.py` dry-runs a Greenhouse/Lever/Ashby board before it is added; `verify_project.py` is the gate. `collect_local.ps1` is the laptop scheduled task: it runs `collect_candidates.py --local` (Bronze only, `local_collection.sources` targets) in a dedicated clone under `%LOCALAPPDATA%\jmip\jmip-data-collector`, never `..\jmip-data`, and pushes only `bronze/`, `checkpoints/`, `gold/collection/local/`; the next GitHub run processes it (README "Local Workday watchlist collection"). |
 | `utils/config.py` | Typed config loader for every YAML file. |
 
 ## Roadmap

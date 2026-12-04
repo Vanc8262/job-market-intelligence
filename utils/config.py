@@ -582,6 +582,20 @@ class WatchlistBudgetConfig(BaseModel):
     throttled_request_limit: int = Field(default=4, ge=1)
 
 
+class LocalCollectionConfig(BaseModel):
+    """Sources whose watchlist-only targets are collected only by the local run.
+
+    See docs/design/2026-12-03-local-workday-watchlist.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    sources: list[str] = Field(default_factory=list)
+    # Requests per minute every extractor of the local run uses instead of its source's own
+    # `rate_limit_per_minute`; None keeps the source rates.
+    rate_limit_per_minute: int | None = Field(default=None, gt=0)
+
+
 class CollectionConfig(BaseModel):
     """Collection and market-filter settings (`collection.yaml`)."""
 
@@ -602,6 +616,7 @@ class CollectionConfig(BaseModel):
     target_names: list[str] = Field(default_factory=list)
     queries: list[CandidateQueryConfig] = Field(min_length=1)
     watchlist_budget: WatchlistBudgetConfig = Field(default_factory=WatchlistBudgetConfig)
+    local_collection: LocalCollectionConfig = Field(default_factory=LocalCollectionConfig)
 
     @model_validator(mode="after")
     def validate_collection(self) -> Self:
@@ -632,6 +647,14 @@ def validate_collection_sources(collection: CollectionConfig, sources: SourcesCo
     unknown = [item for item in listed if item not in sources.sources]
     if unknown:
         raise ConfigError(f"collection.yaml sources are not families in sources.yaml: {unknown}")
+    local_unknown = [
+        item for item in collection.local_collection.sources if item not in sources.sources
+    ]
+    if local_unknown:
+        raise ConfigError(
+            f"collection.yaml local_collection sources are not families in sources.yaml: "
+            f"{local_unknown}"
+        )
     blocked = [
         item
         for item in listed

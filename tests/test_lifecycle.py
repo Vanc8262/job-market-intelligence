@@ -6,43 +6,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from models.job_posting import (
-    CompanyInfo,
-    DescriptionInfo,
     JobPosting,
     LocationInfo,
     PositionInfo,
-    PostingMetadata,
     PostingStatus,
-    SourceInfo,
-    SourceType,
 )
 from models.lifecycle import LifecycleEventType
 from pipeline import PostingLifecycleRunner
 from storage import GoldStorage, SilverStorage
+from tests.support.lifecycle import local_summary, numbered_posting, posting, target_summary
 from utils.config import LifecycleConfig
-
-
-def posting(at: datetime, description: str = "Build data systems with Python.") -> JobPosting:
-    """Return one canonical lifecycle fixture."""
-    return JobPosting(
-        metadata=PostingMetadata(
-            job_id="job-1",
-            status=PostingStatus.ACTIVE,
-            first_seen_at=at,
-            last_seen_at=at,
-        ),
-        source=SourceInfo(
-            name="lever",
-            source_type=SourceType.ATS,
-            external_id="external-1",
-            url="https://jobs.example.com/external-1",
-        ),
-        company=CompanyInfo(name="Example", normalized_name="Example"),
-        position=PositionInfo(title="Data Engineer", normalized_title="Data Engineer"),
-        description=DescriptionInfo(clean_text=description),
-        created_at=at,
-        updated_at=at,
-    ).with_derived_metadata()
 
 
 def collection_summary(
@@ -222,49 +195,6 @@ def lifecycle_runner(tmp_path: Path, *postings: JobPosting) -> PostingLifecycleR
         gold_storage=GoldStorage(tmp_path / "gold"),
         lifecycle_config=LifecycleConfig(missing_runs_before_removed=2),
     )
-
-
-def numbered_posting(at: datetime, number: int, source: str = "workday") -> JobPosting:
-    """Return a posting with its own job id and external id."""
-    item = posting(at)
-    item.metadata.job_id = f"job-{number}"
-    item.source.name = source
-    item.source.external_id = f"external-{number}"
-    return item
-
-
-def target_summary(
-    run_id: str,
-    at: datetime,
-    *,
-    query_names: list[str],
-    observed: list[int],
-    profile_name: str = "new-profile",
-    census: bool = False,
-    succeeded: bool = True,
-    full_scope: bool | None = None,
-) -> dict[str, object]:
-    """Return evidence for one Workday-style target with several queries."""
-    return {
-        "run_id": run_id,
-        "profile_name": profile_name,
-        "finished_at": at.isoformat(),
-        "targets": [
-            {
-                "target": "example-workday",
-                "source": "workday",
-                "succeeded": succeeded,
-                "collection_mode": "census" if census else "queried",
-                **({} if full_scope is None else {"full_scope": full_scope}),
-                "queries": [{"query_name": name, "succeeded": succeeded} for name in query_names],
-                "discovered_references": [f"external-{number}" for number in observed],
-                "observations": [
-                    {"reference": f"external-{number}", "job_id": f"job-{number}"}
-                    for number in observed
-                ],
-            }
-        ],
-    }
 
 
 def entry_states(runner: PostingLifecycleRunner) -> dict[str, tuple[str, str, list[str]]]:
@@ -873,3 +803,78 @@ def test_workday_edit_then_close_leaves_no_active_record(tmp_path: Path) -> None
     assert workday_entries(runner) == {WD_OLD: ("removed", "job-A")}
     assert silver_record(runner, "job-B", "workday").metadata.superseded_by == "job-A"
     assert active_records(runner, "R-101") == []
+
+
+def test_local_run_tracks_its_own_run_id_and_keeps_the_github_latest(tmp_path: Path) -> None:
+    at = datetime(2026, 8, 1, tzinfo=UTC)
+    runner = lifecycle_runner(tmp_path, posting(at), numbered_posting(at, 2))
+    runner.run(collection_summary=collection_summary("github-1", at))
+    latest = runner.gold_storage.load("lifecycle/latest")
+    summary = runner.gold_storage.load("lifecycle/summary")
+
+    result = runner.run(collection_summary=local_summary("local-1", at, [2]), local=True)
+
+    state = runner.gold_storage.load("lifecycle/state")
+    assert state["last_collection_run_id"] == "github-1"
+    assert state["last_local_collection_run_id"] == "local-1"
+    assert result.events and not result.already_applied
+    assert runner.gold_storage.exists("lifecycle/runs/local-1")
+    assert set(result.output_paths) == {"state", "run"}
+    assert runner.gold_storage.load("lifecycle/latest") == latest
+    assert runner.gold_storage.load("lifecycle/summary") == summary
+
+    assert runner.run(
+        collection_summary=local_summary("local-1", at, [2]), local=True
+    ).already_applied
+    github = runner.run(collection_summary=collection_summary("github-2", at))
+    assert not github.already_applied
+    state = runner.gold_storage.load("lifecycle/state")
+    assert state["last_local_collection_run_id"] == "local-1"
+    assert state["last_collection_run_id"] == "github-2"
+
+
+def test_pending_local_summary_is_returned_until_applied(tmp_path: Path) -> None:
+    at = datetime(2026, 8, 1, tzinfo=UTC)
+    runner = lifecycle_runner(tmp_path, numbered_posting(at, 2))
+    assert runner.pending_local_summary() is None
+
+    pending = local_summary("local-1", at, [2])
+    runner.gold_storage.save("collection/local/latest", pending)
+    assert runner.pending_local_summary() == pending
+
+    runner.run(collection_summary=pending, local=True)
+    assert runner.pending_local_summary() is None
+
+
+def test_pending_local_summary_ignores_malformed_or_market_files(tmp_path: Path) -> None:
+    at = datetime(2026, 8, 1, tzinfo=UTC)
+    runner = lifecycle_runner(tmp_path)
+    market = local_summary("local-1", at, [2])
+    market["mode"] = "market"
+    for payload in (["not", "a", "dict"], market, {"mode": "local"}):
+        runner.gold_storage.save("collection/local/latest", payload)
+        assert runner.pending_local_summary() is None
+    path = runner.gold_storage.path_for("collection/local/latest", ".json")
+    path.write_text("{not json", encoding="utf-8")
+    assert runner.pending_local_summary() is None
+
+
+def test_state_without_the_local_run_id_still_loads(tmp_path: Path) -> None:
+    at = datetime(2026, 8, 1, tzinfo=UTC)
+    runner = lifecycle_runner(tmp_path, numbered_posting(at, 2))
+    runner.gold_storage.save(
+        "lifecycle/state",
+        {
+            "schema_version": 1,
+            "updated_at": at.isoformat(),
+            "last_collection_run_id": "github-0",
+            "entries": {},
+        },
+    )
+    pending = local_summary("local-1", at, [2])
+    runner.gold_storage.save("collection/local/latest", pending)
+
+    assert runner.pending_local_summary() == pending
+    result = runner.run(collection_summary=pending, local=True)
+    assert result.current_counts["active"] == 1
+    assert runner.gold_storage.load("lifecycle/state")["last_collection_run_id"] == "github-0"
