@@ -123,7 +123,9 @@ Order (one PR each, each passing `scripts/verify_project.py`):
    `ranking.yaml`, the resume parts of `labels.yaml`. Gold stops writing
    `resume_relevance` and the relevance columns of `current_opportunities`
    (`_relevance_row`, `_resume_summary`, `relevance_by_job` in `analytics/gold_summaries.py`).
-   `current_opportunities` becomes the posting mart without scores.
+   `current_opportunities` becomes the posting mart without scores. (Update 2026-12-04: Van
+   removed the mart entirely; only dashboard health read it and job-search-agent reads the
+   feed. Health now reads the Gold manifest.)
 5. **Docs.** README and CLAUDE.md rewritten around the new goal; roadmap table updated
    (section 12). The B3 design doc stays in `docs/design/` marked "retired, see tag".
 

@@ -43,7 +43,7 @@ Configured targets (census boards + queried sources)
           |               |
           +-------+-------+
                   v
-   Gold: market summaries, posting mart, feed
+   Gold: market summaries, feed
                   |
           +-------+-------+
           |               |
@@ -56,7 +56,7 @@ Configured targets (census boards + queried sources)
 | --- | --- | --- |
 | Bronze | Immutable source responses and audit evidence | `data/bronze/` |
 | Silver | Validated, normalized, deduplicated job postings | `data/silver/` |
-| Gold | Market summaries, the current-postings mart, lifecycle, quality, and the feed | `data/gold/` |
+| Gold | Market summaries, lifecycle, quality, and the feed | `data/gold/` |
 
 All layers are stored as JSON. Everything under `data/` and `logs/` is local runtime
 state and is excluded from version control. With `JMIP_PIPELINE_DATA_DIR` set (see
@@ -70,7 +70,7 @@ checkpoints live in the `jmip-data` clone instead.
 | 1. Foundation | Typed configuration, canonical models, storage, logging, extractor contract | Complete |
 | 2. Acquisition | Six ATS extractors, census and queried collection, immutable Bronze collection | Complete |
 | 3. Transformation | Bronze-to-Silver normalization, deduplication, and validation | Complete |
-| 4. Intelligence | Lifecycle, Gold summaries, posting mart, and quality gateway | Complete |
+| 4. Intelligence | Lifecycle, Gold summaries, and quality gateway | Complete |
 | 5. Reporting | Dashboard: market views and pipeline status | Complete |
 | 6. Candidate workflow | Resume ingestion, review, and application comparison | Retired to tag `v1.0-candidate-workflow`; lives on in job-search-agent |
 | 7. Bayesian evaluation | Labeled benchmark sets, accuracy with credible intervals, calibration checks, and model comparison | Re-pointed to taxonomy accuracy (role family, seniority, skills, country); label machinery in `labeling/` |
@@ -399,8 +399,8 @@ Add-Content .env "JMIP_PIPELINE_DATA_DIR=../jmip-data"
 ```
 
 `sync_data.py` resets the clone to the collector's latest commit (Gold files rebuilt
-locally are derived and safe to discard), then rebuilds the Gold market summaries and the
-current-postings mart from the pulled Silver records. `--skip-pull` only rebuilds Gold.
+locally are derived and safe to discard), then rebuilds the Gold market summaries from the
+pulled Silver records. `--skip-pull` only rebuilds Gold.
 
 **Choosing a cadence.** Each scheduled run is logged to `gold/cadence/observations.jsonl`.
 `scripts/cadence_report.py` replays the daily history as weekly and biweekly schedules and
@@ -525,13 +525,14 @@ Cadence report from the logged runs:
 | `employers/summary` | Postings per employer, sorted by count, then name |
 | `locations/summary` | Countries, regions, cities, and workplace types |
 | `salaries/summary` | Disclosed pay, annualized |
-| `current_opportunities/mart` | The posting mart: one row per current posting with posting, canonical and lifecycle fields and no scores (`schema_version` 2), sorted by first seen (newest first), then job ID |
 | `manifest/latest` | Build time, the path of each dataset, failures, `market_records` and `excluded_watchlist` |
 
 The five market summaries count market records only: active postings that are not
-duplicate, expired, removed, or on the private watchlist. The mart and the feed keep
-watchlist postings. Gold holds no per-person scores; old `gold/resume_relevance/` files
-written before 2026-12-03 may still sit in jmip-data and are no longer read.
+duplicate, expired, removed, or on the private watchlist. The feed keeps watchlist
+postings. Gold holds no per-person scores. The posting mart `current_opportunities/` left
+Gold on 2026-12-04 (nothing read it; job-search-agent reads the feed), and the old
+`gold/resume_relevance/` output left with the resume side on 2026-12-03; the build never
+deletes files, so remove either folder from a data clone by hand.
 
 ## Dashboard
 
@@ -543,8 +544,8 @@ written before 2026-12-03 may still sit in jmip-data and are no longer read.
   quality (rules and Bayesian verdicts), lifecycle, and Gold output views.
 
 The dashboard is read-only. Its API is `/api/market-intelligence`,
-`/api/pipeline-operations`, and `/api/health` (which reports the mart's `row_count` and
-`generated_at`); any other `/api/` path and any write answer with a JSON 404. The server
+`/api/pipeline-operations`, and `/api/health` (which reports the Gold manifest's
+`records_analyzed`, `market_records` and `generated_at`); any other `/api/` path and any write answer with a JSON 404. The server
 binds to `127.0.0.1` by default. It rejects requests whose `Host` is not a local name
 (preventing DNS-rebinding reads) and rejects writes from other origins.
 
@@ -575,7 +576,6 @@ in `docs/`; install the optional `docs` extra (`pip install -e ".[docs]"`) first
 | Latest collection summary | `data/gold/collection/latest.json` |
 | Board health | `data/gold/collection/board_health.json` |
 | Lifecycle state and events | `data/gold/lifecycle/` |
-| Current-postings mart | `data/gold/current_opportunities/mart.json` |
 | Gold build manifest | `data/gold/manifest/latest.json` |
 | Posting feed for job-search-agent | `data/gold/feed/` |
 | Latest quality report | `data/gold/data_quality/latest.json` |
@@ -589,7 +589,7 @@ commands return nonzero when a required stage fails.
 
 ## Project Structure
 
-- `analytics/`: Gold summaries, the posting mart, the feed writer, and cadence monitoring.
+- `analytics/`: Gold summaries, the feed writer, and cadence monitoring.
 - `bayesian/`: Phase 8 diagnostics, Beta-Binomial posteriors, quality gate, skill
   shrinkage, model cards, and PSIS-LOO evaluation.
 - `config/`: typed YAML configuration.

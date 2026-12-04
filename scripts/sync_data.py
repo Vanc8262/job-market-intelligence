@@ -8,7 +8,7 @@ clone of that repository and run:
 
 It discards local edits in the data clone (Gold files rebuilt here are derived outputs),
 fast-forwards it to the collector's latest commit, then rebuilds the Gold market
-summaries and the current-postings mart from the pulled Silver records. Nothing under
+summaries from the pulled Silver records. Nothing under
 ``data/private`` is read or written.
 """
 
