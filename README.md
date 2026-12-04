@@ -107,7 +107,7 @@ changing a weight or threshold remains a human edit to YAML.
 | B5 Market trends | Negative-binomial trends and changepoint detection | Per-run snapshots | 8–12 weeks of census panel data |
 
 B3 (Bayesian relevance weights for the resume ranking) was retired with Phase 6; its design
-stays in `docs/design/phase-8-b3-relevance-weights.md` and its code at the tag.
+and code are kept only at the tag `v1.0-candidate-workflow`.
 `bayesian/evaluation.py` (PSIS-LOO, LOO Brier score, reliability bins) stays for the next
 sampled models.
 

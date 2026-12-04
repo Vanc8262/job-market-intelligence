@@ -125,7 +125,7 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | 6 Candidate workflow | Retired to tag `v1.0-candidate-workflow`; lives on in job-search-agent |
 | 7 Bayesian evaluation | Re-pointed: taxonomy accuracy (Part E, posting labels on `labeling/`) |
 | 8 B0–B1 | Complete; skill weekly view next (Part F) |
-| 8 B3 | Retired with Phase 6 (design kept in `docs/design/phase-8-b3-relevance-weights.md`) |
+| 8 B3 | Retired with Phase 6 (design and code at tag `v1.0-candidate-workflow`) |
 | 8 B2, B4, B5 | Next, in that order, each with its own design when data allows; B5 delivers the headline |
 | 9 Embeddings | Future; feeds Part E normalization first |
 | New: Market report | Weekly public page from Gold, after B2 |
