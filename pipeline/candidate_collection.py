@@ -288,7 +288,7 @@ class CandidateCollectionResult:
     # Cool-downs the local run waited after a target stopped on the throttled streak, and the
     # configured minutes of each; the minutes are None outside local mode.
     throttle_cooldowns: int = 0
-    throttle_cooldown_minutes: float | None = None
+    throttle_cooldown_minutes: int | None = None
     # "market" for the GitHub run, "local" for the laptop run of local targets.
     mode: str = "market"
 
