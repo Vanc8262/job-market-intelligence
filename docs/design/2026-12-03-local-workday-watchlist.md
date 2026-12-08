@@ -70,6 +70,20 @@ minute the first real run took about 59 minutes for 3 boards because many reques
 of 30. At 77 requests per board (27 searches and 50 fetches) that is about 8 minutes per
 board, so 14 boards need about 1.8 hours before retries. GitHub runs are unchanged.
 
+Throttle cool-down: after a local target stops on the throttled-request streak
+(`watchlist_budget.throttled_request_limit`, 4 requests in a row that needed an HTTP 429
+retry), the local run waits `local_collection.throttle_cooldown_minutes` (10) before it starts
+the next target. Evidence (2026-12-08, owner's laptop, 7 Workday watchlist boards in a row):
+four consecutive boards each stopped after "4 throttled requests in a row" with 0 postings
+(stops at 13:40, 13:45, 13:55, 14:01 and 14:07), and the board after them collected normally.
+Workday throttles the laptop's address for a while across employers, so a board started inside
+that window is cut at once. Rule: wait only in the local run, only after a throttle stop (not
+after a board that finished or stopped for another reason), and only when another target is
+still to be attempted; 0 turns it off. The run logs `local_throttle_cooldown` (WARNING, with
+the target's `watchlist#<hash>` label and the minutes) and its summary records
+`throttle_cooldowns` (count) and `throttle_cooldown_minutes` (the setting). GitHub runs never
+wait.
+
 Why Bronze only: the GitHub run checks out jmip-data, runs ~100 minutes, then rebases its
 commit and pushes. If the laptop pushed Silver, lifecycle state, Gold or feed files in that
 window, the rebase would conflict on shared files and the GitHub run would fail to save. The

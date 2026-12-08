@@ -45,6 +45,11 @@ def _run_budget_reason(config: WatchlistBudgetConfig) -> str:
     return f"watchlist run budget of {_number(config.stop_after_minutes)} minutes reached"
 
 
+def _throttle_reason(config: WatchlistBudgetConfig) -> str:
+    """Return the reason recorded when a target hit the throttled-request streak."""
+    return f"{config.throttled_request_limit} throttled requests in a row"
+
+
 class _WatchlistBudget:
     """Stop rule for one watchlist-only target: run deadline, target time, throttling.
 
@@ -87,9 +92,8 @@ class _WatchlistBudget:
                     f"watchlist target budget of {_number(self.config.target_minutes)} "
                     "minutes reached"
                 )
-        limit = self.config.throttled_request_limit
-        if self.extractor.throttled_streak >= limit:
-            return f"{limit} throttled requests in a row"
+        if self.extractor.throttled_streak >= self.config.throttled_request_limit:
+            return _throttle_reason(self.config)
         return None
 
 
@@ -281,6 +285,10 @@ class CandidateCollectionResult:
     local_targets: list[str] = field(default_factory=list)
     # Requests per minute the local run used for every extractor; None outside local mode.
     request_rate_per_minute: int | None = None
+    # Cool-downs the local run waited after a target stopped on the throttled streak, and the
+    # configured minutes of each; the minutes are None outside local mode.
+    throttle_cooldowns: int = 0
+    throttle_cooldown_minutes: int | None = None
     # "market" for the GitHub run, "local" for the laptop run of local targets.
     mode: str = "market"
 
@@ -407,9 +415,18 @@ class CandidateCollectionResult:
             if self.request_rate_per_minute is not None
             else {}
         )
+        cooldown = (
+            {
+                "throttle_cooldowns": self.throttle_cooldowns,
+                "throttle_cooldown_minutes": self.throttle_cooldown_minutes,
+            }
+            if self.throttle_cooldown_minutes is not None
+            else {}
+        )
         return {
             "mode": self.mode,
             **rate,
+            **cooldown,
             "run_id": self.run_id,
             "profile_name": self.profile_name,
             "started_at": self.started_at.isoformat(),
@@ -451,16 +468,19 @@ class CandidateCollectionRunner:
         *,
         gold_storage: GoldStorage | None = None,
         clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         """Initialize shared configuration, extractors, and operational storage.
 
-        ``clock`` (seconds) times the watchlist run and target budgets.
+        ``clock`` (seconds) times the watchlist run and target budgets. ``sleep`` (seconds)
+        waits out the local run's cool-down after a throttled target.
         """
         self.registry = registry or ExtractorRegistry()
         self.config: Config = self.registry.config
         self.profile = self.config.collection
         self.gold_storage = gold_storage or GoldStorage(self.config.settings.paths.gold_dir)
         self.clock = clock
+        self.sleep = sleep
 
     def run(
         self,
@@ -495,6 +515,10 @@ class CandidateCollectionRunner:
             selected = [name for name in selected if not self.registry.is_local(name)]
         targets = self._ordered_targets(selected, started_at.date())
         request_rate = self.profile.local_collection.rate_limit_per_minute if local else None
+        cooldown_minutes = (
+            self.profile.local_collection.throttle_cooldown_minutes if local else None
+        )
+        cooldowns = 0
         queried_limit = per_target_limit or self.profile.per_target_limit.queried
         census_limit = per_target_limit or self.profile.per_target_limit.census
         limit = queried_limit
@@ -517,7 +541,7 @@ class CandidateCollectionRunner:
             key=LOCAL_BOARD_HEALTH_KEY if local else BOARD_HEALTH_KEY,
         )
         outcomes: list[CandidateTargetOutcome] = []
-        for target in targets:
+        for index, target in enumerate(targets):
             added_on = self.registry.target(target).added_on
             watchlist_only = self.registry.is_watchlist_only(target)
             if health.is_disabled(target, added_on):
@@ -549,22 +573,42 @@ class CandidateCollectionRunner:
                 request_rate=request_rate,
             )
             outcome = replace(outcome, watchlist_only=watchlist_only)
-            if outcome.budget_skipped:
-                # Every search was cut before it was sent: the board was never asked.
-                outcomes.append(outcome)
-                continue
-            entry = health.record(target, outcome.board_status, added_on, started_at.date())
-            if entry.disabled and outcome.board_status == "not_found":
+            # A budget-skipped outcome had every search cut before it was sent: the board was
+            # never asked, so board health records nothing.
+            if not outcome.budget_skipped:
+                entry = health.record(target, outcome.board_status, added_on, started_at.date())
+                if entry.disabled and outcome.board_status == "not_found":
+                    log_event(
+                        "WARNING",
+                        "Target {target} disabled after {count} runs answering 404",
+                        component="candidate_collection",
+                        event="candidate_target_disabled",
+                        run_id=active_run_id,
+                        target=self.registry.log_name(target),
+                        count=entry.consecutive_404s,
+                    )
+            outcomes.append(outcome)
+            if (
+                cooldown_minutes
+                and outcome.budget_stop == _throttle_reason(self.profile.watchlist_budget)
+                and any(
+                    not health.is_disabled(name, self.registry.target(name).added_on)
+                    for name in targets[index + 1 :]
+                )
+            ):
+                # Workday throttles the laptop's address across employers for a while, so a
+                # board started at once would be cut too (2026-12-08 run).
                 log_event(
                     "WARNING",
-                    "Target {target} disabled after {count} runs answering 404",
+                    "Throttled target {target}: waiting {minutes} minutes before the next",
                     component="candidate_collection",
-                    event="candidate_target_disabled",
+                    event="local_throttle_cooldown",
                     run_id=active_run_id,
                     target=self.registry.log_name(target),
-                    count=entry.consecutive_404s,
+                    minutes=cooldown_minutes,
                 )
-            outcomes.append(outcome)
+                self.sleep(cooldown_minutes * 60)
+                cooldowns += 1
         health.save()
         result = CandidateCollectionResult(
             run_id=active_run_id,
@@ -579,6 +623,8 @@ class CandidateCollectionRunner:
             local_targets=local_targets,
             mode="local" if local else "market",
             request_rate_per_minute=request_rate,
+            throttle_cooldowns=cooldowns,
+            throttle_cooldown_minutes=cooldown_minutes,
         )
         summary = result.summary()
         # ``latest`` keeps the per-reference evidence lifecycle reads; the archived run keeps

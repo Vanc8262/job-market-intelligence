@@ -10,6 +10,8 @@ import pytest
 
 from extractors import ExtractorRegistry
 from pipeline import BronzeToSilverRunner, CandidateCollectionRunner
+from pipeline.board_health import LOCAL_BOARD_HEALTH_KEY
+from pipeline.candidate_collection import CandidateCollectionResult
 from storage import BronzeStorage, GoldStorage, SilverStorage
 from tests.support.targets import COHORT_FIELDS
 from utils.checkpoint import CheckpointManager
@@ -1555,6 +1557,215 @@ def test_local_cli_summary_keeps_the_request_rate() -> None:
         {"mode": "local", "request_rate_per_minute": 10, "targets": []}, lambda name: name
     )
     assert shown["request_rate_per_minute"] == 10
+
+
+# Local throttle cool-down: after a local target stops on the throttled streak, the laptop run
+# waits before the next target (design 2026-12-03, "Throttle cool-down").
+
+COOLDOWN_TARGETS = [f"example-watch-workday-{index}" for index in range(3)]
+
+
+def cooldown_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    throttled: set[int],
+    minutes: int = 10,
+    local: bool = True,
+    disabled: set[int] | None = None,
+) -> tuple[CandidateCollectionResult, list[tuple[float, int]]]:
+    """Run three watchlist-only Workday targets; the ``throttled`` attempts (0-based) throttle.
+
+    Targets run in ``COOLDOWN_TARGETS`` order; the ``disabled`` ones (0-based positions) are
+    disabled in the local board-health file before the run. Returns the result and each sleep
+    as (seconds, targets started before it).
+    """
+    disabled = disabled or set()
+    registry = watch_registry(
+        tmp_path,
+        [],
+        [
+            workday_target(name, f"examplewatch{index}")
+            for index, name in enumerate(COOLDOWN_TARGETS)
+        ],
+        monkeypatch,
+        local_sources=["workday"] if local else [],
+    )
+    local_collection = registry.config.collection.local_collection.model_copy(
+        update={"throttle_cooldown_minutes": minutes}
+    )
+    monkeypatch.setattr(
+        registry.config,
+        "_collection",
+        registry.config.collection.model_copy(update={"local_collection": local_collection}),
+    )
+    started: list[str] = []
+    create = registry.create
+
+    def creating(*args: object, **kwargs: object) -> object:
+        extractor = create(*args, **kwargs)  # type: ignore[arg-type]
+        started.append(str(args[0]))
+        if len(started) - 1 in throttled:
+            search = extractor.search_jobs  # type: ignore[attr-defined]
+            count = [0]
+
+            def search_jobs(query: str, location: str | None = None) -> list[str]:
+                count[0] += 1
+                found = search(query, location)
+                extractor.throttled_streak = count[0]  # type: ignore[attr-defined]
+                return found  # type: ignore[no-any-return]
+
+            extractor.search_jobs = search_jobs  # type: ignore[attr-defined]
+        return extractor
+
+    monkeypatch.setattr(registry, "create", creating)
+    gold = GoldStorage(tmp_path / "gold")
+    if disabled:
+        limit = registry.config.collection.disable_after_404s
+        gold.save(
+            LOCAL_BOARD_HEALTH_KEY,
+            {
+                COOLDOWN_TARGETS[position]: {
+                    "consecutive_404s": limit,
+                    "last_status": "not_found",
+                    "disabled_since": "2026-12-01",
+                    "added_on": None,
+                }
+                for position in disabled
+            },
+        )
+    sleeps: list[tuple[float, int]] = []
+    boards = TimedBoards(FakeClock(), {"Software Engineer": ["R-1"]})
+    runner = CandidateCollectionRunner(
+        registry,
+        gold_storage=gold,
+        clock=boards.clock,
+        sleep=lambda seconds: sleeps.append((seconds, len(started))),
+    )
+    # Fix the run order (it otherwise rotates by date) so positions name the same targets.
+    monkeypatch.setattr(runner, "_ordered_targets", lambda targets, run_date: list(targets))
+    result = runner.run(
+        client=httpx.Client(transport=httpx.MockTransport(boards.handler)),
+        run_id="cooldown-test",
+        local=local,
+    )
+    enabled = [name for index, name in enumerate(COOLDOWN_TARGETS) if index not in disabled]
+    assert started == enabled
+    return result, sleeps
+
+
+def test_local_throttle_stop_waits_before_the_next_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found: list[tuple[CandidateCollectionResult, list[tuple[float, int]]]] = []
+    logged = _captured_warnings(
+        lambda: found.append(cooldown_run(tmp_path, monkeypatch, throttled={0}))
+    )
+    result, sleeps = found[0]
+
+    assert sleeps == [(600.0, 1)]
+    records = [json.loads(line)["record"] for line in logged.splitlines() if line.strip()]
+    waits = [
+        record for record in records if record["extra"].get("event") == "local_throttle_cooldown"
+    ]
+    assert len(waits) == 1
+    assert waits[0]["level"]["name"] == "WARNING"
+    assert str(waits[0]["extra"]["target"]).startswith("watchlist#")
+    assert waits[0]["extra"]["minutes"] == 10
+    assert "waiting 10 minutes" in waits[0]["message"]
+    assert all(name not in logged for name in COOLDOWN_TARGETS)
+    first = result.outcomes[0]
+    assert first.budget_stop == f"{BUDGET.throttled_request_limit} throttled requests in a row"
+    assert all(outcome.budget_stop is None for outcome in result.outcomes[1:])
+    summary = result.summary()
+    assert summary["throttle_cooldowns"] == 1
+    # Whole minutes: the summary and the log show 10, not 10.0.
+    assert summary["throttle_cooldown_minutes"] == 10
+    assert type(summary["throttle_cooldown_minutes"]) is int
+
+
+def test_local_throttle_stop_does_not_wait_when_every_later_target_is_disabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, sleeps = cooldown_run(tmp_path, monkeypatch, throttled={0}, disabled={1, 2})
+
+    assert result.outcomes[0].budget_stop is not None
+    assert sleeps == []
+    assert result.throttle_cooldowns == 0
+    assert result.summary()["throttle_cooldowns"] == 0
+
+
+def test_local_throttle_stop_waits_when_a_later_target_is_still_enabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, sleeps = cooldown_run(tmp_path, monkeypatch, throttled={0}, disabled={1})
+
+    assert result.outcomes[0].budget_stop is not None
+    assert sleeps == [(600.0, 1)]
+    assert result.throttle_cooldowns == 1
+    assert result.summary()["throttle_cooldowns"] == 1
+
+
+def test_local_throttle_stop_of_the_last_target_does_not_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, sleeps = cooldown_run(tmp_path, monkeypatch, throttled={2})
+
+    assert result.outcomes[2].budget_stop is not None
+    assert sleeps == []
+    assert result.summary()["throttle_cooldowns"] == 0
+
+
+def test_local_throttle_cooldown_of_zero_never_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, sleeps = cooldown_run(tmp_path, monkeypatch, throttled={0, 1}, minutes=0)
+
+    assert [outcome.budget_stop is not None for outcome in result.outcomes] == [True, True, False]
+    assert sleeps == []
+    assert result.summary()["throttle_cooldowns"] == 0
+
+
+def test_market_run_never_waits_after_a_throttled_watchlist_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, sleeps = cooldown_run(tmp_path, monkeypatch, throttled={0}, local=False)
+
+    assert result.mode == "market"
+    assert result.outcomes[0].budget_stop is not None
+    assert sleeps == []
+    assert result.throttle_cooldown_minutes is None
+    assert result.throttle_cooldowns == 0
+    assert "throttle_cooldown_minutes" not in result.summary()
+
+
+def test_local_targets_that_finish_normally_never_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, sleeps = cooldown_run(tmp_path, monkeypatch, throttled=set())
+
+    assert all(outcome.succeeded for outcome in result.outcomes)
+    assert all(outcome.budget_stop is None for outcome in result.outcomes)
+    assert sleeps == []
+    assert result.summary()["throttle_cooldowns"] == 0
+
+
+def test_local_throttle_cooldown_config_loads_and_rejects_negative() -> None:
+    assert Config().collection.local_collection.throttle_cooldown_minutes == 10
+    assert LocalCollectionConfig().throttle_cooldown_minutes == 0
+    with pytest.raises(ValueError):
+        LocalCollectionConfig(throttle_cooldown_minutes=-1)
+
+
+def test_local_cli_summary_keeps_the_throttle_cooldowns() -> None:
+    from scripts.collect_candidates import redacted_local_summary
+
+    shown = redacted_local_summary(
+        {"mode": "local", "throttle_cooldowns": 2, "throttle_cooldown_minutes": 10, "targets": []},
+        lambda name: name,
+    )
+    assert shown["throttle_cooldowns"] == 2
+    assert shown["throttle_cooldown_minutes"] == 10
 
 
 def test_local_cli_parses_flag_and_skips_downstream(
