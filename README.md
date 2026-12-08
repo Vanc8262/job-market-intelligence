@@ -462,7 +462,11 @@ Register-ScheduledTask -TaskName 'JMIP local collection' -Action $action `
 The 4-hour limit exists because the local run is deliberately slow: `local_collection.rate_limit_per_minute`
 in `config/collection.yaml` (10, one request every 6 s) replaces Workday's 30 per minute, which drew
 many HTTP 429 retries. Expect about 8 minutes per board (77 requests); omit the key to use each
-source's own rate. To raise the limit on an already registered task:
+source's own rate. After a board stops on the throttled streak (4 throttled requests in a row)
+the run waits `local_collection.throttle_cooldown_minutes` (10) before the next board, because
+Workday throttles the laptop's address across employers for a while. With retries, budget about
+14 minutes per board plus 10 per throttle stop: 14 boards take about 3.3 hours, so they fit the
+4-hour limit only if no more than about 4 boards throttle. To raise the limit on an already registered task:
 
 ```powershell
 Set-ScheduledTask -TaskName 'JMIP local collection' -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4))

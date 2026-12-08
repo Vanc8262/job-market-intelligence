@@ -594,6 +594,9 @@ class LocalCollectionConfig(BaseModel):
     # Requests per minute every extractor of the local run uses instead of its source's own
     # `rate_limit_per_minute`; None keeps the source rates.
     rate_limit_per_minute: int | None = Field(default=None, gt=0)
+    # Minutes the local run waits after a target stopped on the throttled-request streak
+    # before it starts the next target; 0 means no cool-down.
+    throttle_cooldown_minutes: float = Field(default=0, ge=0)
 
 
 class CollectionConfig(BaseModel):
