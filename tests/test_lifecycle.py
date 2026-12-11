@@ -878,3 +878,74 @@ def test_state_without_the_local_run_id_still_loads(tmp_path: Path) -> None:
     result = runner.run(collection_summary=pending, local=True)
     assert result.current_counts["active"] == 1
     assert runner.gold_storage.load("lifecycle/state")["last_collection_run_id"] == "github-0"
+
+
+def assert_created_before_updated(runner: PostingLifecycleRunner, job_id: str) -> JobPosting:
+    """Load one Silver record (validation fails on the broken order) and check the order."""
+    record = runner.silver_storage.load(f"lever/{job_id}")
+    assert record.created_at <= record.updated_at
+    return record
+
+
+def test_older_local_evidence_on_a_newer_record_keeps_created_before_updated(
+    tmp_path: Path,
+) -> None:
+    # The laptop observed the edit (job-B) on day 3; the GitHub run processed its Bronze on
+    # day 4 (a fresh checkout stamps the file with the run time) and then applied the
+    # laptop's summary, whose finished_at is the older day 3.
+    runner = edited_runner(tmp_path, version("job-B", DAYS[3], title="Senior Data Engineer"))
+
+    result = runner.run(
+        collection_summary=edit_summary("local-1", DAYS[2], target_outcome("job-B")), local=True
+    )
+
+    assert result.superseded == 1
+    record = assert_created_before_updated(runner, "job-B")
+    assert record.updated_at == DAYS[2]
+    assert record.created_at == DAYS[2]
+    assert record.metadata.first_seen_at == DAYS[0]
+    assert_created_before_updated(runner, "job-A")
+
+
+def test_older_local_evidence_reactivating_a_newer_record_keeps_created_before_updated(
+    tmp_path: Path,
+) -> None:
+    removed = posting(DAYS[3])
+    removed.metadata.status = PostingStatus.REMOVED
+    removed.metadata.is_active = False
+    runner = lifecycle_runner(tmp_path, removed)
+
+    runner.run(collection_summary=collection_summary("local-1", DAYS[2]), local=True)
+
+    record = assert_created_before_updated(runner, "job-1")
+    assert record.metadata.status == PostingStatus.ACTIVE
+    assert (record.created_at, record.updated_at) == (DAYS[2], DAYS[2])
+
+
+def test_older_evidence_removing_a_newer_record_keeps_created_before_updated(
+    tmp_path: Path,
+) -> None:
+    runner = lifecycle_runner(tmp_path, posting(DAYS[0]))
+    runner.run(collection_summary=collection_summary("run-1", DAYS[0]))
+    # Reprocessed after the evidence below was collected.
+    runner.silver_storage.save("lever/job-1", posting(DAYS[5]))
+
+    for day in (1, 2):
+        runner.run(
+            collection_summary=collection_summary(
+                f"run-{day + 1}", DAYS[day], discovered=False, observed=False
+            )
+        )
+
+    record = assert_created_before_updated(runner, "job-1")
+    assert record.metadata.status == PostingStatus.REMOVED
+    assert (record.created_at, record.updated_at) == (DAYS[2], DAYS[2])
+
+
+def test_market_evidence_keeps_the_record_created_at(tmp_path: Path) -> None:
+    runner = edited_runner(tmp_path, version("job-B", DAYS[1], title="Senior Data Engineer"))
+
+    runner.run(collection_summary=edit_summary("run-2", DAYS[2], target_outcome("job-B")))
+
+    record = assert_created_before_updated(runner, "job-B")
+    assert (record.created_at, record.updated_at) == (DAYS[1], DAYS[2])

@@ -106,6 +106,11 @@ A local summary is applied once only. Without that, a laptop that stays off for 
 would make the same evidence age the boards' postings three times and close them wrongly.
 If no new local run is pending, nothing about the local boards changes.
 
+The local summary's `finished_at` (the lifecycle's evidence time) is older than the records the
+GitHub run just processed, so when lifecycle rewrites one of them (edit, reactivation, removal)
+it moves `created_at` back to that time and never leaves `updated_at` before `created_at`
+(fixed 2026-12-11; processing heals files written before the fix when it loads them).
+
 ### 5. Feed manifest
 
 `build_configured_feed` also reads `collection/local/latest.json`. For targets in it, the

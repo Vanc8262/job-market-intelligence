@@ -188,10 +188,12 @@ class BronzeToSilverRunner:
             if stats is not None:
                 stats.failed += 1
 
-        existing, silver_failures = self._load_existing_silver()
+        existing, healed, silver_failures = self._load_existing_silver()
         failures.extend(silver_failures)
-        on_disk = dict(existing)
-        pending: dict[str, JobPosting] = {}
+        # A healed record differs from its file, so it is left out of the on-disk view and
+        # queued: it is saved even when this run replays none of its Bronze.
+        on_disk = {job_id: item for job_id, item in existing.items() if job_id not in healed}
+        pending: dict[str, JobPosting] = {job_id: existing[job_id] for job_id in healed}
         duplicate_owners = self._duplicate_owners(existing)
         extractors: dict[str, BaseExtractor] = {}
 
@@ -448,15 +450,20 @@ class BronzeToSilverRunner:
 
     def _load_existing_silver(
         self,
-    ) -> tuple[dict[str, JobPosting], list[ProcessingFailure]]:
+    ) -> tuple[dict[str, JobPosting], set[str], list[ProcessingFailure]]:
+        """Load every Silver record; return them, the job ids healed on load, and failures."""
         records: dict[str, JobPosting] = {}
+        healed: set[str] = set()
         failures: list[ProcessingFailure] = []
         for path in self.silver_storage.root.rglob("*.json"):
             relative = path.relative_to(self.silver_storage.root).as_posix()
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
+                repaired = self._heal_timestamps(payload)
                 posting = self.validator.validate(payload)
                 records[posting.metadata.job_id] = posting
+                if repaired:
+                    healed.add(posting.metadata.job_id)
             except Exception as exc:
                 failures.append(
                     ProcessingFailure(
@@ -465,7 +472,36 @@ class BronzeToSilverRunner:
                         error=str(exc),
                     )
                 )
-        return records, failures
+        if healed:
+            log_event(
+                "WARNING",
+                "Healed {count} Silver records whose updated_at preceded created_at",
+                component="processing_pipeline",
+                event="silver_timestamps_healed",
+                count=len(healed),
+            )
+        return records, healed, failures
+
+    @staticmethod
+    def _heal_timestamps(payload: object) -> bool:
+        """Move ``created_at`` back to ``updated_at`` when it follows it; return if it did.
+
+        Before the lifecycle kept the order, applying an older local summary to a record
+        processed later wrote such files (``PostingLifecycleRunner._stamped``). The earlier
+        time is the evidence time, so ``created_at`` takes it, as the lifecycle now does.
+        """
+        if not isinstance(payload, dict):
+            return False
+        created, updated = payload.get("created_at"), payload.get("updated_at")
+        if not isinstance(created, str) or not isinstance(updated, str):
+            return False
+        try:
+            if datetime.fromisoformat(updated) >= datetime.fromisoformat(created):
+                return False
+        except (TypeError, ValueError):
+            return False  # left to model validation, which reports it
+        payload["created_at"] = updated
+        return True
 
     @staticmethod
     def _duplicate_owners(records: dict[str, JobPosting]) -> dict[str, str]:
