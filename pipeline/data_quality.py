@@ -126,7 +126,7 @@ class DataQualityGateway:
             1 for record in records if record.metadata.watchlist and self._is_market_record(record)
         )
         market_records = [record for record in scored if self._is_market_record(record)]
-        duplicates = sum(record.metadata.status == PostingStatus.DUPLICATE for record in scored)
+        duplicates = len(self._current_duplicates(scored, market_records))
         operational = collection_summary or self._latest_collection_summary()
         thresholds = self.quality.thresholds
 
@@ -421,6 +421,33 @@ class DataQualityGateway:
     def _has_description(self, record: JobPosting) -> bool:
         value = record.description.clean_text or record.description.raw_text or ""
         return len(value.strip()) >= self.quality.description_minimum_characters
+
+    @staticmethod
+    def _current_duplicates(
+        scored: list[JobPosting], market_records: list[JobPosting]
+    ) -> list[JobPosting]:
+        """Return the duplicates that shadow a posting in the current market.
+
+        Duplicate records are never active, so counting every Silver record ever marked
+        DUPLICATE lets history pile up in the numerator while the denominator holds only
+        today's market, and the share climbs with every run. Two kinds of history are left
+        out: records the lifecycle retired after a retitle or move (``superseded_by`` set),
+        and cross-posts whose original is no longer a market record (its ``duplicate_hash``
+        matches no market record). What remains is the share of current postings that are
+        cross-source duplicates.
+        """
+        current_hashes = {
+            record.metadata.duplicate_hash
+            for record in market_records
+            if record.metadata.duplicate_hash is not None
+        }
+        return [
+            record
+            for record in scored
+            if record.metadata.status == PostingStatus.DUPLICATE
+            and record.metadata.superseded_by is None
+            and record.metadata.duplicate_hash in current_hashes
+        ]
 
     @staticmethod
     def _is_market_record(record: JobPosting) -> bool:
