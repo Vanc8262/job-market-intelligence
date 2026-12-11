@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
-from models.job_posting import JobPosting, PostingStatus
+from models.job_posting import JobPosting, PostingMetadata, PostingStatus
 from models.lifecycle import (
     LifecycleEntry,
     LifecycleEvent,
@@ -512,11 +512,29 @@ class PostingLifecycleRunner:
         metadata = posting.metadata.model_copy(
             update={**update, "ingestion_batch_id": collection_run_id}
         )
-        updated = posting.model_copy(
-            update={"metadata": metadata, "updated_at": observed_at}, deep=True
-        )
+        updated = self._stamped(posting, metadata, observed_at)
         self.silver_storage.save(self._silver_key(updated), updated)
         return updated
+
+    @staticmethod
+    def _stamped(
+        posting: JobPosting, metadata: PostingMetadata, observed_at: datetime
+    ) -> JobPosting:
+        """Return ``posting`` with new metadata, changed at the evidence time ``observed_at``.
+
+        Evidence can be older than the record: the laptop's local summary is applied by the
+        next GitHub run, after that run's processing built the record from Bronze files a
+        fresh checkout stamped with the run time. ``created_at`` then moves back to the
+        evidence time (the earliest observation), so it never follows ``updated_at``.
+        """
+        return posting.model_copy(
+            update={
+                "metadata": metadata,
+                "created_at": min(posting.created_at, observed_at),
+                "updated_at": observed_at,
+            },
+            deep=True,
+        )
 
     @staticmethod
     def _in_scope(entry: LifecycleEntry, evidence: _TargetEvidence, scope: list[str]) -> bool:
@@ -608,13 +626,7 @@ class PostingLifecycleRunner:
                 "superseded_by": None,
             }
         )
-        updated = posting.model_copy(
-            update={
-                "metadata": metadata,
-                "updated_at": observed_at,
-            },
-            deep=True,
-        )
+        updated = self._stamped(posting, metadata, observed_at)
         self.silver_storage.save(self._silver_key(updated), updated)
         return updated
 
@@ -636,10 +648,7 @@ class PostingLifecycleRunner:
                 "is_active": False,
             }
         )
-        updated = posting.model_copy(
-            update={"metadata": metadata, "updated_at": observed_at},
-            deep=True,
-        )
+        updated = self._stamped(posting, metadata, observed_at)
         self.silver_storage.save(self._silver_key(updated), updated)
         return updated
 

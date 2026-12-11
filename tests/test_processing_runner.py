@@ -258,3 +258,28 @@ def test_new_metadata_fields_default_for_old_silver(tmp_path: Path) -> None:
     assert json.loads(path.read_text(encoding="utf-8"))["metadata"]["content_hash"] == (
         content_hash
     )
+
+
+def test_silver_record_updated_before_created_is_healed_on_load(tmp_path: Path) -> None:
+    # A Silver file the lifecycle wrote with older local evidence (updated_at before
+    # created_at). Its target's Bronze is not replayed in this run (no pending local
+    # summary), so the load itself must repair it instead of failing every run.
+    runner, bronze, silver = build_runner(tmp_path)
+    bronze.save("lever/example-primary/job-1/version-1", lever_job("job-1"))
+    runner.run(run_id="first")
+    path = next(silver.root.rglob("*.json"))
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored["created_at"] = "2026-12-09T10:18:24.000000Z"
+    stored["updated_at"] = "2026-12-08T19:17:07.000000Z"
+    path.write_text(json.dumps(stored), encoding="utf-8")
+
+    healed = runner.run(run_id="second", target_names=["example-secondary"])
+
+    assert healed.failed == 0, healed.failures
+    assert healed.silver_files_written == 1
+    record = JobPostingValidator().validate(json.loads(path.read_text(encoding="utf-8")))
+    assert record.created_at == record.updated_at
+    assert record.updated_at.isoformat() == "2026-12-08T19:17:07+00:00"
+
+    replayed = runner.run(run_id="third")
+    assert (replayed.failed, replayed.silver_updated, replayed.silver_files_written) == (0, 0, 0)
