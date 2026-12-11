@@ -346,6 +346,73 @@ def test_duplicate_share_counts_duplicates_against_market_records(tmp_path: Path
     assert "duplicate_share" in gold.load("data_quality/latest")["failed_metrics"]
 
 
+def retitled(job_id: str, title: str) -> JobPosting:
+    """Return a quality posting with another title, so it has its own duplicate_hash."""
+    posting = quality_posting(job_id)
+    posting.position = PositionInfo(title=title, normalized_title=title)
+    return posting.with_derived_metadata()
+
+
+def duplicate_share(gateway: DataQualityGateway) -> tuple[int | None, int | None]:
+    """Return the duplicate_share numerator and denominator from one gate run."""
+    result = gateway.run(collection_summary=collection_summary())
+    metric = {item.name: item for item in result.metrics}["duplicate_share"]
+    return metric.numerator, metric.denominator
+
+
+def test_duplicate_share_counts_a_duplicate_of_an_active_market_record(tmp_path: Path) -> None:
+    gateway, silver, _ = build_quality_gateway(tmp_path)
+    silver.save("fixture/job-0", quality_posting("job-0"))
+    silver.save("fixture/job-1", retitled("job-1", "Analytics Engineer"))
+    cross_post = quality_posting("cross-post")  # same company, title and location as job-0
+    cross_post.metadata.status = PostingStatus.DUPLICATE
+    silver.save("fixture/cross-post", cross_post)
+    unmatched = retitled("unmatched", "Platform Engineer")  # matches no market record
+    unmatched.metadata.status = PostingStatus.DUPLICATE
+    silver.save("fixture/unmatched", unmatched)
+
+    assert duplicate_share(gateway) == (1, 3)
+
+
+def test_duplicate_share_leaves_out_superseded_records(tmp_path: Path) -> None:
+    gateway, silver, _ = build_quality_gateway(tmp_path)
+    silver.save("fixture/job-0", quality_posting("job-0"))
+    silver.save("fixture/job-1", retitled("job-1", "Analytics Engineer"))
+    retired = quality_posting("retired")  # older version the lifecycle retired after a move
+    retired.metadata.status = PostingStatus.DUPLICATE
+    retired.metadata.superseded_by = "job-0"
+    silver.save("fixture/retired", retired)
+
+    assert duplicate_share(gateway) == (0, 2)
+
+
+def test_duplicate_share_leaves_out_duplicates_of_closed_postings(tmp_path: Path) -> None:
+    gateway, silver, _ = build_quality_gateway(tmp_path)
+    silver.save("fixture/job-0", quality_posting("job-0"))
+    closed = retitled("closed", "Analytics Engineer")
+    closed.metadata.status = PostingStatus.REMOVED
+    closed.metadata.is_active = False
+    silver.save("fixture/closed", closed)
+    orphan = retitled("orphan", "Analytics Engineer")  # its original is no longer active
+    orphan.metadata.status = PostingStatus.DUPLICATE
+    silver.save("fixture/orphan", orphan)
+
+    assert duplicate_share(gateway) == (0, 1)
+
+
+def test_duplicate_share_leaves_out_watchlist_duplicates_of_market_records(
+    tmp_path: Path,
+) -> None:
+    gateway, silver, _ = build_quality_gateway(tmp_path)
+    silver.save("fixture/job-0", quality_posting("job-0"))
+    watched = quality_posting("watched-dup")  # same duplicate_hash as the market record
+    watched.metadata.status = PostingStatus.DUPLICATE
+    watched.metadata.watchlist = True
+    silver.save("fixture/watched-dup", watched)
+
+    assert duplicate_share(gateway) == (0, 1)
+
+
 def test_capped_boards_are_reported_from_the_collection_summary(tmp_path: Path) -> None:
     gateway, silver, _ = build_quality_gateway(tmp_path)
     silver.save("fixture/one", quality_posting("one"))
