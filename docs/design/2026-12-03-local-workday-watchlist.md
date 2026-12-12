@@ -140,7 +140,7 @@ under `%LOCALAPPDATA%\jmip\jmip-data-collector`.
   `Local Workday watchlist collection <UTC time>`; push, rebasing and retrying 3 times like
   `collect.yml`. Its log goes to `logs/` (git-ignored), naming boards only as
   `watchlist#<hash>`.
-- README section with the `Register-ScheduledTask` command: daily at 1 PM ET, "run as soon as
+- README section with the `Register-ScheduledTask` command: daily at 1 PM ET (moved to 10 AM ET on 2026-12-12), "run as soon as
   possible after a missed start", only when on network, stop after 2 hours.
 
 ### 8. Privacy

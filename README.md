@@ -444,7 +444,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\collect_local.ps1
 Get-Content "$env:LOCALAPPDATA\jmip\jmip-data-collector\gold\collection\local\latest.json"
 ```
 
-Then register the daily task (1:00 PM local time; runs as soon as possible after a missed
+Then register the daily task (10:00 AM local time; runs as soon as possible after a missed
 start; only with a network; stops after 4 hours):
 
 ```powershell
@@ -452,7 +452,7 @@ $root = (Get-Location).Path
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
   -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$root\scripts\collect_local.ps1`"" `
   -WorkingDirectory $root
-$trigger = New-ScheduledTaskTrigger -Daily -At 1:00PM
+$trigger = New-ScheduledTaskTrigger -Daily -At 10:00AM
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable `
   -ExecutionTimeLimit (New-TimeSpan -Hours 4)
 Register-ScheduledTask -TaskName 'JMIP local collection' -Action $action `
@@ -470,6 +470,13 @@ Workday throttles the laptop's address across employers for a while. With retrie
 
 ```powershell
 Set-ScheduledTask -TaskName 'JMIP local collection' -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4))
+```
+
+The task ran at 1:00 PM until 2026-12-12, when it moved to 10:00 AM so that a 14-board run
+(about 3.3 hours) ends in the early afternoon. To change the time of an already registered task:
+
+```powershell
+Set-ScheduledTask -TaskName 'JMIP local collection' -Trigger (New-ScheduledTaskTrigger -Daily -At 10:00AM)
 ```
 
 Data collected here reaches Silver, Gold and the feed on the next GitHub run, so it is up to a
