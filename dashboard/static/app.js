@@ -1,7 +1,7 @@
 "use strict";
 
 // Market dashboard: Market intelligence (Gold summaries) and Pipeline operations.
-const state = { market: null, operations: null, view: "intelligence", marketView: "overview", operationsView: "overview" };
+const state = { market: null, operations: null, view: "intelligence", marketView: "overview", operationsView: "overview", labels: { data: null, loading: false, stale: false, error: null, saving: false, session: [], notice: null } };
 const elements = {};
 const VIEW_NAMES = { intelligence: "Market intelligence", operations: "Pipeline operations" };
 
@@ -31,6 +31,7 @@ function bindEvents() {
     const button = event.target.closest("button[data-operations-view]");
     if (!button) return;
     state.operationsView = button.dataset.operationsView;
+    if (state.operationsView === "labels") state.labels.stale = true;
     elements.operationsTabs.querySelectorAll("button").forEach((item) => item.classList.toggle("active", item === button));
     renderPipelineOperations();
   });
@@ -174,6 +175,13 @@ async function refreshPipelineOperations(silent = false) {
 }
 
 function renderPipelineOperations() {
+  if (state.operationsView === "labels") {
+    elements.operationsContent.classList.add("labels-mode");
+    if ((!state.labels.data || state.labels.stale) && !state.labels.loading) loadLabels();
+    renderLabelsView();
+    return;
+  }
+  elements.operationsContent.classList.remove("labels-mode");
   if (!state.operations) { elements.operationsContent.innerHTML = `<div class="intel-empty">Operational summaries are unavailable</div>`; return; }
   const operations = state.operations;
   elements.operationsBadge.textContent = operations.status === "healthy" ? "Pipeline healthy" : operations.status === "stale" ? "Evidence stale" : "Attention required";
@@ -271,3 +279,243 @@ function formatPercent(value) { return `${(Number(value || 0) * 100).toFixed(1)}
 function formatMoney(value, currency = "USD") { return new Intl.NumberFormat("en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(Number(value || 0)); }
 function formatTimestamp(value) { return value ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value)) : "Unknown"; }
 function escapeHtml(value) { return String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]); }
+
+// Part E: posting labels. Posting text is only ever set through DOM nodes and textContent.
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  Object.entries(props).forEach(([key, value]) => {
+    if (value === null || value === undefined || value === false) return;
+    if (key === "class") node.className = value; else if (key === "text") node.textContent = value; else if (key in node && key !== "list") node[key] = value; else node.setAttribute(key, value);
+  });
+  children.flat().forEach((child) => { if (child !== null && child !== undefined && child !== false) node.append(child); });
+  return node;
+}
+
+async function labelsRequest(url, method = "GET", body = null) {
+  const options = { method, cache: "no-store" };
+  if (body) { options.headers = { "Content-Type": "application/json" }; options.body = JSON.stringify(body); }
+  let response;
+  try { response = await fetch(url, options); } catch (error) { throw new Error("The dashboard server could not be reached"); }
+  let payload = null;
+  try { payload = await response.json(); } catch (error) { payload = null; }
+  if (!response.ok) throw new Error((payload && payload.error) || `The request failed (${response.status})`);
+  return payload;
+}
+
+async function loadLabels() {
+  state.labels.loading = true;
+  try {
+    state.labels.data = await labelsRequest("/api/posting-labels");
+    state.labels.error = null;
+  } catch (error) {
+    state.labels.error = error.message;
+  }
+  state.labels.loading = false;
+  state.labels.stale = false;
+  if (state.view === "operations" && state.operationsView === "labels") renderLabelsView();
+}
+
+async function submitLabel(form, head) {
+  const labels = state.labels;
+  const answers = readLabelForm(form, head);
+  if (typeof answers === "string") { labels.notice = { error: true, text: answers }; renderLabelsView(); return; }
+  labels.saving = true;
+  try {
+    labels.data = await labelsRequest("/api/posting-labels", "POST", { job_id: head.job_id, ...answers });
+    labels.session.push(head.job_id);
+    labels.notice = { error: false, text: "Label saved" };
+  } catch (error) {
+    labels.notice = { error: true, text: error.message };
+  }
+  labels.saving = false;
+  renderLabelsView();
+}
+
+async function undoLabel() {
+  const labels = state.labels;
+  const jobId = labels.session[labels.session.length - 1];
+  if (!jobId) return;
+  labels.saving = true;
+  try {
+    labels.data = await labelsRequest("/api/posting-labels/withdraw", "POST", { job_id: jobId });
+    labels.session.pop();
+    labels.notice = { error: false, text: "Last label withdrawn" };
+  } catch (error) {
+    labels.notice = { error: true, text: error.message };
+  }
+  labels.saving = false;
+  renderLabelsView();
+}
+
+function readLabelForm(form, head) {
+  const choice = (name) => { const input = form.querySelector(`input[name="${name}"]:checked`); return input ? input.value : null; };
+  const family = choice("family");
+  const seniority = choice("seniority");
+  const country = choice("country");
+  if (!family || !seniority || !country) return "Answer the family, seniority and country questions before saving.";
+  const answers = { family_correct: family === "correct", seniority, country_correct: country === "correct" };
+  if (family === "wrong") {
+    answers.correct_family = form.elements.correct_family.value;
+    if (!answers.correct_family) return "Pick the correct family.";
+  }
+  if (seniority === "wrong") {
+    answers.correct_seniority = form.elements.correct_seniority.value;
+    if (!answers.correct_seniority) return "Pick the correct seniority, or none.";
+  }
+  if (country === "wrong") {
+    answers.correct_country = form.elements.correct_country.value.trim();
+    if (!answers.correct_country) return "Type the correct country.";
+  }
+  answers.wrong_skills = [...form.querySelectorAll('input[name="wrong_skill"]:checked')].map((input) => input.value);
+  answers.missed_skills = form.elements.missed_skills.value.split(",").map((item) => item.trim()).filter(Boolean);
+  const note = form.elements.note.value.trim();
+  if (note) answers.note = note;
+  return answers;
+}
+
+function renderLabelsView() {
+  const labels = state.labels;
+  const root = elements.operationsContent;
+  if (!labels.data) {
+    root.replaceChildren(el("div", { class: labels.error ? "ops-status-line failed" : "intel-empty" }, labels.error ? el("div", {}, el("strong", { text: "Labels unavailable" }), el("span", { text: labels.error })) : "Loading posting labels"));
+    return;
+  }
+  const data = labels.data;
+  root.replaceChildren(el("div", { class: "intel-grid labels-grid" }, labelsProgress(data), labelsCard(data), labelsScorecard(data.scorecard, data)));
+}
+
+function labelsHeading(title, detail) { return el("div", { class: "intel-heading" }, el("h2", { text: title }), el("span", { text: detail })); }
+function labelsTable(headers, rows, numericFrom = 1) {
+  const head = el("tr", {}, headers.map((header, index) => el("th", { class: index >= numericFrom ? "number-cell" : "", text: header })));
+  const body = rows.map((row) => el("tr", {}, row.map((cell, index) => el("td", { class: index >= numericFrom ? "number-cell" : "" }, cell))));
+  return el("div", { class: "intel-table-shell" }, el("table", { class: "intel-table" }, el("thead", {}, head), el("tbody", {}, body)));
+}
+function rateText(rate, key = "agree") {
+  if (!rate) return "–";
+  if (rate.mean === undefined || rate.mean === null) return `${number(rate[key])} of ${number(rate.total)}`;
+  return `${formatPercent(rate.mean)}`;
+}
+function rateInterval(rate) { return rate && rate.low !== undefined && rate.high !== undefined ? `${formatPercent(rate.low)}–${formatPercent(rate.high)}` : "n/a"; }
+
+function labelsProgress(data) {
+  const queue = data.queue;
+  const percent = queue.target ? Math.min(100, (queue.labeled / queue.target) * 100) : 0;
+  const rows = (queue.groups || []).map((group) => [formatLabel(group.family), formatLabel(group.source), number(group.labeled), number(group.target), number(group.population)]);
+  const bar = el("span", { class: "labels-bar" }, el("span", { class: "labels-bar-fill" }));
+  bar.firstChild.style.width = `${percent}%`;
+  return el("section", { class: "intel-block wide" },
+    labelsHeading("Labeling progress", queue.complete ? "Every stratum has reached its target" : `Seed ${queue.seed}, ${queue.target_per_group} per stratum`),
+    el("div", { class: "labels-progress" }, el("strong", { text: `${number(queue.labeled)} of ${number(queue.target)}` }), el("span", { text: "labels toward the stratum targets" }), bar),
+    el("div", { class: "ops-meta" },
+      el("div", {}, el("span", { text: "Label log" }), el("strong", { text: `${data.log.path} (${number(data.log.lines)} lines)` })),
+      el("div", {}, el("span", { text: "Label config" }), el("strong", { text: `version ${data.config_version}` })),
+      el("div", {}, el("span", { text: "Unreadable Silver files" }), el("strong", { text: number(data.invalid_silver) }))),
+    rows.length ? el("div", { class: "labels-strata" }, labelsTable(["Family", "Source", "Labeled", "Target", "Population"], rows, 2)) : el("div", { class: "intel-empty", text: "No postings to label yet" }));
+}
+
+function choiceRow(name, value, text, checked = false, onChange = null) {
+  const input = el("input", { type: "radio", name, value, checked });
+  if (onChange) input.addEventListener("change", onChange);
+  return el("label", { class: "choice" }, input, el("span", { text }));
+}
+function selectBox(name, placeholder, options) {
+  const select = el("select", { name, "aria-label": placeholder }, el("option", { value: "", text: placeholder }), options.map(([value, text]) => el("option", { value, text })));
+  return select;
+}
+function question(title, predicted, ...body) {
+  return el("fieldset", { class: "label-question" }, el("legend", { text: title }), el("div", { class: "label-model" }, el("span", { text: "Model says" }), el("strong", { text: predicted })), ...body);
+}
+function revealWhen(form, name, value, target) {
+  const sync = () => { const input = form.querySelector(`input[name="${name}"]:checked`); target.hidden = !(input && input.value === value); };
+  form.addEventListener("change", sync);
+  sync();
+}
+
+function labelsCard(data) {
+  const labels = state.labels;
+  const head = data.queue.next;
+  const notice = labels.notice ? el("div", { class: `labels-notice${labels.notice.error ? " error" : ""}`, role: labels.notice.error ? "alert" : "status", text: labels.notice.text }) : null;
+  const undo = el("button", { type: "button", class: "labels-secondary", text: `Undo last${labels.session.length ? ` (${labels.session.length} this session)` : ""}`, disabled: labels.saving || !labels.session.length });
+  undo.addEventListener("click", undoLabel);
+  if (!head) {
+    return el("section", { class: "intel-block wide" }, labelsHeading("Next posting", data.queue.complete ? "Queue complete" : "Nothing to label"), el("div", { class: "intel-empty", text: data.queue.complete ? "Every stratum has reached its target. Raise target_per_group in config/labels.yaml to label more." : "No labelable postings in Silver. Run the pipeline first." }), notice, el("div", { class: "labels-actions" }, undo));
+  }
+  const form = el("form", { class: "label-form", autocomplete: "off" });
+  const link = head.url ? el("a", { href: head.url, target: "_blank", text: head.title }) : el("span", { text: head.title });
+  if (head.url) link.rel = "noopener noreferrer";
+  const wrongFamily = el("div", { class: "label-detail" }, selectBox("correct_family", "Pick the right family", data.families.map((family) => [family, formatLabel(family)])));
+  const wrongSeniority = el("div", { class: "label-detail" }, selectBox("correct_seniority", "Pick the right level", [...data.seniority_levels, data.no_seniority_value].map((level) => [level, level === data.no_seniority_value ? "None (no level stated)" : formatLabel(level)])));
+  const wrongCountry = el("div", { class: "label-detail" }, el("input", { type: "text", name: "correct_country", placeholder: "Correct country", maxLength: 80, "aria-label": "Correct country" }));
+  const skills = head.predicted_skills.length
+    ? el("div", { class: "label-skills" }, head.predicted_skills.map((skill) => el("label", { class: "choice skill-check" }, el("input", { type: "checkbox", name: "wrong_skill", value: skill }), el("span", { text: skill }), el("small", { text: "not asked for" }))))
+    : el("p", { class: "job-meta", text: "The model found no skills in this posting." });
+  const save = el("button", { type: "submit", class: "labels-primary", text: labels.saving ? "Saving" : "Save label", disabled: labels.saving });
+  form.append(...[
+    question("1. Role family", head.predicted_family ? formatLabel(head.predicted_family) : "none",
+      el("div", { class: "choices" }, choiceRow("family", "correct", "Correct"), choiceRow("family", "wrong", "Wrong")), wrongFamily),
+    question("2. Seniority", head.predicted_seniority ? formatLabel(head.predicted_seniority) : "none",
+      el("div", { class: "choices" }, choiceRow("seniority", "correct", "Correct"), choiceRow("seniority", "wrong", "Wrong"), choiceRow("seniority", "unclear", "Can't tell")), wrongSeniority),
+    question("3. Skills", `${head.predicted_skills.length} predicted`, skills, el("label", { class: "label-text" }, el("span", { text: "Skills the model missed (comma separated)" }), el("input", { type: "text", name: "missed_skills", maxLength: 300, placeholder: "e.g. Airflow, dbt" }))),
+    question("4. Country", head.predicted_country || "none",
+      el("div", { class: "choices" }, choiceRow("country", "correct", "Correct"), choiceRow("country", "wrong", "Wrong")), wrongCountry),
+    el("label", { class: "label-text" }, el("span", { text: "Note (optional)" }), el("input", { type: "text", name: "note", maxLength: 300 })),
+    notice,
+    el("div", { class: "labels-actions" }, save, undo)].filter(Boolean));
+  revealWhen(form, "family", "wrong", wrongFamily);
+  revealWhen(form, "seniority", "wrong", wrongSeniority);
+  revealWhen(form, "country", "wrong", wrongCountry);
+  form.addEventListener("submit", (event) => { event.preventDefault(); if (!labels.saving) submitLabel(form, head); });
+  const card = el("div", { class: "label-posting" },
+    el("h3", {}, link),
+    el("p", { class: "label-company", text: `${head.company} / ${head.location || "Location not stated"}` }),
+    el("p", { class: "job-meta", text: `Source ${formatLabel(head.source)} / ${head.job_id}` }),
+    el("p", { class: "label-excerpt", text: head.description_excerpt || "No description text." }));
+  return el("section", { class: "intel-block wide label-card" }, labelsHeading("Next posting", "Check the model's four answers"), el("div", { class: "label-layout" }, card, form));
+}
+
+function labelsScorecard(card, data) {
+  const family = card.family;
+  const overall = family.overall;
+  const rule = card.publish_rule;
+  const ready = card.publish_ready;
+  const intervalLabel = overall.mean !== undefined ? rateInterval(overall) : "n/a";
+  const summary = el("section", { class: "intel-block wide" },
+    labelsHeading("Family accuracy", `${number(card.sampled)} sampled labels, ${number(card.unsampled)} unsampled`),
+    el("div", { class: "labels-kpis" },
+      labelKpi("Family correct", overall.mean !== undefined ? formatPercent(overall.mean) : "–", overall.mean !== undefined ? `90% interval ${intervalLabel}` : `${number(overall.agree)} of ${number(overall.total)} so far`),
+      labelKpi("Coverage", formatPercent(overall.coverage), `${number(overall.groups_used)} of ${number(overall.groups)} strata labeled`),
+      labelKpi("Publish ready", ready ? "Yes" : "Not yet", `Needs interval low >= ${formatPercent(rule.minimum_family_low)} and coverage >= ${formatPercent(rule.minimum_coverage)}`)),
+    el("p", { class: "job-meta", text: `Now: interval low ${rule.family_low === null || rule.family_low === undefined ? "n/a" : formatPercent(rule.family_low)}, coverage ${rule.coverage === null || rule.coverage === undefined ? "n/a" : formatPercent(rule.coverage)}. Rates weight each stratum by its population.` }));
+  const familyRows = Object.entries(family.by_family || {}).map(([name, entry]) => [formatLabel(name), `${number(entry.rate.agree)} of ${number(entry.rate.total)}`, rateText(entry.rate), rateInterval(entry.rate), Object.entries(entry.confusion || {}).filter(([truth]) => truth !== name).slice(0, 3).map(([truth, count]) => `${formatLabel(truth)} x${count}`).join(", ") || "none"]);
+  const familyBlock = el("section", { class: "intel-block wide" }, labelsHeading("By predicted family", "True family of postings the model put here"), familyRows.length ? labelsTable(["Predicted family", "Correct", "Rate", "90% interval", "Mistaken for"], familyRows) : el("div", { class: "intel-empty", text: "No sampled labels yet" }));
+  const senior = card.seniority;
+  const country = card.country;
+  const rates = el("section", { class: "intel-block" }, labelsHeading("Seniority and country", "Population-weighted rates"),
+    el("div", { class: "ops-meta" },
+      el("div", {}, el("span", { text: "Seniority correct" }), el("strong", { text: `${rateText(senior)} (${rateInterval(senior)})` })),
+      el("div", {}, el("span", { text: "Seniority judged / unclear" }), el("strong", { text: `${number(senior.total)} / ${number(senior.unclear)}` })),
+      el("div", {}, el("span", { text: "Country correct" }), el("strong", { text: `${rateText(country)} (${rateInterval(country)})` })),
+      el("div", {}, el("span", { text: "Country labels" }), el("strong", { text: number(country.total) }))));
+  const skillRows = (card.skills || []).slice(0, 15).map((row) => [row.skill, `${number(row.present)} of ${number(row.total)}`, rateText(row, "present"), rateInterval(row)]);
+  const skills = el("section", { class: "intel-block" }, labelsHeading("Skill precision", "Top predicted skills"), skillRows.length ? labelsTable(["Skill", "Present", "Precision", "90% interval"], skillRows) : el("div", { class: "intel-empty", text: "No predicted skills labeled yet" }));
+  const missed = el("section", { class: "intel-block" }, labelsHeading("Most missed skills", "Typed by the labeler"), (card.missed || []).length ? labelsTable(["Skill", "Postings"], card.missed.slice(0, 15).map((row) => [row.skill, number(row.count)])) : el("div", { class: "intel-empty", text: "No missed skills recorded" }));
+  const replay = card.replay;
+  const changes = (list) => list.map((item) => `${item.title}: ${formatLabel(item.then)} to ${formatLabel(item.now)} (truth ${formatLabel(item.truth)})`);
+  const replayBlock = el("section", { class: "intel-block" }, labelsHeading("Replay against today's rules", "In-sample: the rules were tuned on these postings"),
+    el("div", { class: "ops-meta" },
+      el("div", {}, el("span", { text: "Family agrees, then" }), el("strong", { text: `${number(replay.family_agree_then)} of ${number(replay.labels)}` })),
+      el("div", {}, el("span", { text: "Family agrees, now" }), el("strong", { text: `${number(replay.family_agree_now)} of ${number(replay.labels)}` })),
+      el("div", {}, el("span", { text: "Fixed" }), el("strong", { text: number(replay.fixed_count) })),
+      el("div", {}, el("span", { text: "Regressed" }), el("strong", { text: number(replay.regressed_count) }))),
+    el("p", { class: "job-meta", text: `Seniority agrees then ${number(replay.seniority_agree_then)}, now ${number(replay.seniority_agree_now)} of ${number(replay.seniority_judged)} judged. A replay on labeled postings cannot show out-of-sample accuracy.` }),
+    (replay.fixed || []).length ? el("p", { class: "job-meta", text: `Fixed: ${changes(replay.fixed).join("; ")}` }) : null,
+    (replay.regressed || []).length ? el("p", { class: "job-meta", text: `Regressed: ${changes(replay.regressed).join("; ")}` }) : null);
+  const versions = card.model_versions;
+  const versionRows = (versions.labels || []).map((row) => [`titles ${row.titles_version}, locations ${row.locations_version}, skills ${String(row.skills_sha).slice(0, 8)}`, number(row.labels)]);
+  const current = versions.current;
+  const versionBlock = el("section", { class: "intel-block wide" }, labelsHeading("Model versions", `Current: titles ${current.titles_version}, locations ${current.locations_version}, skills ${String(current.skills_sha).slice(0, 8)}`), versionRows.length ? labelsTable(["Versions the labels were made under", "Labels"], versionRows) : el("div", { class: "intel-empty", text: "No labels yet" }));
+  return el("div", { class: "labels-scorecard wide" }, summary, el("div", { class: "intel-grid" }, familyBlock, rates, replayBlock, skills, missed, versionBlock));
+}
+
+function labelKpi(label, value, detail) { return el("div", { class: "intel-kpi" }, el("span", { text: label }), el("strong", { text: value }), el("small", { text: detail })); }
+// end labels view
