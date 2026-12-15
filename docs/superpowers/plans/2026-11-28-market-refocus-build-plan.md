@@ -182,7 +182,7 @@ Starts when: Milestone 2 cohort has run one week.
 
 | Task | PR | Done when |
 | --- | --- | --- |
-| 15 | Posting labels (Part E): `labeling/` with posting items, questions family/seniority/skills/country, strata `family × source`, Labels view under Pipeline operations | First family accuracy estimate with 90% interval |
+| 15 | Posting labels (Part E): `labeling/` with posting items, questions family/seniority/skills/country, strata `family × source`, Labels view under Pipeline operations | First family accuracy estimate with 90% interval. **Status:** machinery built 2026-12-15 on branch `claude/project-thread-qdr1tp` (plan `docs/superpowers/plans/2026-12-15-part-e-posting-labels-plan.md`); the first estimate follows once the owner labels about 80 postings |
 | 16 | Weekly skills (Part F): Gold `skills/weekly.json` (panel postings active that week, B1 shrunk share, 90% interval), panel rule (added before window, ≥ 90% run success, not capped, not watchlist), Skills "by week" view | Hand-computed synthetic panel test passes; Van sees the first week |
 
 Publish nothing outside the dashboard until the family accuracy lower bound is at least 0.90 (testing doc section 5).

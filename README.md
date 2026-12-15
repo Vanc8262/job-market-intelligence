@@ -561,11 +561,48 @@ deletes files, so remove either folder from a data clone by hand.
 - **Pipeline operations:** read-only freshness, collection (per-target outcome), data
   quality (rules and Bayesian verdicts), lifecycle, and Gold output views.
 
-The dashboard is read-only. Its API is `/api/market-intelligence`,
-`/api/pipeline-operations`, and `/api/health` (which reports the Gold manifest's
-`records_analyzed`, `market_records` and `generated_at`); any other `/api/` path and any write answer with a JSON 404. The server
+The dashboard serves reads, plus two label writes (below). Its API is `/api/market-intelligence`,
+`/api/pipeline-operations`, `/api/posting-labels` (GET) and `/api/health` (which reports the Gold manifest's
+`records_analyzed`, `market_records` and `generated_at`); any other `/api/` path and any other write answer with a JSON 404. The writes are `POST /api/posting-labels` and `POST /api/posting-labels/withdraw`. The server
 binds to `127.0.0.1` by default. It rejects requests whose `Host` is not a local name
 (preventing DNS-rebinding reads) and rejects writes from other origins.
+
+## Posting labels (Part E)
+
+Posting labels measure how accurate the taxonomy is: the role family, seniority, extracted
+skills and country that Silver assigns to a posting. The owner answers four questions about
+a posting drawn at random (Pipeline operations, Labels tab): is the family right, is the
+seniority right, which extracted skills are not really asked for (and which obvious ones were
+missed), and is this a US posting. The scorecard turns the answers into Beta-Binomial
+accuracy with a 90% credible interval per family and overall (population-weighted), plus
+seniority and country accuracy, skill precision, the missed skills, and a replay of the
+current `titles.yaml` over every labeled posting.
+
+- **Population:** active, non-duplicate, non-expired, non-removed, non-watchlist Silver
+  postings that are in the US market (stated or matched country), in every family.
+- **Strata:** `family x source`. The queue is seeded (`config/labels.yaml`, `queue.seed`), so
+  the same Silver and config give the same order, and it serves the least-complete stratum
+  first (`queue.target_per_group` labels per stratum).
+- **Head rule:** only the current head of a stratum can be labeled, and only labels made
+  that way count toward accuracy. The server builds the stored record from its own copy of
+  the posting; the browser sends only the answers.
+- **Where the log lives:** `labels/postings.jsonl` under `JMIP_PIPELINE_DATA_DIR` (so in the
+  private jmip-data clone; `data/labels/` when the variable is unset, git-ignored).
+  Withdrawals are appended, never edited. Commit the log in jmip-data after a labeling
+  session. It holds public posting titles and your notes, never personal data.
+- **Publish rule:** the scorecard reports "ready to publish" only when the overall family
+  accuracy lower bound is at least 0.90 and the labeled strata cover at least 95% of the
+  pool (`publish` in `config/labels.yaml`).
+
+```powershell
+.\.venv\Scripts\python.exe scripts\posting_labels.py scorecard   # scorecard JSON
+.\.venv\Scripts\python.exe scripts\posting_labels.py queue       # strata, progress, build time
+.\.venv\Scripts\python.exe scripts\posting_labels.py snapshot    # freeze the log with a SHA-256
+```
+
+`scorecard` and `queue` are read-only and print counts, never titles or text. `snapshot`
+writes a manifest to `labels/snapshots/` (run it before reporting a number, then commit it
+with the log in jmip-data) so the number can be reproduced.
 
 ## Engineering Commands
 

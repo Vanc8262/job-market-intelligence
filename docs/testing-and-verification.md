@@ -3,7 +3,7 @@
 How JMIP shows that its code is correct and its data is complete and clean, today and through
 the market refocus (`docs/design/2026-11-28-market-refocus-design.md`).
 
-Status: 2026-12-03 (Milestone 4 retired the resume side). Each check below is marked
+Status: 2026-12-15 (Part E posting labels built; Milestone 4 retired the resume side on 2026-12-03). Each check below is marked
 **In place** (runs today) or **Planned** (part of the refocus build; it ships in the same PR as
 the feature it checks). A planned check is an acceptance criterion: the feature is not done
 until its check exists and passes.
@@ -166,8 +166,25 @@ the seeded queue with its head check (`build_queue`, `is_queue_head`), weighted 
 `create_snapshot`. `tests/test_labeling.py` runs them on a toy posting item: only the group
 head is accepted, the store round-trips labels and withdrawals and skips a torn last line,
 schema v1 lines read as drawer labels, and a snapshot manifest verifies and stops verifying
-after an edit. **Planned (refocus Part E):** a posting item and record type on the same
-package, its own label config, and a Labels view under Pipeline operations.
+after an edit.
+
+**In place (refocus Part E, 2026-12-15):** a posting item and record type on the same package
+(`labeling/postings.py`), the scorecard (`labeling/posting_scorecard.py`), `config/labels.yaml`,
+the label API and a Labels tab under Pipeline operations, and `scripts/posting_labels.py`
+(`scorecard`, `queue`, `snapshot`). Tests: `tests/test_posting_labels.py`
+(`test_population_keeps_only_active_us_market_non_watchlist_postings`,
+`test_item_group_is_family_by_source`, `test_wrong_family_needs_a_known_correct_family`,
+`test_label_round_trips_through_the_store`, `test_model_versions_change_when_skills_config_changes`,
+`test_cli_scorecard_on_synthetic_log`, `test_snapshot_details_hold_no_titles`),
+`tests/test_posting_scorecard.py` (`test_family_accuracy_matches_hand_computation`,
+`test_unsampled_labels_do_not_count`, `test_stratum_gone_from_pool_is_reported_not_weighted`,
+`test_replay_reports_fixed_and_regressed_families`, `test_publish_ready_needs_lower_bound_at_least_090`,
+`test_publish_not_ready_when_one_strong_stratum_covers_little_of_the_pool`),
+`tests/test_posting_labels_api.py` (`test_label_for_non_head_is_rejected`,
+`test_label_fields_come_from_the_server_item`, `test_cross_origin_label_post_is_rejected`,
+`test_withdraw_reopens_the_item`, `test_watchlist_posting_is_never_served`),
+`tests/test_foundation.py` (`test_labels_config_loads_and_rejects_unknown_keys`,
+`test_labels_dir_rebases_to_pipeline_data_dir`) and `tests/test_dashboard.py` (asset version).
 
 | Question per sampled posting | Metric | First target |
 | --- | --- | --- |
@@ -181,8 +198,20 @@ Rules that keep the estimate honest:
 
 - Only queue labels count toward accuracy; labels from postings someone chose to open are
   counted separately.
-- Strata are `family × source`, with `target_per_group` from the posting-label config Part E
-  adds (`config/labels.yaml` left with the resume side).
+- Strata are `family × source`, with `target_per_group` from `config/labels.yaml`.
+- Population rule: active, non-duplicate, non-expired, non-removed, non-watchlist Silver
+  postings that `is_us_market` accepts, in every family (including `other`), so a technical
+  posting filed under the wrong family is still drawn. Country accuracy therefore measures
+  precision (how often a posting we call US is US); missed US postings are out of scope.
+- Publish rule: the scorecard reports `publish_ready` only when the overall family lower
+  bound is at least 0.90 **and** the labeled strata cover at least 95% of the pool, so one
+  strong stratum cannot carry the estimate (`publish` in `config/labels.yaml`).
+- Builder's calls (plan 2026-12-15): item key `(job_id,)`, group `(family, source)`, a
+  missing family reads as the fallback family; the log is `<labels_dir>/postings.jsonl`,
+  rebased into jmip-data and committed there; seed 20261215 and 5 labels per stratum; each
+  label stores `titles_version`, `locations_version` and a `skills_sha` (skills.yaml has no
+  version field); only queue labels exist (head check under the log lock); the replay
+  reclassifies the stored title (family and seniority only) and is in-sample.
 - A fix tuned on labeled postings is checked by the replay, but the replay is in-sample. After
   a round of fixes, a fresh small queue round on the new model gives the held-out number.
 - The scorecard always shows the model version (titles/skills config version) each label was
@@ -300,9 +329,10 @@ counts in the PR body.
 
 Honest list of what is not checked yet, roughly in the order it will be fixed:
 
-1. No accuracy estimate for role family, seniority, skills or country. The only measured
-   accuracy was for requirement-line matching, which retired with the resume side on
-   2026-12-03 (Part E fixes this).
+1. No accuracy estimate yet for role family, seniority, skills or country. The machinery
+   (Part E, 2026-12-15) is in place; the first estimate needs the owner to label about 80
+   postings (one per stratum). The only earlier measured accuracy was for requirement-line
+   matching, retired with the resume side on 2026-12-03.
 2. No allowlist check that Gold outputs contain only public fields; the feed has one
    (`test_feed_has_only_public_fields`, Task 11c), and Gold is checked only for the retired
    scoring and relevance keys (Milestone 4); the full Gold check comes with Part F.

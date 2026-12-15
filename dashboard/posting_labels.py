@@ -107,7 +107,8 @@ class PostingLabelService:
             stamp.append((str(path), info.st_mtime_ns, info.st_size))
         return tuple(stamp)
 
-    def _queue(self, items: list[PostingItem], labels: list[PostingLabel]) -> dict[str, object]:
+    def queue(self, items: list[PostingItem], labels: list[PostingLabel]) -> dict[str, object]:
+        """Return the stratified queue for these items and labels (with its head set)."""
         rules = self.config.labels.queue
         return build_queue(
             items,
@@ -141,7 +142,7 @@ class PostingLabelService:
         if titles.fallback_family:
             families.add(titles.fallback_family)
         return {
-            "queue": public_queue(self._queue(items, labels)),
+            "queue": public_queue(self.queue(items, labels)),
             "scorecard": posting_scorecard(labels, items, self.config),
             "log": {"path": self._display_path(), "lines": lines},
             "invalid_silver": invalid,
@@ -167,7 +168,7 @@ class PostingLabelService:
         items, _invalid = self.items()
         with self.store.lock:
             labels = self.store.read()
-            queue = self._queue(items, labels)
+            queue = self.queue(items, labels)
             item = next((entry for entry in items if entry.job_id == job_id), None)
             if item is None or not is_queue_head(queue, item.key()):
                 raise LabelRequestError(

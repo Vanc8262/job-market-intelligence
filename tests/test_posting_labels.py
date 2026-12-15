@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -265,3 +266,66 @@ def test_correct_seniority_must_not_accompany_a_correct_answer(config: Config) -
 def test_correct_country_must_not_accompany_a_correct_answer() -> None:
     with pytest.raises(ValidationError, match="correct_country"):
         answers(country_correct=True, correct_country="Canada")
+
+
+def _cli_fixture(tmp_path: Path) -> tuple[Path, Path]:
+    """Write synthetic Silver (one stratum of two, one broken file) and a one-label log."""
+    silver = tmp_path / "silver"
+    silver.mkdir()
+    for job_id in ("a", "b"):
+        (silver / f"{job_id}.json").write_text(
+            make_posting(job_id, title="Secret Title").model_dump_json(), encoding="utf-8"
+        )
+    (silver / "broken.json").write_text("{not json", encoding="utf-8")
+    config = Config()
+    log = tmp_path / "labels" / "postings.jsonl"
+    store = posting_label_store(config)
+    store.path = log
+    item = posting_items([make_posting("a", title="Secret Title")], config)[0]
+    store.append(
+        PostingLabel.from_item(
+            item,
+            PostingAnswers(family_correct=True, seniority="correct", country_correct=True),
+            sampled=True,
+            sample_seed=1,
+            note=None,
+            labeled_at=NOW,
+        )
+    )
+    return silver, log
+
+
+def test_cli_scorecard_on_synthetic_log(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from scripts.posting_labels import main
+
+    silver, log = _cli_fixture(tmp_path)
+    flags = ["--silver-dir", str(silver), "--log", str(log)]
+    assert main(["scorecard", *flags]) == 0
+    card = json.loads(capsys.readouterr().out)
+    assert card["sampled"] == 1
+    assert card["population"] == 2
+    assert card["invalid_silver"] == 1
+    assert card["publish_ready"] is False
+    assert main(["queue", *flags]) == 0
+    queue = json.loads(capsys.readouterr().out)
+    assert queue["strata"] == 1
+    assert queue["population"] == 2
+    assert queue["labeled"] == 1
+    assert "next" not in queue
+    assert "Secret Title" not in json.dumps(queue)
+
+
+def test_snapshot_details_hold_no_titles(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.posting_labels import main
+
+    silver, log = _cli_fixture(tmp_path)
+    assert main(["snapshot", "--silver-dir", str(silver), "--log", str(log)]) == 0
+    manifest = json.loads(capsys.readouterr().out)
+    assert manifest["log_lines"] == 1
+    assert manifest["sampled_labels"] == 1
+    assert manifest["sampled_by_family"] == {"data_engineering": 1}
+    written = (log.parent / "snapshots" / f"{manifest['snapshot_id']}.json").read_text("utf-8")
+    assert "Secret Title" not in written
+    assert "Acme Analytics" not in written
