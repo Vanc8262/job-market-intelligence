@@ -80,6 +80,40 @@ jobs:
               )
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
               summary.write("\n".join(lines) + "\n")
+      - name: Emit compact results as annotations
+        # Readable through the check-run annotations API where artifact downloads are blocked.
+        # One line per board: name|passed|posting_count|us_posting_count|us_technical|reasons.
+        if: always() && steps.targets.outputs.present == 'true' && hashFiles('board-check.json') != ''
+        shell: python
+        run: |
+          import json
+
+          rows = json.load(open("board-check.json", encoding="utf-8"))
+          lines = [
+              "|".join(
+                  str(value)
+                  for value in (
+                      row.get("name"),
+                      int(bool(row.get("passed"))),
+                      row.get("posting_count"),
+                      row.get("us_posting_count"),
+                      row.get("us_technical_posting_count"),
+                      ";".join(row.get("reasons") or []),
+                  )
+              )
+              for row in rows
+          ]
+          chunks, current = [], []
+          for line in lines:
+              if sum(len(item) + 1 for item in current) + len(line) > 3000:
+                  chunks.append(current)
+                  current = []
+              current.append(line)
+          if current:
+              chunks.append(current)
+          for index, chunk in enumerate(chunks[:10], start=1):
+              body = "%0A".join(chunk)
+              print(f"::notice title=board-check {index}/{len(chunks)}::{body}")
       - uses: actions/upload-artifact@v4
         if: always() && steps.targets.outputs.present == 'true' && hashFiles('board-check.json') != ''
         with:
