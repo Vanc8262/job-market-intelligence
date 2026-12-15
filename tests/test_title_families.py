@@ -129,3 +129,9 @@ def test_technical_families_exist_in_titles() -> None:
     )
     with pytest.raises(ConfigError, match="astrology"):
         validate_technical_families(broken, config.titles)
+
+
+def test_classify_title_matches_full_normalization() -> None:
+    position = JobPostingNormalizer().classify_title("Senior Data Analyst")
+    assert position.family == _family("Senior Data Analyst") == "data_analytics"
+    assert position.seniority == "senior"

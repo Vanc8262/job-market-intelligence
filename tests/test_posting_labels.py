@@ -253,3 +253,15 @@ def test_model_versions_change_when_skills_config_changes(
     after = model_versions(config)
     assert after.skills_sha != before.skills_sha
     assert after.titles_version == before.titles_version
+
+
+def test_correct_seniority_must_not_accompany_a_correct_answer(config: Config) -> None:
+    with pytest.raises(ValidationError, match="correct_seniority"):
+        answers(seniority="correct", correct_seniority="senior")
+    with pytest.raises(ValidationError, match="correct_seniority"):
+        answers(seniority="unclear", correct_seniority="senior")
+
+
+def test_correct_country_must_not_accompany_a_correct_answer() -> None:
+    with pytest.raises(ValidationError, match="correct_country"):
+        answers(country_correct=True, correct_country="Canada")

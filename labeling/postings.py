@@ -175,8 +175,12 @@ def _check_answers(
         raise ValueError("correct_family is required when family_correct is false")
     if seniority == "wrong" and not correct_seniority:
         raise ValueError("correct_seniority is required when seniority is wrong")
+    if seniority != "wrong" and correct_seniority is not None:
+        raise ValueError("correct_seniority must be empty unless seniority is wrong")
     if not country_correct and not correct_country:
         raise ValueError("correct_country is required when country_correct is false")
+    if country_correct and correct_country is not None:
+        raise ValueError("correct_country must be empty when country_correct is true")
 
 
 class PostingAnswers(BaseModel):
