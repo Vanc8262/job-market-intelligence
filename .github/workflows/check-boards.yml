@@ -16,6 +16,7 @@ on:
     paths:
       - "config/census/**"
       - "scripts/check_board*.py"
+      - ".github/workflows/check-boards.yml"
 
 permissions:
   contents: read
