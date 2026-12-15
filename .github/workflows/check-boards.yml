@@ -1,0 +1,87 @@
+name: check-boards
+
+# Batch dry run of candidate census boards (scripts/check_boards.py) on a runner with network.
+# Read-only: no secrets, nothing written to jmip-data; the report is a build artifact.
+# A push checks only the default file below; dispatch with targets_file for any other file.
+
+on:
+  workflow_dispatch:
+    inputs:
+      targets_file:
+        description: "Candidate targets YAML (shaped like config/extractors.yaml)"
+        required: true
+        default: config/census/2026-12-panel-candidates.yaml
+  push:
+    branches: ["claude/**"]
+    paths:
+      - "config/census/**"
+      - "scripts/check_board*.py"
+
+permissions:
+  contents: read
+
+jobs:
+  check-boards:
+    if: github.repository == 'Vanc8262/job-market-intelligence'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TARGETS_FILE: ${{ github.event.inputs.targets_file || 'config/census/2026-12-panel-candidates.yaml' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find the targets file
+        id: targets
+        run: |
+          if [ -f "$TARGETS_FILE" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "No $TARGETS_FILE on this push; nothing to check." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Targets file not found: $TARGETS_FILE"
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.targets.outputs.present == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            pyproject.toml
+      - name: Install dependencies
+        if: steps.targets.outputs.present == 'true'
+        run: python -m pip install -r requirements-dev.txt
+      - name: Check boards
+        if: steps.targets.outputs.present == 'true'
+        run: python scripts/check_boards.py "$TARGETS_FILE" --output board-check.json
+      - name: Summarize results
+        if: always() && steps.targets.outputs.present == 'true' && hashFiles('board-check.json') != ''
+        shell: python
+        run: |
+          import json
+          import os
+
+          rows = json.load(open("board-check.json", encoding="utf-8"))
+          passed = sum(1 for row in rows if row.get("passed"))
+          lines = [
+              f"## Board check: {passed} of {len(rows)} passed",
+              "",
+              "| name | source | passed | posting_count | us_posting_count"
+              " | us_technical_posting_count | reasons |",
+              "| --- | --- | --- | --- | --- | --- | --- |",
+          ]
+          for row in rows:
+              reasons = "; ".join(row.get("reasons") or []) or "-"
+              lines.append(
+                  f"| {row.get('name')} | {row.get('source')} | {row.get('passed')}"
+                  f" | {row.get('posting_count')} | {row.get('us_posting_count')}"
+                  f" | {row.get('us_technical_posting_count')} | {reasons} |"
+              )
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("\n".join(lines) + "\n")
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.targets.outputs.present == 'true' && hashFiles('board-check.json') != ''
+        with:
+          name: board-check
+          path: board-check.json
