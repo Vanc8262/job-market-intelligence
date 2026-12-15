@@ -18,7 +18,6 @@ from labeling.store import active
 from processors.normalizer import JobPostingNormalizer
 from utils.config import Config
 
-PUBLISH_FAMILY_LOW = 0.90
 TOP_MISSED = 50
 NO_SENIORITY = "none"
 
@@ -42,13 +41,22 @@ def _strata(
     labels: Sequence[PostingLabel],
     population: Counter[tuple[str, ...]],
     agrees: Callable[[PostingLabel], bool],
+    *,
+    whole_pool: bool = False,
 ) -> list[GroupCount]:
-    """Return one GroupCount per labeled stratum; a stratum gone from the pool has 0."""
+    """Return one GroupCount per labeled stratum; a stratum gone from the pool has 0.
+
+    With ``whole_pool`` the pool's unlabeled strata are added with no labels, so the
+    estimate's ``coverage`` is the share of the whole pool and not of the labeled strata.
+    """
     counts: dict[tuple[str, ...], list[int]] = {}
     for label in labels:
         entry = counts.setdefault(label.group(), [0, 0])
         entry[0] += int(agrees(label))
         entry[1] += 1
+    if whole_pool:
+        for group in population:
+            counts.setdefault(group, [0, 0])
     return [
         GroupCount(agree=a, total=t, population=population.get(group, 0))
         for group, (a, t) in sorted(counts.items())
@@ -59,9 +67,12 @@ def _family_block(
     sampled: Sequence[PostingLabel],
     population: Counter[tuple[str, ...]],
     config: Config,
-) -> dict[str, object]:
+) -> tuple[dict[str, object], dict[str, object]]:
+    """Return the family block and its overall rate (the publish rule reads the latter)."""
     rules = config.labels.scorecard
-    overall = weighted_rate(_strata(sampled, population, lambda lb: lb.family_correct), rules)
+    overall = weighted_rate(
+        _strata(sampled, population, lambda lb: lb.family_correct, whole_pool=True), rules
+    )
     by_family: dict[str, object] = {}
     for family in sorted({label.predicted_family for label in sampled}):
         own = [label for label in sampled if label.predicted_family == family]
@@ -70,7 +81,7 @@ def _family_block(
             "rate": weighted_rate(_strata(own, population, lambda lb: lb.family_correct), rules),
             "confusion": dict(sorted(confusion.items(), key=lambda kv: (-kv[1], kv[0]))),
         }
-    return {"overall": overall, "by_family": by_family}
+    return {"overall": overall, "by_family": by_family}, overall
 
 
 def _seniority_block(
@@ -117,12 +128,19 @@ def _missed_block(sampled: Sequence[PostingLabel]) -> list[dict[str, object]]:
 
 
 def _versions_block(sampled: Sequence[PostingLabel], config: Config) -> dict[str, object]:
-    counts = Counter((label.titles_version, label.skills_sha) for label in sampled)
+    counts = Counter(
+        (label.titles_version, label.locations_version, label.skills_sha) for label in sampled
+    )
     current = model_versions(config)
     return {
         "labels": [
-            {"titles_version": titles, "skills_sha": sha, "labels": count}
-            for (titles, sha), count in sorted(counts.items())
+            {
+                "titles_version": titles,
+                "locations_version": locations,
+                "skills_sha": sha,
+                "labels": count,
+            }
+            for (titles, locations, sha), count in sorted(counts.items())
         ],
         "current": {
             "titles_version": current.titles_version,
@@ -188,8 +206,16 @@ def posting_scorecard(
     sampled = [label for label in current if label.sampled]
     population: Counter[tuple[str, ...]] = Counter(item.group() for item in items)
     rules = config.labels.scorecard
-    family = _family_block(sampled, population, config)
-    low = family["overall"].get("low")  # type: ignore[attr-defined]
+    family, overall = _family_block(sampled, population, config)
+    low = overall.get("low")
+    coverage = overall.get("coverage")
+    rule = config.labels.publish
+    ready = (
+        isinstance(low, float)
+        and isinstance(coverage, float)
+        and low >= rule.minimum_family_low
+        and coverage >= rule.minimum_coverage
+    )
     return {
         "sampled": len(sampled),
         "unsampled": len(current) - len(sampled),
@@ -202,7 +228,13 @@ def posting_scorecard(
         "missed": _missed_block(sampled),
         "model_versions": _versions_block(sampled, config),
         "replay": _replay_block(sampled, config),
-        "publish_ready": isinstance(low, float) and low >= PUBLISH_FAMILY_LOW,
+        "publish_ready": ready,
+        "publish_rule": {
+            "minimum_family_low": rule.minimum_family_low,
+            "minimum_coverage": rule.minimum_coverage,
+            "family_low": low,
+            "coverage": coverage,
+        },
     }
 
 

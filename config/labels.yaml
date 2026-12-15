@@ -17,3 +17,10 @@ scorecard:
   seed: 20261215
   # Most changed rows listed when a queue is replayed against a new taxonomy.
   replay_changes_limit: 50
+publish:
+  # Lower credible bound the overall family accuracy must reach before the scorecard
+  # reports ready to publish.
+  minimum_family_low: 0.90
+  # Share of the whole posting pool the labeled strata must represent; an estimate from one
+  # strong stratum alone is not ready.
+  minimum_coverage: 0.95

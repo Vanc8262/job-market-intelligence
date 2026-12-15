@@ -7,9 +7,8 @@ from datetime import UTC, datetime
 
 import pytest
 
-from labeling.agreement import GroupCount, weighted_rate
 from labeling.posting_scorecard import posting_scorecard
-from labeling.postings import PostingItem, PostingLabel, model_versions
+from labeling.postings import PostingAnswers, PostingItem, PostingLabel, model_versions
 from labeling.store import LabelAction
 from utils.config import Config
 
@@ -28,6 +27,8 @@ def make_item(
     family: str = "data_engineering",
     source: str = "greenhouse",
     title: str = "Data Engineer",
+    seniority: str | None = None,
+    locations_version: str | None = None,
 ) -> PostingItem:
     versions = model_versions(config)
     return PostingItem(
@@ -37,11 +38,11 @@ def make_item(
         company="Example Co",
         title=title,
         predicted_family=family,
-        predicted_seniority=None,
+        predicted_seniority=seniority,
         predicted_country="United States",
         predicted_skills=("SQL", "Python"),
         titles_version=versions.titles_version,
-        locations_version=versions.locations_version,
+        locations_version=locations_version or versions.locations_version,
         skills_sha=versions.skills_sha,
         url=None,
         location="Remote",
@@ -57,15 +58,14 @@ def make_label(item: PostingItem, **answers: object) -> PostingLabel:
         "wrong_skills": [],
         "missed_skills": [],
     }
-    data = {
-        "sampled": True,
-        "sample_seed": 7,
-        "note": None,
-        "labeled_at": NOW,
-    }
-    from labeling.postings import PostingAnswers
-
-    return PostingLabel.from_item(item, PostingAnswers.model_validate(base | answers), **data)  # type: ignore[arg-type]
+    return PostingLabel.from_item(
+        item,
+        PostingAnswers.model_validate(base | answers),
+        sampled=True,
+        sample_seed=7,
+        note=None,
+        labeled_at=NOW,
+    )
 
 
 def pool(config: Config, spec: dict[tuple[str, str], int]) -> list[PostingItem]:
@@ -198,6 +198,16 @@ def test_model_versions_count_labels(config: Config) -> None:
     assert versions["current"]["titles_version"] == config.titles.version  # type: ignore[index]
 
 
+def test_model_versions_separate_older_location_rules(config: Config) -> None:
+    items = pool(config, {("data_engineering", "greenhouse"): 10})
+    labels = labels_for(config, "data_engineering", "greenhouse", [True] * 3)
+    old = make_item("old-loc", config, locations_version="0.0.1")
+    labels.append(make_label(old))
+    rows = posting_scorecard(labels, items, config)["model_versions"]["labels"]  # type: ignore[index]
+    by_locations = {row["locations_version"]: row["labels"] for row in rows}
+    assert by_locations == {config.locations.version: 3, "0.0.1": 1}
+
+
 def edited_config(config: Config) -> Config:
     """Return a config whose Data Scientist title now belongs to machine_learning."""
     titles = config.titles
@@ -250,7 +260,45 @@ def test_publish_ready_needs_lower_bound_at_least_090(config: Config) -> None:
     assert posting_scorecard([], items, config)["publish_ready"] is False
 
 
-def test_hand_value_uses_shared_weighted_rate(config: Config) -> None:
-    rules = config.labels.scorecard
-    result = weighted_rate([GroupCount(4, 5, 100), GroupCount(2, 2, 20)], rules)
-    assert result["total"] == 7
+def test_publish_not_ready_when_one_strong_stratum_covers_little_of_the_pool(
+    config: Config,
+) -> None:
+    items = pool(config, {("data_engineering", "greenhouse"): 5, ("data_science", "lever"): 95})
+    labels = labels_for(config, "data_engineering", "greenhouse", [True] * 60)
+    card = posting_scorecard(labels, items, config)
+    overall = card["family"]["overall"]  # type: ignore[index]
+    assert overall["low"] >= config.labels.publish.minimum_family_low
+    assert overall["coverage"] == 0.05
+    assert card["publish_ready"] is False
+    rule = card["publish_rule"]
+    assert rule["minimum_family_low"] == 0.90  # type: ignore[index]
+    assert rule["minimum_coverage"] == 0.95  # type: ignore[index]
+    # Labeling the big stratum as well makes it ready.
+    labels += labels_for(config, "data_science", "lever", [True] * 60)
+    assert posting_scorecard(labels, items, config)["publish_ready"] is True
+
+
+def test_seniority_none_answer_has_no_truth_level(config: Config) -> None:
+    # The owner says the posting states no level: no seniority is the truth, so neither the
+    # old prediction nor the current title rule agrees with it.
+    item = make_item("n-1", config, title="Data Engineer", seniority="senior")
+    label = make_label(item, seniority="wrong", correct_seniority="none")
+    replay = posting_scorecard([label], [item], config)["replay"]
+    assert replay["seniority_judged"] == 1  # type: ignore[index]
+    assert replay["seniority_agree_then"] == 0  # type: ignore[index]
+    assert replay["seniority_agree_now"] == 0  # type: ignore[index]
+
+
+def test_replay_seniority_counts_then_and_now(config: Config) -> None:
+    fixed = make_item("s-fixed", config, title="Senior Data Engineer", seniority="mid")
+    steady = make_item("s-steady", config, title="Data Engineer", seniority="mid")
+    skipped = make_item("s-unclear", config, title="Data Engineer", seniority="mid")
+    labels = [
+        make_label(fixed, seniority="wrong", correct_seniority="senior"),
+        make_label(steady),
+        make_label(skipped, seniority="unclear"),
+    ]
+    replay = posting_scorecard(labels, [fixed, steady, skipped], config)["replay"]
+    assert replay["seniority_judged"] == 2  # type: ignore[index]
+    assert replay["seniority_agree_then"] == 1  # type: ignore[index]
+    assert replay["seniority_agree_now"] == 2  # type: ignore[index]

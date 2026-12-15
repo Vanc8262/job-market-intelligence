@@ -437,6 +437,17 @@ class LabelsQueueConfig(BaseModel):
     target_per_group: int = Field(..., ge=1)
 
 
+class LabelsPublishConfig(BaseModel):
+    """When the posting scorecard reports ready to publish (labels.yaml ``publish``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Lower credible bound the overall family accuracy must reach.
+    minimum_family_low: float = Field(default=0.90, gt=0, le=1)
+    # Share of the whole pool that labeled strata must represent.
+    minimum_coverage: float = Field(default=0.95, gt=0, le=1)
+
+
 class LabelsConfig(BaseModel):
     """Validated contents of labels.yaml: posting labels for taxonomy accuracy (Part E)."""
 
@@ -445,6 +456,7 @@ class LabelsConfig(BaseModel):
     version: str = Field(..., min_length=1)
     queue: LabelsQueueConfig
     scorecard: LabelScorecardConfig
+    publish: LabelsPublishConfig = Field(default_factory=LabelsPublishConfig)
 
 
 class FeedConfig(BaseModel):
