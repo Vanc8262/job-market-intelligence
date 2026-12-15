@@ -1,0 +1,19 @@
+# Posting labels for taxonomy accuracy (Part E). A seeded, stratified review queue of
+# postings; labels are stored under paths.labels_dir and scored with a Beta-Binomial
+# accuracy estimate. Bump version when queue or scoring behavior changes.
+version: "1.0.0"
+queue:
+  # Fixed seed so the same Gold and config give the same queue.
+  seed: 20261215
+  # Postings queued per stratification group.
+  target_per_group: 5
+scorecard:
+  credible_level: 0.9
+  # Beta prior (alpha, beta) for each accuracy rate.
+  prior: [0.5, 0.5]
+  # Fewest labels in a group before its rate is reported.
+  minimum_labels: 5
+  draws: 20000
+  seed: 20261215
+  # Most changed rows listed when a queue is replayed against a new taxonomy.
+  replay_changes_limit: 50

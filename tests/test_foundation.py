@@ -350,3 +350,46 @@ def test_collection_config_rejects_unknown_keys_and_overlapping_sources() -> Non
         CollectionConfig.model_validate({**data, "surprise": 1})
     with pytest.raises(ValidationError, match="disjoint"):
         CollectionConfig.model_validate({**data, "queried_sources": ["lever", "workday"]})
+
+
+def test_labels_config_loads_and_rejects_unknown_keys() -> None:
+    from pydantic import ValidationError
+
+    from utils.config import LabelsConfig
+
+    labels = Config().labels
+    assert labels.version == "1.0.0"
+    assert labels.queue.seed == 20261215
+    assert labels.queue.target_per_group == 5
+    assert labels.scorecard.replay_changes_limit == 50
+    assert labels.scorecard.minimum_labels == 5
+    assert LabelsConfig.model_validate(labels.model_dump()) == labels
+
+    data = labels.model_dump()
+    data["surprise"] = 1
+    with pytest.raises(ValidationError):
+        LabelsConfig.model_validate(data)
+    data = labels.model_dump()
+    data["queue"]["surprise"] = 1
+    with pytest.raises(ValidationError):
+        LabelsConfig.model_validate(data)
+
+
+def test_labels_dir_rebases_to_pipeline_data_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert Config().settings.paths.labels_dir.name == "labels"
+    monkeypatch.setenv("JMIP_PIPELINE_DATA_DIR", str(tmp_path / "jmip-data"))
+    data = Config()._apply_settings_overrides({"paths": {"labels_dir": "data/labels"}})
+    assert data["paths"]["labels_dir"] == str(tmp_path / "jmip-data" / "labels")
+
+
+def test_labels_config_rejects_bad_queue_size() -> None:
+    from pydantic import ValidationError
+
+    from utils.config import LabelsConfig
+
+    data = Config().labels.model_dump()
+    data["queue"]["target_per_group"] = 0
+    with pytest.raises(ValidationError):
+        LabelsConfig.model_validate(data)

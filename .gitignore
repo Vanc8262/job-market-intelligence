@@ -31,6 +31,7 @@ data/application_tracking/*
 data/reports/*
 data/alerts/*
 data/evaluations/*
+data/labels/*
 data/test-*/
 data/pytest-*/
 logs/*
@@ -48,6 +49,7 @@ logs/*
 !data/reports/.gitkeep
 !data/alerts/.gitkeep
 !data/evaluations/.gitkeep
+!data/labels/.gitkeep
 !logs/.gitkeep
 
 # Local scratch output (never commit resumes, rendered previews, or stray logs)
