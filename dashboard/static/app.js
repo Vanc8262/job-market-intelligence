@@ -31,11 +31,15 @@ function bindEvents() {
     const button = event.target.closest("button[data-operations-view]");
     if (!button) return;
     state.operationsView = button.dataset.operationsView;
+    state.labels.notice = null;
     if (state.operationsView === "labels") state.labels.stale = true;
     elements.operationsTabs.querySelectorAll("button").forEach((item) => item.classList.toggle("active", item === button));
     renderPipelineOperations();
   });
-  elements.refreshOperations.addEventListener("click", () => refreshPipelineOperations());
+  elements.refreshOperations.addEventListener("click", () => {
+    if (state.view === "operations" && state.operationsView === "labels") { if (!state.labels.loading) loadLabels(); return; }
+    refreshPipelineOperations();
+  });
 }
 
 async function loadJson(url) {
@@ -307,8 +311,10 @@ async function loadLabels() {
   try {
     state.labels.data = await labelsRequest("/api/posting-labels");
     state.labels.error = null;
+    if (state.labels.notice && state.labels.notice.error) state.labels.notice = null;
   } catch (error) {
     state.labels.error = error.message;
+    if (state.labels.data) state.labels.notice = { error: true, text: `Labels could not be reloaded: ${error.message}` };
   }
   state.labels.loading = false;
   state.labels.stale = false;
@@ -381,6 +387,9 @@ function renderLabelsView() {
     return;
   }
   const data = labels.data;
+  const shownId = data.queue.next ? data.queue.next.job_id : null;
+  if (labels.shownJobId !== shownId && labels.notice && labels.notice.error) labels.notice = null;
+  labels.shownJobId = shownId;
   root.replaceChildren(el("div", { class: "intel-grid labels-grid" }, labelsProgress(data), labelsCard(data), labelsScorecard(data.scorecard, data)));
 }
 
@@ -441,8 +450,9 @@ function labelsCard(data) {
     return el("section", { class: "intel-block wide" }, labelsHeading("Next posting", data.queue.complete ? "Queue complete" : "Nothing to label"), el("div", { class: "intel-empty", text: data.queue.complete ? "Every stratum has reached its target. Raise target_per_group in config/labels.yaml to label more." : "No labelable postings in Silver. Run the pipeline first." }), notice, el("div", { class: "labels-actions" }, undo));
   }
   const form = el("form", { class: "label-form", autocomplete: "off" });
-  const link = head.url ? el("a", { href: head.url, target: "_blank", text: head.title }) : el("span", { text: head.title });
-  if (head.url) link.rel = "noopener noreferrer";
+  const safeUrl = typeof head.url === "string" && /^https?:\/\//i.test(head.url);
+  const link = safeUrl ? el("a", { href: head.url, target: "_blank", text: head.title }) : el("span", { text: head.title });
+  if (safeUrl) link.rel = "noopener noreferrer";
   const wrongFamily = el("div", { class: "label-detail" }, selectBox("correct_family", "Pick the right family", data.families.map((family) => [family, formatLabel(family)])));
   const wrongSeniority = el("div", { class: "label-detail" }, selectBox("correct_seniority", "Pick the right level", [...data.seniority_levels, data.no_seniority_value].map((level) => [level, level === data.no_seniority_value ? "None (no level stated)" : formatLabel(level)])));
   const wrongCountry = el("div", { class: "label-detail" }, el("input", { type: "text", name: "correct_country", placeholder: "Correct country", maxLength: 80, "aria-label": "Correct country" }));
@@ -467,7 +477,7 @@ function labelsCard(data) {
   form.addEventListener("submit", (event) => { event.preventDefault(); if (!labels.saving) submitLabel(form, head); });
   const card = el("div", { class: "label-posting" },
     el("h3", {}, link),
-    el("p", { class: "label-company", text: `${head.company} / ${head.location || "Location not stated"}` }),
+    el("p", { class: "label-company", text: `${head.company || "Company not stated"} / ${head.location || "Location not stated"}` }),
     el("p", { class: "job-meta", text: `Source ${formatLabel(head.source)} / ${head.job_id}` }),
     el("p", { class: "label-excerpt", text: head.description_excerpt || "No description text." }));
   return el("section", { class: "intel-block wide label-card" }, labelsHeading("Next posting", "Check the model's four answers"), el("div", { class: "label-layout" }, card, form));

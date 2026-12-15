@@ -437,12 +437,14 @@ def test_dashboard_assets_show_only_the_market_views() -> None:
     assert 'data-operations-view="labels"' in index
     assert "/api/posting-labels" in javascript
     assert 'rel = "noopener noreferrer"' in javascript
-    assert (
-        "innerHTML"
-        not in javascript[javascript.index("function renderLabelsView") :].split(
-            "// end labels view"
-        )[0]
-    )
+    labels_section = javascript[javascript.index("// Part E: posting labels") :].split(
+        "// end labels view"
+    )[0]
+    assert "function el(" in labels_section
+    assert "innerHTML" not in labels_section
+    # Posting URLs come from third-party ATS data: only http(s) becomes a link.
+    assert r"/^https?:\/\//i.test(head.url)" in labels_section
+    assert "href: head.url" in labels_section
 
 
 @pytest.mark.skipif(
