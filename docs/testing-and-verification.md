@@ -97,7 +97,7 @@ The gate is the rule, not a suggestion (CLAUDE.md rule 3): a commit that has not
 | Quality gateway | `test_candidate_quality.py` | Thresholds pass and fail as configured; missing collection evidence fails; skipped fetches stay out of the failure rate; the Bayesian gate reports and can decide |
 | Bayesian | `test_bayesian.py` | R-hat and ESS match ArviZ, the diagnostics gate catches each kind of failure, Beta-Binomial and empirical-Bayes posteriors, quality verdicts and the employer breakdown, skill shrinkage |
 | Cadence | `test_cadence.py` | Daily runs replayed as weekly and biweekly schedules give the right miss rates |
-| Dashboard | `test_dashboard.py` | Market intelligence, Pipeline operations and health routes (health reads the Gold manifest); every retired route group (opportunities, tracking, candidate profile, reviews and versions, comparisons, requirement labels, the Labels views, B3) answers the JSON 404 (`test_removed_candidate_routes_return_the_json_404`, GET and POST); DNS-rebinding and cross-site write checks; the assets show only the two market views, asset version `?v=market-v27`; one smoke test over real Gold when it exists |
+| Dashboard | `test_dashboard.py` | Market intelligence, Pipeline operations and health routes (health reads the Gold manifest); every retired route group (opportunities, tracking, candidate profile, reviews and versions, comparisons, requirement labels, the Labels views, B3) answers the JSON 404 (`test_removed_candidate_routes_return_the_json_404`, GET and POST); DNS-rebinding and cross-site write checks; the assets show only the two market views (Market intelligence and Pipeline operations, which has a Labels tab), asset version `?v=market-v28`; the retired `/api/labels*` routes still answer the JSON 404 while `/api/posting-labels` serves Part E; one smoke test over real Gold when it exists |
 | Verify gate | `test_verify_project.py` | The retired-word check searches case-insensitively outside `docs/`, `README.md`, `CLAUDE.md` and `.gitignore`, and passes only when git grep finds nothing |
 
 ## 3. L2: the per-run quality gateway
@@ -175,16 +175,27 @@ the label API and a Labels tab under Pipeline operations, and `scripts/posting_l
 (`test_population_keeps_only_active_us_market_non_watchlist_postings`,
 `test_item_group_is_family_by_source`, `test_wrong_family_needs_a_known_correct_family`,
 `test_label_round_trips_through_the_store`, `test_model_versions_change_when_skills_config_changes`,
-`test_cli_scorecard_on_synthetic_log`, `test_snapshot_details_hold_no_titles`),
+`test_correct_country_is_capped_at_80_characters`,
+`test_cli_scorecard_on_synthetic_log` (no titles or company names in the CLI output, replay
+rows included), `test_snapshot_details_hold_no_titles` (strata populations, model versions
+and the family numbers in the manifest),
+`test_snapshot_of_missing_or_empty_log_fails_and_writes_nothing`),
 `tests/test_posting_scorecard.py` (`test_family_accuracy_matches_hand_computation`,
 `test_unsampled_labels_do_not_count`, `test_stratum_gone_from_pool_is_reported_not_weighted`,
 `test_replay_reports_fixed_and_regressed_families`, `test_publish_ready_needs_lower_bound_at_least_090`,
-`test_publish_not_ready_when_one_strong_stratum_covers_little_of_the_pool`),
+`test_publish_not_ready_when_one_strong_stratum_covers_little_of_the_pool`,
+`test_publish_gate_is_reachable_at_the_configured_target`,
+`test_publish_gate_is_out_of_reach_with_one_label_per_stratum`,
+`test_coverage_is_the_share_of_the_real_pool`),
 `tests/test_posting_labels_api.py` (`test_label_for_non_head_is_rejected`,
 `test_label_fields_come_from_the_server_item`, `test_cross_origin_label_post_is_rejected`,
 `test_withdraw_reopens_the_item`, `test_watchlist_posting_is_never_served`),
 `tests/test_foundation.py` (`test_labels_config_loads_and_rejects_unknown_keys`,
-`test_labels_dir_rebases_to_pipeline_data_dir`) and `tests/test_dashboard.py` (asset version).
+`test_labels_dir_rebases_to_pipeline_data_dir`), `tests/test_dashboard.py` (asset version)
+and `tests/test_sync_data.py` (`test_uncommitted_labels_refuse_the_reset`,
+`test_unpushed_local_commit_refuses_the_reset`, `test_clean_clone_is_reset_to_origin`:
+`scripts/sync_data.py` refuses to reset a jmip-data clone whose `labels/` has uncommitted
+changes or that has commits not on `origin/<branch>`).
 
 | Question per sampled posting | Metric | First target |
 | --- | --- | --- |
@@ -198,7 +209,19 @@ Rules that keep the estimate honest:
 
 - Only queue labels count toward accuracy; labels from postings someone chose to open are
   counted separately.
-- Strata are `family × source`, with `target_per_group` from `config/labels.yaml`.
+- Strata are `family × source`, with `target_per_group` (10) from `config/labels.yaml`; a
+  stratum smaller than the target is labeled completely. A label keeps its label-time
+  family as its stratum; after a `titles.yaml` change its posting may move to another
+  stratum (the model-versions block shows which labels predate the change).
+- How many labels: the queue serves the least-complete stratum first, so an estimate
+  appears as soon as strata have labels, but the population-weighted interval stays wide and
+  prior-dominated until most strata have several labels. With every label correct, 5 per
+  stratum tops out near a 0.87 lower bound, so the target is 10; the publish rule becomes
+  reachable around the full target, about 500 labels on 2026-12-14 data (about 80 strata;
+  the total is below 80 × 10 because strata smaller than 10 are capped at their population).
+- Coverage is always the share of the real pool: overall family, seniority and country
+  rates count unlabeled strata in the denominator, and a family's own rate uses that
+  family's strata.
 - Population rule: active, non-duplicate, non-expired, non-removed, non-watchlist Silver
   postings that `is_us_market` accepts, in every family (including `other`), so a technical
   posting filed under the wrong family is still drawn. Country accuracy therefore measures
@@ -208,7 +231,8 @@ Rules that keep the estimate honest:
   strong stratum cannot carry the estimate (`publish` in `config/labels.yaml`).
 - Builder's calls (plan 2026-12-15): item key `(job_id,)`, group `(family, source)`, a
   missing family reads as the fallback family; the log is `<labels_dir>/postings.jsonl`,
-  rebased into jmip-data and committed there; seed 20261215 and 5 labels per stratum; each
+  rebased into jmip-data and committed and pushed there (`sync_data.py` refuses to reset
+  over unpushed labels); seed 20261215 and 10 labels per stratum; each
   label stores `titles_version`, `locations_version` and a `skills_sha` (skills.yaml has no
   version field); only queue labels exist (head check under the log lock); the replay
   reclassifies the stored title (family and seniority only) and is in-sample.
@@ -330,9 +354,10 @@ counts in the PR body.
 Honest list of what is not checked yet, roughly in the order it will be fixed:
 
 1. No accuracy estimate yet for role family, seniority, skills or country. The machinery
-   (Part E, 2026-12-15) is in place; the first estimate needs the owner to label about 80
-   postings (one per stratum). The only earlier measured accuracy was for requirement-line
-   matching, retired with the resume side on 2026-12-03.
+   (Part E, 2026-12-15) is in place; an estimate appears once strata have labels, stays
+   wide until most strata have several, and can reach the publish rule around the full
+   target of about 500 labels (2026-12-14 data). The only earlier measured accuracy was for
+   requirement-line matching, retired with the resume side on 2026-12-03.
 2. No allowlist check that Gold outputs contain only public fields; the feed has one
    (`test_feed_has_only_public_fields`, Task 11c), and Gold is checked only for the retired
    scoring and relevance keys (Milestone 4); the full Gold check comes with Part F.

@@ -55,9 +55,14 @@ real-data dry run of the queue.
    variable is set, so on the laptop labels live in the private jmip-data clone, which CI
    never writes to. The owner commits them there. Labels hold public posting titles and the
    owner's notes, never personal data.
-4. **Seed and size:** `queue.seed: 20261215`, `queue.target_per_group: 5`. About 300 labels
-   for every stratum; the queue serves the least-complete stratum first, so one pass over
-   the strata (about 80 labels) already gives an overall estimate.
+4. **Seed and size:** `queue.seed: 20261215`, `queue.target_per_group: 10` (raised from 5
+   in the final review: with every label correct, 5 per stratum leaves the
+   population-weighted lower bound near 0.87, below the 0.90 publish rule; 10 reaches about
+   0.92). The queue serves the least-complete stratum first, so an estimate appears once
+   strata have labels, but its interval stays wide and prior-dominated until most strata
+   have several labels. The publish rule is reachable around the full target, about 500
+   labels on 2026-12-14 data: below 80 strata × 10 because a stratum smaller than the target
+   is capped at its population.
 5. **Model version per label:** `titles_version` (titles.yaml `version`),
    `locations_version`, and `skills_sha` (first 12 hex of the SHA-256 of the skills
    config's canonical JSON dump; skills.yaml has no version field).
@@ -75,7 +80,8 @@ real-data dry run of the queue.
 header and `labeled_at`:
 
 - Item snapshot (filled by the server from the queue item, never from the browser):
-  `job_id`, `content_hash`, `source`, `company`, `title`, `predicted_family`,
+  `job_id`, `content_hash`, `posting_source` (the board; the header's `source` is where the
+  label was made), `company`, `title`, `predicted_family`,
   `predicted_seniority` (nullable), `predicted_country` (nullable), `predicted_skills`
   (list), `titles_version`, `locations_version`, `skills_sha`.
 - Answers:
@@ -86,8 +92,9 @@ header and `labeled_at`:
   - `wrong_skills: list[str]` (each must be in `predicted_skills`; skills not really asked
     for); `missed_skills: list[str]` (free text, trimmed, deduplicated, at most 20, each at
     most 60 characters).
-  - `country_correct: bool`; `correct_country: str | None` (required when false).
-- `key() -> (job_id,)`, `group() -> (predicted_family, source)`.
+  - `country_correct: bool`; `correct_country: str | None` (required when false, at most 80
+    characters).
+- `key() -> (job_id,)`, `group() -> (predicted_family, posting_source)`.
 - `withdraw` entries carry the same item fields with answers allowed to be defaults
   (`family_correct=True`, `seniority="unclear"`, `country_correct=True`), as the header's
   `action` makes them ignored.
@@ -109,7 +116,7 @@ header and `labeled_at`:
 version: "1.0.0"
 queue:
   seed: 20261215
-  target_per_group: 5
+  target_per_group: 10
 scorecard:
   credible_level: 0.9
   prior: [0.5, 0.5]
@@ -280,5 +287,6 @@ and time to build the queue; no posting titles in the PR body.
 
 All six tasks pass their task review and the final whole-branch review; the gate passes;
 the PR states how it was verified against design section 10 and testing doc section 5; the
-first family accuracy estimate follows once the owner labels about 80 postings (one per
-stratum), reported in the thread.
+first family accuracy estimate is reported in the thread as the owner labels: it appears
+once strata have labels, stays wide until most strata have several, and can reach the
+publish rule around the full target (about 500 labels on 2026-12-14 data).

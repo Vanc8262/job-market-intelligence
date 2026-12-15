@@ -5,8 +5,10 @@ version: "1.0.0"
 queue:
   # Fixed seed so the same Gold and config give the same queue.
   seed: 20261215
-  # Postings queued per stratification group.
-  target_per_group: 5
+  # Postings queued per stratification group (a smaller stratum is labeled completely).
+  # 10 lets the population-weighted family estimate reach the publish rule when every label
+  # is right; at 5 per stratum its lower bound tops out near 0.87.
+  target_per_group: 10
 scorecard:
   credible_level: 0.9
   # Beta prior (alpha, beta) for each accuracy rate.

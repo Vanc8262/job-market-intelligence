@@ -302,3 +302,59 @@ def test_replay_seniority_counts_then_and_now(config: Config) -> None:
     assert replay["seniority_judged"] == 2  # type: ignore[index]
     assert replay["seniority_agree_then"] == 1  # type: ignore[index]
     assert replay["seniority_agree_now"] == 2  # type: ignore[index]
+
+
+# Ten strata shaped like the 2026-12-14 pool: a few large ones and a tail smaller than the
+# per-stratum target, which the queue labels completely.
+REALISTIC_POPULATIONS = (184, 125, 122, 105, 89, 40, 20, 10, 5, 3)
+
+
+def realistic_card(config: Config, per_stratum: int) -> dict[str, object]:
+    spec = {(f"family_{n}", "greenhouse"): size for n, size in enumerate(REALISTIC_POPULATIONS)}
+    items = pool(config, spec)
+    labels: list[PostingLabel] = []
+    for (family, source), size in spec.items():
+        labels += labels_for(config, family, source, [True] * min(per_stratum, size))
+    return posting_scorecard(labels, items, config)
+
+
+def test_publish_gate_is_reachable_at_the_configured_target(config: Config) -> None:
+    target = config.labels.queue.target_per_group
+    assert target == 10
+    card = realistic_card(config, target)
+    overall = card["family"]["overall"]  # type: ignore[index]
+    assert overall["coverage"] == 1.0
+    assert overall["total"] == sum(min(target, size) for size in REALISTIC_POPULATIONS)
+    assert overall["low"] >= config.labels.publish.minimum_family_low
+    assert card["publish_ready"] is True
+
+
+def test_publish_gate_is_out_of_reach_with_one_label_per_stratum(config: Config) -> None:
+    card = realistic_card(config, 1)
+    overall = card["family"]["overall"]  # type: ignore[index]
+    assert overall["coverage"] == 1.0
+    assert overall["low"] < config.labels.publish.minimum_family_low
+    assert card["publish_ready"] is False
+
+
+def test_coverage_is_the_share_of_the_real_pool(config: Config) -> None:
+    items = pool(
+        config,
+        {
+            ("data_engineering", "greenhouse"): 10,
+            ("data_engineering", "lever"): 30,
+            ("data_science", "greenhouse"): 60,
+        },
+    )
+    labels = labels_for(config, "data_engineering", "greenhouse", [True] * 5)
+    card = posting_scorecard(labels, items, config)
+    assert card["family"]["overall"]["coverage"] == 0.1  # type: ignore[index]
+    assert card["seniority"]["coverage"] == 0.1  # type: ignore[index]
+    assert card["seniority"]["groups"] == 3  # type: ignore[index]
+    assert card["country"]["coverage"] == 0.1  # type: ignore[index]
+    assert card["country"]["groups"] == 3  # type: ignore[index]
+    # A family's coverage is the share of that family's own strata.
+    rate = card["family"]["by_family"]["data_engineering"]["rate"]  # type: ignore[index]
+    assert rate["coverage"] == 0.25
+    assert rate["groups"] == 2
+    assert rate["groups_used"] == 1

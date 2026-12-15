@@ -7,8 +7,10 @@ Usage:
   python scripts/posting_labels.py snapshot    # freeze the label log (writes a manifest)
 
 ``scorecard`` and ``queue`` only read Silver and the label log. ``snapshot`` writes a
-manifest next to the log. Output holds counts and ids, never posting titles, companies or
-text. The log lives under ``<JMIP_PIPELINE_DATA_DIR>/labels/postings.jsonl``.
+manifest next to the log and fails, writing nothing, when the log is missing or empty.
+Output holds counts, ids and families, never posting titles or company names; the
+scorecard's missed-skill list shows the skill text the labeler typed. The log lives under
+``<JMIP_PIPELINE_DATA_DIR>/labels/postings.jsonl``.
 """
 
 # ruff: noqa: E402
@@ -21,6 +23,7 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
+from typing import Any, cast
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
@@ -28,14 +31,15 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from dashboard.posting_labels import PostingLabelService
 from labeling.posting_scorecard import posting_scorecard
-from labeling.postings import PostingLabel, posting_label_store
+from labeling.postings import PostingItem, PostingLabel, posting_label_store
 from labeling.queue import public_queue
-from labeling.snapshots import create_snapshot
+from labeling.snapshots import complete_lines, create_snapshot
 from labeling.store import LabelStore, active
 from utils.config import Config
 
 COMMANDS = ("scorecard", "queue", "snapshot")
 SNAPSHOT_FOLDER = "snapshots"
+FAMILY_NUMBERS = ("mean", "low", "high", "coverage", "agree", "total", "groups", "groups_used")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -47,10 +51,29 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def snapshot_details(labels: list[PostingLabel]) -> dict[str, object]:
-    """Return summary counts of the log's active labels (no titles, companies or text)."""
+def without_titles(card: dict[str, object]) -> dict[str, object]:
+    """Return the scorecard with ``title`` dropped from the replay's fixed/regressed rows."""
+    replay = dict(cast(dict[str, object], card["replay"]))
+    for key in ("fixed", "regressed"):
+        rows = cast(list[dict[str, object]], replay[key])
+        replay[key] = [{k: v for k, v in row.items() if k != "title"} for row in rows]
+    return {**card, "replay": replay}
+
+
+def snapshot_details(
+    labels: list[PostingLabel], card: dict[str, object], items: list[PostingItem]
+) -> dict[str, object]:
+    """Return counts and numbers behind a snapshot (no titles, companies or text).
+
+    Holds the active label counts, the population of every ``family|source`` stratum, the
+    current model versions and the overall family estimate, so a reported number can be
+    checked against the pool and taxonomy it came from.
+    """
     current = list(active(labels).values())
     sampled = [label for label in current if label.sampled]
+    family = cast(dict[str, Any], card["family"])["overall"]
+    versions = cast(dict[str, Any], card["model_versions"])["current"]
+    population = Counter("|".join(item.group()) for item in items)
     return {
         "active_labels": len(current),
         "sampled_labels": len(sampled),
@@ -61,6 +84,13 @@ def snapshot_details(labels: list[PostingLabel]) -> dict[str, object]:
         "sampled_by_source": dict(
             sorted(Counter(label.posting_source for label in sampled).items())
         ),
+        "population": len(items),
+        "strata_population": dict(sorted(population.items())),
+        "model_versions": versions,
+        "family": {
+            **{key: family.get(key) for key in FAMILY_NUMBERS},
+            "publish_ready": card["publish_ready"],
+        },
     }
 
 
@@ -75,8 +105,7 @@ def run(
         labels = store.read()
         queue = public_queue(service.queue(items, labels))
         queue.pop("next", None)
-        groups = queue["groups"]
-        assert isinstance(groups, list)
+        groups = cast(list[dict[str, Any]], queue["groups"])
         return {
             **{key: value for key, value in queue.items() if key != "groups"},
             "population": len(items),
@@ -90,15 +119,21 @@ def run(
         labels = store.read()
         if command == "scorecard":
             return {
-                **posting_scorecard(labels, items, config),
+                **without_titles(posting_scorecard(labels, items, config)),
                 "population": len(items),
                 "invalid_silver": invalid,
                 "config_version": config.labels.version,
             }
+        if not complete_lines(store.path):
+            raise ValueError(f"No labels to snapshot: {store.path} is missing or empty")
+        card = posting_scorecard(labels, items, config)
         manifest = create_snapshot(
             store.path,
             store.path.parent / SNAPSHOT_FOLDER,
-            details={**snapshot_details(labels), "config_version": config.labels.version},
+            details={
+                **snapshot_details(labels, card, items),
+                "config_version": config.labels.version,
+            },
         )
     return manifest
 

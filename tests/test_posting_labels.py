@@ -206,6 +206,16 @@ def test_wrong_country_needs_a_country(config: Config) -> None:
     assert answers(country_correct=False, correct_country="Canada").correct_country == "Canada"
 
 
+def test_correct_country_is_capped_at_80_characters(config: Config) -> None:
+    assert len(answers(country_correct=False, correct_country="C" * 80).correct_country or "") == 80
+    with pytest.raises(ValidationError, match="correct_country"):
+        answers(country_correct=False, correct_country="C" * 81)
+    # The stored record enforces the same cap when the log is read back.
+    data = label(config, country_correct=False, correct_country="Canada").model_dump()
+    with pytest.raises(ValidationError, match="correct_country"):
+        PostingLabel.model_validate(data | {"correct_country": "C" * 81})
+
+
 def test_label_round_trips_through_the_store(
     config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -306,6 +316,14 @@ def test_cli_scorecard_on_synthetic_log(tmp_path: Path, capsys: pytest.CaptureFi
     assert card["population"] == 2
     assert card["invalid_silver"] == 1
     assert card["publish_ready"] is False
+    # "Secret Title" no longer reads as data engineering, so the replay lists a regression;
+    # the CLI keeps its id and families but drops the title.
+    (row,) = card["replay"]["regressed"]
+    assert row["job_id"] == "a"
+    assert row["then"] == "data_engineering"
+    assert "title" not in row
+    assert "Secret Title" not in json.dumps(card)
+    assert "Acme Analytics" not in json.dumps(card)
     assert main(["queue", *flags]) == 0
     queue = json.loads(capsys.readouterr().out)
     assert queue["strata"] == 1
@@ -326,6 +344,35 @@ def test_snapshot_details_hold_no_titles(
     assert manifest["log_lines"] == 1
     assert manifest["sampled_labels"] == 1
     assert manifest["sampled_by_family"] == {"data_engineering": 1}
+    assert manifest["strata_population"] == {"data_engineering|greenhouse": 2}
+    current = model_versions(Config())
+    assert manifest["model_versions"] == {
+        "titles_version": current.titles_version,
+        "locations_version": current.locations_version,
+        "skills_sha": current.skills_sha,
+    }
+    family = manifest["family"]
+    assert family["total"] == 1
+    assert family["coverage"] == 1.0
+    assert family["publish_ready"] is False
+    # One label is below minimum_labels, so the interval is recorded as not estimated.
+    assert family["mean"] is None and family["low"] is None and family["high"] is None
     written = (log.parent / "snapshots" / f"{manifest['snapshot_id']}.json").read_text("utf-8")
     assert "Secret Title" not in written
     assert "Acme Analytics" not in written
+
+
+@pytest.mark.parametrize("contents", [None, "", "torn line without newline"])
+def test_snapshot_of_missing_or_empty_log_fails_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], contents: str | None
+) -> None:
+    from scripts.posting_labels import main
+
+    silver, log = _cli_fixture(tmp_path)
+    if contents is None:
+        log.unlink()
+    else:
+        log.write_text(contents, encoding="utf-8")
+    assert main(["snapshot", "--silver-dir", str(silver), "--log", str(log)]) == 1
+    assert "error" in json.loads(capsys.readouterr().out)
+    assert not (log.parent / "snapshots").exists()

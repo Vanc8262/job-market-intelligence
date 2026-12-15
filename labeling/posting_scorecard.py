@@ -77,8 +77,12 @@ def _family_block(
     for family in sorted({label.predicted_family for label in sampled}):
         own = [label for label in sampled if label.predicted_family == family]
         confusion = Counter(_true_family(label) for label in own)
+        # Coverage within the family: the share of that family's own strata.
+        own_pool = Counter({g: n for g, n in population.items() if g[0] == family})
         by_family[family] = {
-            "rate": weighted_rate(_strata(own, population, lambda lb: lb.family_correct), rules),
+            "rate": weighted_rate(
+                _strata(own, own_pool, lambda lb: lb.family_correct, whole_pool=True), rules
+            ),
             "confusion": dict(sorted(confusion.items(), key=lambda kv: (-kv[1], kv[0]))),
         }
     return {"overall": overall, "by_family": by_family}, overall
@@ -91,7 +95,9 @@ def _seniority_block(
 ) -> dict[str, object]:
     rules = config.labels.scorecard
     judged = [label for label in sampled if label.seniority != "unclear"]
-    result = weighted_rate(_strata(judged, population, lambda lb: lb.seniority == "correct"), rules)
+    result = weighted_rate(
+        _strata(judged, population, lambda lb: lb.seniority == "correct", whole_pool=True), rules
+    )
     result["unclear"] = len(sampled) - len(judged)
     result["pooled"] = rate(sum(lb.seniority == "correct" for lb in judged), len(judged), rules)
     return result
@@ -222,7 +228,7 @@ def posting_scorecard(
         "family": family,
         "seniority": _seniority_block(sampled, population, config),
         "country": weighted_rate(
-            _strata(sampled, population, lambda lb: lb.country_correct), rules
+            _strata(sampled, population, lambda lb: lb.country_correct, whole_pool=True), rules
         ),
         "skills": _skills_block(sampled, config),
         "missed": _missed_block(sampled),

@@ -27,6 +27,7 @@ from utils.config import Config
 EXCERPT_CHARS = 1500
 MAX_MISSED_SKILLS = 20
 MAX_MISSED_SKILL_CHARS = 60
+MAX_COUNTRY_CHARS = 80
 NO_SENIORITY = "none"
 DEFAULT_FALLBACK_FAMILY = "other"
 
@@ -195,7 +196,7 @@ class PostingAnswers(BaseModel):
     wrong_skills: list[str] = Field(default_factory=list)
     missed_skills: list[str] = Field(default_factory=list)
     country_correct: bool
-    correct_country: str | None = None
+    correct_country: str | None = Field(default=None, max_length=MAX_COUNTRY_CHARS)
 
     @field_validator("missed_skills")
     @classmethod
@@ -242,7 +243,7 @@ class PostingLabel(LabelRecord):
     wrong_skills: list[str] = Field(default_factory=list)
     missed_skills: list[str] = Field(default_factory=list)
     country_correct: bool = True
-    correct_country: str | None = None
+    correct_country: str | None = Field(default=None, max_length=MAX_COUNTRY_CHARS)
 
     @field_validator("missed_skills")
     @classmethod

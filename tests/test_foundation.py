@@ -360,7 +360,7 @@ def test_labels_config_loads_and_rejects_unknown_keys() -> None:
     labels = Config().labels
     assert labels.version == "1.0.0"
     assert labels.queue.seed == 20261215
-    assert labels.queue.target_per_group == 5
+    assert labels.queue.target_per_group == 10
     assert labels.scorecard.replay_changes_limit == 50
     assert labels.scorecard.minimum_labels == 5
     assert LabelsConfig.model_validate(labels.model_dump()) == labels
