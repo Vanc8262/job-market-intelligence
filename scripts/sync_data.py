@@ -75,7 +75,7 @@ def update_clone(data_root: Path, branch: str) -> str:
     """
     if not (data_root / ".git").exists():
         raise RuntimeError(f"{data_root} is not a git clone of the data repository")
-    if _git(data_root, "status", "--porcelain", "--", LABELS_FOLDER):
+    if _git(data_root, "status", "--porcelain", "--untracked-files=all", "--", LABELS_FOLDER):
         raise SyncRefused(
             f"{data_root / LABELS_FOLDER} has uncommitted label changes that a reset would "
             f"discard. {_push_hint(data_root)}"
