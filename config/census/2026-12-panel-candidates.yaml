@@ -248,16 +248,6 @@ targets:
     company_name: "Airtable"
     board_token: "airtable"
 
-  - name: grammarly-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Grammarly"
-    board_token: "grammarly"
-
   - name: duolingo-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -278,36 +268,6 @@ targets:
     company_name: "Coursera"
     board_token: "coursera"
 
-  - name: udemy-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: education
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Udemy"
-    board_token: "udemy"
-
-  - name: khan-academy-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: education
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Khan Academy"
-    board_token: "khanacademy"
-
-  - name: nerdwallet-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: fintech
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "NerdWallet"
-    board_token: "nerdwallet"
-
   - name: sofi-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -318,16 +278,6 @@ targets:
     company_name: "SoFi"
     board_token: "sofi"
 
-  - name: marqeta-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: fintech
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Marqeta"
-    board_token: "marqeta"
-
   - name: toast-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -337,16 +287,6 @@ targets:
     enabled: false
     company_name: "Toast"
     board_token: "toast"
-
-  - name: squarespace-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Squarespace"
-    board_token: "squarespace"
 
   - name: vercel-greenhouse
     cohort: 2026-12-panel
@@ -398,16 +338,6 @@ targets:
     company_name: "Fivetran"
     board_token: "fivetran"
 
-  - name: dbt-labs-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "dbt Labs"
-    board_token: "dbtlabsinc"
-
   - name: tanium-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -427,36 +357,6 @@ targets:
     enabled: false
     company_name: "Rubrik"
     board_token: "rubrik"
-
-  - name: abnormal-security-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: security
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Abnormal Security"
-    board_token: "abnormalsecurity"
-
-  - name: arctic-wolf-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: security
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Arctic Wolf"
-    board_token: "arcticwolf"
-
-  - name: chainalysis-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: security
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Chainalysis"
-    board_token: "chainalysis"
 
   - name: anduril-greenhouse
     cohort: 2026-12-panel
@@ -508,16 +408,6 @@ targets:
     company_name: "Waymo"
     board_token: "waymo"
 
-  - name: aurora-innovation-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: transportation_logistics
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Aurora Innovation"
-    board_token: "aurorainnovation"
-
   - name: nuro-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -558,16 +448,6 @@ targets:
     company_name: "project44"
     board_token: "project44"
 
-  - name: joby-aviation-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: transportation_logistics
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Joby Aviation"
-    board_token: "jobyaviation"
-
   - name: oscar-health-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -587,56 +467,6 @@ targets:
     enabled: false
     company_name: "Flatiron Health"
     board_token: "flatironhealth"
-
-  - name: tempus-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Tempus"
-    board_token: "tempus"
-
-  - name: devoted-health-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Devoted Health"
-    board_token: "devoted"
-
-  - name: cityblock-health-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Cityblock Health"
-    board_token: "cityblockhealth"
-
-  - name: included-health-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Included Health"
-    board_token: "includedhealth"
-
-  - name: hinge-health-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Hinge Health"
-    board_token: "hingehealth"
 
   - name: komodo-health-greenhouse
     cohort: 2026-12-panel
@@ -677,56 +507,6 @@ targets:
     enabled: false
     company_name: "Omada Health"
     board_token: "omadahealth"
-
-  - name: color-health-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Color Health"
-    board_token: "color"
-
-  - name: benchling-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: biotech_pharma
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Benchling"
-    board_token: "benchling"
-
-  - name: insitro-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: biotech_pharma
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "insitro"
-    board_token: "insitro"
-
-  - name: 23andme-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: biotech_pharma
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "23andMe"
-    board_token: "23andme"
-
-  - name: grail-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: biotech_pharma
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "GRAIL"
-    board_token: "grail"
 
   - name: ginkgo-bioworks-greenhouse
     cohort: 2026-12-panel
@@ -838,16 +618,6 @@ targets:
     company_name: "Roku"
     board_token: "roku"
 
-  - name: etsy-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: retail_ecommerce
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Etsy"
-    board_token: "etsy"
-
   - name: stitch-fix-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -857,16 +627,6 @@ targets:
     enabled: false
     company_name: "Stitch Fix"
     board_token: "stitchfix"
-
-  - name: warby-parker-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: retail_ecommerce
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Warby Parker"
-    board_token: "warbyparker"
 
   - name: glossier-greenhouse
     cohort: 2026-12-panel
@@ -888,16 +648,6 @@ targets:
     company_name: "Faire"
     board_token: "faire"
 
-  - name: thredup-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: retail_ecommerce
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "thredUP"
-    board_token: "thredup"
-
   - name: rent-the-runway-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -907,26 +657,6 @@ targets:
     enabled: false
     company_name: "Rent the Runway"
     board_token: "renttherunway"
-
-  - name: gopuff-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: retail_ecommerce
-    size_band: "10k+"
-    source: greenhouse
-    enabled: false
-    company_name: "Gopuff"
-    board_token: "gopuff"
-
-  - name: wayfair-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: retail_ecommerce
-    size_band: "10k+"
-    source: greenhouse
-    enabled: false
-    company_name: "Wayfair"
-    board_token: "wayfair"
 
   - name: calm-greenhouse
     cohort: 2026-12-panel
@@ -938,16 +668,6 @@ targets:
     company_name: "Calm"
     board_token: "calm"
 
-  - name: strava-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: consumer
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Strava"
-    board_token: "strava"
-
   - name: carta-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -958,26 +678,6 @@ targets:
     company_name: "Carta"
     board_token: "carta"
 
-  - name: betterment-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: fintech
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Betterment"
-    board_token: "betterment"
-
-  - name: acorns-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: fintech
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Acorns"
-    board_token: "acorns"
-
   - name: gemini-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -987,16 +687,6 @@ targets:
     enabled: false
     company_name: "Gemini"
     board_token: "gemini"
-
-  - name: circle-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: fintech
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Circle"
-    board_token: "circle"
 
   - name: bill-greenhouse
     cohort: 2026-12-panel
@@ -1038,16 +728,6 @@ targets:
     company_name: "Navan"
     board_token: "tripactions"
 
-  - name: adyen-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: fintech
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Adyen"
-    board_token: "adyen"
-
   - name: checkr-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -1057,16 +737,6 @@ targets:
     enabled: false
     company_name: "Checkr"
     board_token: "checkr"
-
-  - name: two-sigma-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: financial_services
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Two Sigma"
-    board_token: "twosigma"
 
   - name: hudson-river-trading-greenhouse
     cohort: 2026-12-panel
@@ -1148,16 +818,6 @@ targets:
     company_name: "Tower Research Capital"
     board_token: "towerresearchcapital"
 
-  - name: thoughtworks-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: consulting_services
-    size_band: "10k+"
-    source: greenhouse
-    enabled: false
-    company_name: "Thoughtworks"
-    board_token: "thoughtworks"
-
   - name: code-for-america-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -1178,16 +838,6 @@ targets:
     company_name: "Nava PBC"
     board_token: "navapbc"
 
-  - name: ad-hoc-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: government_nonprofit
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Ad Hoc"
-    board_token: "adhocteam"
-
   - name: bandwidth-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -1197,16 +847,6 @@ targets:
     enabled: false
     company_name: "Bandwidth"
     board_token: "bandwidth"
-
-  - name: arcadia-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: energy_utilities
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Arcadia"
-    board_token: "arcadiacareers"
 
   - name: palmetto-greenhouse
     cohort: 2026-12-panel
@@ -1218,16 +858,6 @@ targets:
     company_name: "Palmetto"
     board_token: "palmetto"
 
-  - name: commonwealth-fusion-systems-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: energy_utilities
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Commonwealth Fusion Systems"
-    board_token: "cfsenergy"
-
   - name: redwood-materials-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -1238,16 +868,6 @@ targets:
     company_name: "Redwood Materials"
     board_token: "redwoodmaterials"
 
-  - name: opendoor-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: real_estate_construction
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Opendoor"
-    board_token: "opendoor"
-
   - name: compass-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -1257,16 +877,6 @@ targets:
     enabled: false
     company_name: "Compass"
     board_token: "urbancompass"
-
-  - name: bilt-rewards-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: real_estate_construction
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Bilt Rewards"
-    board_token: "bilt"
 
   - name: formlabs-greenhouse
     cohort: 2026-12-panel
@@ -1308,26 +918,6 @@ targets:
     company_name: "Scale AI"
     board_token: "scaleai"
 
-  - name: clickhouse-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "ClickHouse"
-    board_token: "clickhouse"
-
-  - name: sentry-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Sentry"
-    board_token: "sentry"
-
   - name: hubspot-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -1368,16 +958,6 @@ targets:
     company_name: "Intercom"
     board_token: "intercom"
 
-  - name: amplitude-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Amplitude"
-    board_token: "amplitude"
-
   - name: mixpanel-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -1397,16 +977,6 @@ targets:
     enabled: false
     company_name: "LaunchDarkly"
     board_token: "launchdarkly"
-
-  - name: postman-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Postman"
-    board_token: "postman"
 
   - name: grafana-labs-greenhouse
     cohort: 2026-12-panel
@@ -1438,36 +1008,6 @@ targets:
     company_name: "Starburst"
     board_token: "starburst"
 
-  - name: cribl-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Cribl"
-    board_token: "cribl"
-
-  - name: alation-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Alation"
-    board_token: "alation"
-
-  - name: monte-carlo-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "<200"
-    source: greenhouse
-    enabled: false
-    company_name: "Monte Carlo"
-    board_token: "montecarlodata"
-
   - name: snorkel-ai-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -1477,16 +1017,6 @@ targets:
     enabled: false
     company_name: "Snorkel AI"
     board_token: "snorkelai"
-
-  - name: lambda-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Lambda"
-    board_token: "lambda"
 
   - name: coreweave-greenhouse
     cohort: 2026-12-panel
@@ -1528,66 +1058,6 @@ targets:
     company_name: "Braze"
     board_token: "braze"
 
-  - name: datavant-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Datavant"
-    board_token: "datavant"
-
-  - name: abridge-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Abridge"
-    board_token: "abridge"
-
-  - name: headway-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Headway"
-    board_token: "headway"
-
-  - name: cedar-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Cedar"
-    board_token: "cedar"
-
-  - name: thumbtack-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: consumer
-    size_band: "200-1k"
-    source: greenhouse
-    enabled: false
-    company_name: "Thumbtack"
-    board_token: "thumbtack"
-
-  - name: wealthsimple-greenhouse
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: fintech
-    size_band: "1k-10k"
-    source: greenhouse
-    enabled: false
-    company_name: "Wealthsimple"
-    board_token: "wealthsimple"
-
   - name: riskified-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -1597,36 +1067,6 @@ targets:
     enabled: false
     company_name: "Riskified"
     board_token: "riskified"
-
-  - name: plaid-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: fintech
-    size_band: "1k-10k"
-    source: lever
-    enabled: false
-    company_name: "Plaid"
-    site: "plaid"
-
-  - name: netflix-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: media_entertainment
-    size_band: "10k+"
-    source: lever
-    enabled: false
-    company_name: "Netflix"
-    site: "netflix"
-
-  - name: shield-ai-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: manufacturing_industrial
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Shield AI"
-    site: "shieldai"
 
   - name: zoox-lever
     cohort: 2026-12-panel
@@ -1688,36 +1128,6 @@ targets:
     company_name: "Lyra Health"
     site: "lyrahealth"
 
-  - name: upwork-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Upwork"
-    site: "upwork"
-
-  - name: whoop-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: consumer
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Whoop"
-    site: "whoop"
-
-  - name: voleon-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: financial_services
-    size_band: "<200"
-    source: lever
-    enabled: false
-    company_name: "Voleon"
-    site: "voleon"
-
   - name: jumpcloud-lever
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -1727,26 +1137,6 @@ targets:
     enabled: false
     company_name: "JumpCloud"
     site: "jumpcloud"
-
-  - name: bluecore-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Bluecore"
-    site: "bluecore"
-
-  - name: kong-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Kong"
-    site: "kong"
 
   - name: anchorage-digital-lever
     cohort: 2026-12-panel
@@ -1768,46 +1158,6 @@ targets:
     company_name: "Hive"
     site: "hive"
 
-  - name: mistral-ai-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Mistral AI"
-    site: "mistral"
-
-  - name: quora-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: media_entertainment
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Quora"
-    site: "quora"
-
-  - name: eventbrite-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: consumer
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Eventbrite"
-    site: "eventbrite"
-
-  - name: attentive-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Attentive"
-    site: "attentive"
-
   - name: sysdig-lever
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -1828,26 +1178,6 @@ targets:
     company_name: "Ro"
     site: "ro"
 
-  - name: nerdy-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: education
-    size_band: "1k-10k"
-    source: lever
-    enabled: false
-    company_name: "Nerdy"
-    site: "nerdy"
-
-  - name: weights-biases-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Weights & Biases"
-    site: "wandb"
-
   - name: aledade-lever
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -1858,16 +1188,6 @@ targets:
     company_name: "Aledade"
     site: "aledade"
 
-  - name: highspot-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Highspot"
-    site: "highspot"
-
   - name: greenlight-lever
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -1877,106 +1197,6 @@ targets:
     enabled: false
     company_name: "Greenlight"
     site: "greenlight"
-
-  - name: tala-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: fintech
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Tala"
-    site: "tala"
-
-  - name: saildrone-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: manufacturing_industrial
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Saildrone"
-    site: "saildrone"
-
-  - name: hadrian-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: manufacturing_industrial
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Hadrian"
-    site: "hadrian"
-
-  - name: shopmonkey-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "Shopmonkey"
-    site: "shopmonkey"
-
-  - name: fanatics-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: retail_ecommerce
-    size_band: "10k+"
-    source: lever
-    enabled: false
-    company_name: "Fanatics"
-    site: "fanatics"
-
-  - name: cred-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: fintech
-    size_band: "200-1k"
-    source: lever
-    enabled: false
-    company_name: "CRED"
-    site: "cred"
-
-  - name: mindbody-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "1k-10k"
-    source: lever
-    enabled: false
-    company_name: "Mindbody"
-    site: "mindbody"
-
-  - name: levels-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "<200"
-    source: lever
-    enabled: false
-    company_name: "Levels"
-    site: "levels"
-
-  - name: sword-health-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "1k-10k"
-    source: lever
-    enabled: false
-    company_name: "Sword Health"
-    site: "swordhealth"
-
-  - name: atlassian-lever
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "10k+"
-    source: lever
-    enabled: false
-    company_name: "Atlassian"
-    site: "atlassian"
 
   - name: openai-ashby
     cohort: 2026-12-panel
@@ -2038,26 +1258,6 @@ targets:
     company_name: "PostHog"
     job_board_name: "posthog"
 
-  - name: deel-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "1k-10k"
-    source: ashby
-    enabled: false
-    company_name: "Deel"
-    job_board_name: "deel"
-
-  - name: cursor-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Cursor"
-    job_board_name: "anysphere"
-
   - name: perplexity-ashby
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -2118,16 +1318,6 @@ targets:
     company_name: "Snowflake"
     job_board_name: "snowflake"
 
-  - name: confluent-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "1k-10k"
-    source: ashby
-    enabled: false
-    company_name: "Confluent"
-    job_board_name: "confluent"
-
   - name: zapier-ashby
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -2137,16 +1327,6 @@ targets:
     enabled: false
     company_name: "Zapier"
     job_board_name: "zapier"
-
-  - name: rippling-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "1k-10k"
-    source: ashby
-    enabled: false
-    company_name: "Rippling"
-    job_board_name: "rippling"
 
   - name: modern-treasury-ashby
     cohort: 2026-12-panel
@@ -2208,16 +1388,6 @@ targets:
     company_name: "Hex"
     job_board_name: "hex"
 
-  - name: dagster-labs-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "<200"
-    source: ashby
-    enabled: false
-    company_name: "Dagster Labs"
-    job_board_name: "dagster"
-
   - name: airbyte-ashby
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -2237,26 +1407,6 @@ targets:
     enabled: false
     company_name: "Temporal"
     job_board_name: "temporal"
-
-  - name: mercury-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: fintech
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Mercury"
-    job_board_name: "mercury"
-
-  - name: lattice-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Lattice"
-    job_board_name: "lattice"
 
   - name: 1password-ashby
     cohort: 2026-12-panel
@@ -2278,16 +1428,6 @@ targets:
     company_name: "Sierra"
     job_board_name: "sierra"
 
-  - name: retool-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Retool"
-    job_board_name: "retool"
-
   - name: plaid-ashby-ashby
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -2308,16 +1448,6 @@ targets:
     company_name: "Kraken"
     job_board_name: "kraken.com"
 
-  - name: chainguard-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: security
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Chainguard"
-    job_board_name: "chainguard"
-
   - name: socure-ashby
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -2327,46 +1457,6 @@ targets:
     enabled: false
     company_name: "Socure"
     job_board_name: "socure"
-
-  - name: cerebral-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Cerebral"
-    job_board_name: "cerebral"
-
-  - name: nourish-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Nourish"
-    job_board_name: "nourish"
-
-  - name: spring-health-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "1k-10k"
-    source: ashby
-    enabled: false
-    company_name: "Spring Health"
-    job_board_name: "springhealth"
-
-  - name: function-health-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Function Health"
-    job_board_name: "function-health"
 
   - name: cartesia-ashby
     cohort: 2026-12-panel
@@ -2387,26 +1477,6 @@ targets:
     enabled: false
     company_name: "Writer"
     job_board_name: "writer"
-
-  - name: glean-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "1k-10k"
-    source: ashby
-    enabled: false
-    company_name: "Glean"
-    job_board_name: "glean"
-
-  - name: ironclad-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Ironclad"
-    job_board_name: "ironclad"
 
   - name: saronic-ashby
     cohort: 2026-12-panel
@@ -2448,36 +1518,6 @@ targets:
     company_name: "Watershed"
     job_board_name: "watershed"
 
-  - name: bilt-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: real_estate_construction
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Bilt"
-    job_board_name: "bilt"
-
-  - name: evenup-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: software
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "EvenUp"
-    job_board_name: "evenup"
-
-  - name: abacus-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: fintech
-    size_band: "<200"
-    source: ashby
-    enabled: false
-    company_name: "Abacus"
-    job_board_name: "abacus"
-
   - name: benchling-ashby-ashby
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -2497,36 +1537,6 @@ targets:
     enabled: false
     company_name: "Chai Discovery"
     job_board_name: "chaidiscovery"
-
-  - name: newsela-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: education
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Newsela"
-    job_board_name: "newsela"
-
-  - name: quizlet-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: education
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Quizlet"
-    job_board_name: "quizlet"
-
-  - name: masterclass-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: education
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "MasterClass"
-    job_board_name: "masterclass"
 
   - name: outschool-ashby
     cohort: 2026-12-panel
@@ -2548,36 +1558,6 @@ targets:
     company_name: "Brightwheel"
     job_board_name: "brightwheel"
 
-  - name: teachable-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: education
-    size_band: "<200"
-    source: ashby
-    enabled: false
-    company_name: "Teachable"
-    job_board_name: "teachable"
-
-  - name: ambience-healthcare-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Ambience Healthcare"
-    job_board_name: "ambience"
-
-  - name: thatch-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: healthcare
-    size_band: "<200"
-    source: ashby
-    enabled: false
-    company_name: "Thatch"
-    job_board_name: "thatch"
-
   - name: persona-ashby
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -2598,16 +1578,6 @@ targets:
     company_name: "Semgrep"
     job_board_name: "semgrep"
 
-  - name: huntress-ashby
-    cohort: 2026-12-panel
-    added_on: 2026-12-15
-    industry: security
-    size_band: "200-1k"
-    source: ashby
-    enabled: false
-    company_name: "Huntress"
-    job_board_name: "huntress"
-
   - name: material-security-ashby
     cohort: 2026-12-panel
     added_on: 2026-12-15
@@ -2618,12 +1588,752 @@ targets:
     company_name: "Material Security"
     job_board_name: "materialsecurity"
 
-  - name: island-ashby
+  - name: coupang-greenhouse
     cohort: 2026-12-panel
     added_on: 2026-12-15
-    industry: security
+    industry: retail_ecommerce
+    size_band: "10k+"
+    source: greenhouse
+    enabled: false
+    company_name: "Coupang"
+    board_token: "coupang"
+
+  - name: grubhub-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: retail_ecommerce
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Grubhub"
+    board_token: "grubhub"
+
+  - name: carvana-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: retail_ecommerce
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Carvana"
+    board_token: "carvana"
+
+  - name: sweetgreen-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: consumer
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Sweetgreen"
+    board_token: "sweetgreen"
+
+  - name: allbirds-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: retail_ecommerce
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Allbirds"
+    board_token: "allbirds"
+
+  - name: harry-s-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: consumer
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Harry's"
+    board_token: "harrys"
+
+  - name: hellofresh-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: retail_ecommerce
+    size_band: "10k+"
+    source: greenhouse
+    enabled: false
+    company_name: "HelloFresh"
+    board_token: "hellofresh"
+
+  - name: misfits-market-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: retail_ecommerce
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Misfits Market"
+    board_token: "misfitsmarket"
+
+  - name: poshmark-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: retail_ecommerce
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Poshmark"
+    board_token: "poshmark"
+
+  - name: stockx-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: retail_ecommerce
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "StockX"
+    board_token: "stockx"
+
+  - name: goat-group-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: retail_ecommerce
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "GOAT Group"
+    board_token: "goatgroup"
+
+  - name: wish-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: retail_ecommerce
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Wish"
+    board_token: "wish"
+
+  - name: bumble-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: consumer
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Bumble"
+    board_token: "bumble"
+
+  - name: life360-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: consumer
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Life360"
+    board_token: "life360"
+
+  - name: sonos-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: consumer
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Sonos"
+    board_token: "sonos"
+
+  - name: oura-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: consumer
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Oura"
+    board_token: "oura"
+
+  - name: tonal-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: consumer
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Tonal"
+    board_token: "tonal"
+
+  - name: eight-sleep-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: consumer
     size_band: "200-1k"
     source: ashby
     enabled: false
-    company_name: "Island"
-    job_board_name: "island"
+    company_name: "Eight Sleep"
+    job_board_name: "eightsleep"
+
+  - name: guild-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: education
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Guild"
+    board_token: "guild"
+
+  - name: classdojo-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: education
+    size_band: "<200"
+    source: greenhouse
+    enabled: false
+    company_name: "ClassDojo"
+    board_token: "classdojo"
+
+  - name: betterup-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: education
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "BetterUp"
+    board_token: "betterup"
+
+  - name: instructure-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: education
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Instructure"
+    board_token: "instructure"
+
+  - name: age-of-learning-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: education
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Age of Learning"
+    board_token: "ageoflearning"
+
+  - name: speak-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: education
+    size_band: "<200"
+    source: ashby
+    enabled: false
+    company_name: "Speak"
+    job_board_name: "speak"
+
+  - name: brilliant-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: education
+    size_band: "<200"
+    source: ashby
+    enabled: false
+    company_name: "Brilliant"
+    job_board_name: "brilliant"
+
+  - name: telnyx-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: telecom
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Telnyx"
+    board_token: "telnyx"
+
+  - name: dialpad-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: telecom
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Dialpad"
+    board_token: "dialpad"
+
+  - name: aircall-lever
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: telecom
+    size_band: "200-1k"
+    source: lever
+    enabled: false
+    company_name: "Aircall"
+    site: "aircall"
+
+  - name: telnyx-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: telecom
+    size_band: "200-1k"
+    source: ashby
+    enabled: false
+    company_name: "Telnyx"
+    job_board_name: "telnyx"
+
+  - name: wikimedia-foundation-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: government_nonprofit
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Wikimedia Foundation"
+    board_token: "wikimedia"
+
+  - name: mozilla-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: government_nonprofit
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Mozilla"
+    board_token: "mozilla"
+
+  - name: chan-zuckerberg-initiative-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: government_nonprofit
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Chan Zuckerberg Initiative"
+    board_token: "chanzuckerberginitiative"
+
+  - name: rebellion-defense-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: government_nonprofit
+    size_band: "<200"
+    source: greenhouse
+    enabled: false
+    company_name: "Rebellion Defense"
+    board_token: "rebelliondefense"
+
+  - name: truss-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: government_nonprofit
+    size_band: "<200"
+    source: greenhouse
+    enabled: false
+    company_name: "Truss"
+    board_token: "truss"
+
+  - name: form-energy-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: energy_utilities
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Form Energy"
+    board_token: "formenergy"
+
+  - name: helion-energy-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: energy_utilities
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Helion Energy"
+    board_token: "helionenergy"
+
+  - name: fervo-energy-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: energy_utilities
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Fervo Energy"
+    board_token: "fervoenergy"
+
+  - name: span-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: energy_utilities
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Span"
+    board_token: "span"
+
+  - name: aurora-solar-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: energy_utilities
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Aurora Solar"
+    board_token: "aurorasolar"
+
+  - name: uplight-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: energy_utilities
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Uplight"
+    board_token: "uplight"
+
+  - name: energyhub-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: energy_utilities
+    size_band: "<200"
+    source: greenhouse
+    enabled: false
+    company_name: "EnergyHub"
+    board_token: "energyhub"
+
+  - name: terrapower-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: energy_utilities
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "TerraPower"
+    board_token: "terrapower"
+
+  - name: arcadia-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: energy_utilities
+    size_band: "200-1k"
+    source: ashby
+    enabled: false
+    company_name: "Arcadia"
+    job_board_name: "arcadia"
+
+  - name: built-technologies-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: real_estate_construction
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Built Technologies"
+    board_token: "builttechnologies"
+
+  - name: juniper-square-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: real_estate_construction
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Juniper Square"
+    board_token: "junipersquare"
+
+  - name: vts-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: real_estate_construction
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "VTS"
+    board_token: "vts"
+
+  - name: eliseai-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: real_estate_construction
+    size_band: "200-1k"
+    source: ashby
+    enabled: false
+    company_name: "EliseAI"
+    job_board_name: "eliseai"
+
+  - name: better-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: real_estate_construction
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Better"
+    board_token: "better"
+
+  - name: matterport-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: real_estate_construction
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Matterport"
+    board_token: "matterport"
+
+  - name: openspace-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: real_estate_construction
+    size_band: "<200"
+    source: greenhouse
+    enabled: false
+    company_name: "OpenSpace"
+    board_token: "openspace"
+
+  - name: procore-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: real_estate_construction
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Procore"
+    board_token: "procore"
+
+  - name: astranis-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: manufacturing_industrial
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Astranis"
+    board_token: "astranis"
+
+  - name: skydio-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: manufacturing_industrial
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Skydio"
+    board_token: "skydio"
+
+  - name: boom-supersonic-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: manufacturing_industrial
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Boom Supersonic"
+    board_token: "boomsupersonic"
+
+  - name: rocket-lab-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: manufacturing_industrial
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Rocket Lab"
+    board_token: "rocketlab"
+
+  - name: lucid-motors-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: manufacturing_industrial
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Lucid Motors"
+    board_token: "lucidmotors"
+
+  - name: rivian-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: manufacturing_industrial
+    size_band: "10k+"
+    source: greenhouse
+    enabled: false
+    company_name: "Rivian"
+    board_token: "rivian"
+
+  - name: toyota-research-institute-lever
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: manufacturing_industrial
+    size_band: "200-1k"
+    source: lever
+    enabled: false
+    company_name: "Toyota Research Institute"
+    site: "tri"
+
+  - name: twist-bioscience-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: biotech_pharma
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Twist Bioscience"
+    board_token: "twistbioscience"
+
+  - name: absci-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: biotech_pharma
+    size_band: "200-1k"
+    source: greenhouse
+    enabled: false
+    company_name: "Absci"
+    board_token: "absci"
+
+  - name: resilience-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: biotech_pharma
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Resilience"
+    board_token: "resilience"
+
+  - name: verily-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: biotech_pharma
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Verily"
+    board_token: "verily"
+
+  - name: tempus-ai-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: healthcare
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Tempus AI"
+    board_token: "tempusai"
+
+  - name: hinge-health-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: healthcare
+    size_band: "1k-10k"
+    source: ashby
+    enabled: false
+    company_name: "Hinge Health"
+    job_board_name: "hinge-health"
+
+  - name: included-health-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: healthcare
+    size_band: "1k-10k"
+    source: ashby
+    enabled: false
+    company_name: "Included Health"
+    job_board_name: "includedhealth"
+
+  - name: headway-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: healthcare
+    size_band: "200-1k"
+    source: ashby
+    enabled: false
+    company_name: "Headway"
+    job_board_name: "headway"
+
+  - name: abridge-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: healthcare
+    size_band: "200-1k"
+    source: ashby
+    enabled: false
+    company_name: "Abridge"
+    job_board_name: "abridge"
+
+  - name: cedar-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: healthcare
+    size_band: "200-1k"
+    source: ashby
+    enabled: false
+    company_name: "Cedar"
+    job_board_name: "cedar"
+
+  - name: devoted-health-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: healthcare
+    size_band: "1k-10k"
+    source: ashby
+    enabled: false
+    company_name: "Devoted Health"
+    job_board_name: "devoted"
+
+  - name: cityblock-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: healthcare
+    size_band: "1k-10k"
+    source: ashby
+    enabled: false
+    company_name: "Cityblock"
+    job_board_name: "cityblock"
+
+  - name: datavant-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: healthcare
+    size_band: "200-1k"
+    source: ashby
+    enabled: false
+    company_name: "Datavant"
+    job_board_name: "datavant"
+
+  - name: two-sigma-ashby
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: financial_services
+    size_band: "1k-10k"
+    source: ashby
+    enabled: false
+    company_name: "Two Sigma"
+    job_board_name: "twosigma"
+
+  - name: citadel-securities-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: financial_services
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Citadel Securities"
+    board_token: "citadelsecurities"
+
+  - name: optiver-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: financial_services
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Optiver"
+    board_token: "optiverus"
+
+  - name: susquehanna-greenhouse
+    cohort: 2026-12-panel
+    added_on: 2026-12-15
+    industry: financial_services
+    size_band: "1k-10k"
+    source: greenhouse
+    enabled: false
+    company_name: "Susquehanna"
+    board_token: "sig"
