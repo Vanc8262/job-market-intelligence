@@ -275,6 +275,10 @@ counts in the PR body.
 
 - [ ] Every new board passed `check_board.py` (in bulk: `check_boards.py` / the `check-boards`
       workflow); `industry` and `size_band` filled.
+- [ ] Every new board has at least one US technical posting and at most
+      `per_target_limit.census` postings on the check (a capped board has no true
+      denominator); boards left out are listed with the reason
+      (`docs/census/2026-12-panel-board-check.md`).
 - [ ] 50-board dry run (manual dispatch) finished under 100 minutes, failure rate ≤ 5%.
 - [ ] Bronze and `.git` growth measured and recorded.
 - [ ] Family list unchanged since the first cohort (changing it breaks trend continuity).

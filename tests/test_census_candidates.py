@@ -54,3 +54,11 @@ def test_candidates_do_not_repeat_current_targets_or_each_other() -> None:
 
     assert len(candidates) == len(set(candidates))
     assert not current & set(candidates)
+
+
+def test_candidate_company_names_are_unique_and_not_source_labels() -> None:
+    names = [str(target.company_name) for target in load(CANDIDATES).targets]
+
+    assert len(names) == len({name.lower() for name in names})
+    for name in names:
+        assert not name.lower().endswith((" greenhouse", " lever", " ashby")), name

@@ -689,7 +689,7 @@ targets:
     size_band: "200-1k"
     source: greenhouse
     enabled: false
-    company_name: "Vast"
+    company_name: "Vast Space"
     board_token: "vast"
   - name: anthropic-greenhouse
     cohort: 2026-12-panel
@@ -704,7 +704,7 @@ targets:
     cohort: 2026-12-panel
     added_on: 2026-12-15
     industry: software
-    size_band: "200-1k"
+    size_band: "1k-10k"
     source: greenhouse
     enabled: false
     company_name: "Scale AI"
@@ -1150,14 +1150,14 @@ targets:
     enabled: false
     company_name: "Sierra"
     job_board_name: "sierra"
-  - name: plaid-ashby-ashby
+  - name: plaid-ashby
     cohort: 2026-12-panel
     added_on: 2026-12-15
     industry: fintech
     size_band: "1k-10k"
     source: ashby
     enabled: false
-    company_name: "Plaid Ashby"
+    company_name: "Plaid"
     job_board_name: "plaid"
   - name: kraken-ashby
     cohort: 2026-12-panel
@@ -1216,7 +1216,7 @@ targets:
   - name: crusoe-ashby
     cohort: 2026-12-panel
     added_on: 2026-12-15
-    industry: energy_utilities
+    industry: software
     size_band: "1k-10k"
     source: ashby
     enabled: false
@@ -1231,14 +1231,14 @@ targets:
     enabled: false
     company_name: "Watershed"
     job_board_name: "watershed"
-  - name: benchling-ashby-ashby
+  - name: benchling-ashby
     cohort: 2026-12-panel
     added_on: 2026-12-15
     industry: biotech_pharma
     size_band: "200-1k"
     source: ashby
     enabled: false
-    company_name: "Benchling Ashby"
+    company_name: "Benchling"
     job_board_name: "benchling"
   - name: chai-discovery-ashby
     cohort: 2026-12-panel
@@ -1298,7 +1298,7 @@ targets:
     cohort: 2026-12-panel
     added_on: 2026-12-15
     industry: retail_ecommerce
-    size_band: "1k-10k"
+    size_band: "10k+"
     source: greenhouse
     enabled: false
     company_name: "Carvana"

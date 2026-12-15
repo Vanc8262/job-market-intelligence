@@ -19,7 +19,7 @@ A board passes `check_board.py` when it answers, lists postings and has at least
 
 | Industry | Boards | US technical postings |
 | --- | --- | --- |
-| software | 47 | 1944 |
+| software | 48 | 2033 |
 | fintech | 18 | 562 |
 | healthcare | 14 | 401 |
 | security | 13 | 254 |
@@ -33,17 +33,17 @@ A board passes `check_board.py` when it answers, lists postings and has at least
 | education | 4 | 39 |
 | government_nonprofit | 4 | 26 |
 | real_estate_construction | 4 | 78 |
-| energy_utilities | 4 | 111 |
+| energy_utilities | 3 | 22 |
 | telecom | 2 | 49 |
 
 ### Proposed by size band (employees)
 
 | Size band (employees) | Boards | US technical postings |
 | --- | --- | --- |
-| 1k-10k | 85 | 4604 |
-| 200-1k | 66 | 1455 |
+| 1k-10k | 85 | 4661 |
+| 200-1k | 65 | 1389 |
 | <200 | 16 | 92 |
-| 10k+ | 3 | 144 |
+| 10k+ | 4 | 153 |
 
 ### Proposed by source
 
@@ -52,6 +52,25 @@ A board passes `check_board.py` when it answers, lists postings and has at least
 | greenhouse | 113 | 4253 |
 | ashby | 44 | 1605 |
 | lever | 13 | 437 |
+
+## Known limits
+
+- **Not a balanced stratified sample.** Greenhouse, Lever and Ashby boards lean to software and
+  mid-size companies: 48 of 170 are software, 4 are 10k+ (two of them mostly non-US), and none
+  is consulting_services. Industry and size estimates for thin strata will have wide intervals.
+- **Defense and aerospace gap.** SpaceX and Anduril (about 3,000 US technical postings between
+  them) are left out because they list more than the census cap. Raising the cap for them is a
+  later choice, not part of this cohort.
+- **The technical rule is a one-day, taxonomy-dependent snapshot** and only removes boards with
+  zero US technical postings. Dropbox (6 US, 0 technical) and Braze (13 US, 0 technical) may be
+  country or family detection gaps rather than real absence; they stay out of this cohort.
+- **Volume is above the design's estimate.** The design assumed 10,000 to 20,000 postings for
+  about 300 boards; these 170 list about 24,500 (about 144 per board). The 50-board dry run
+  should be picked to match this posting distribution, including at least one board above 800
+  postings (Carvana, Veeva, OpenAI), and run time extrapolated by postings, not boards. Record
+  a second-day run as well, since day one writes every posting to Bronze.
+- **Counts move daily.** A few boards will empty or fail between this check and enabling;
+  `board_health` disables dead boards and the failure gate is per operation.
 
 ## Proposed boards
 
@@ -132,9 +151,9 @@ A board passes `check_board.py` when it answers, lists postings and has at least
 | redwood-materials-greenhouse | Redwood Materials | greenhouse | redwoodmaterials | manufacturing_industrial | 1k-10k | 99 | 99 | 40 |
 | compass-greenhouse | Compass | greenhouse | urbancompass | real_estate_construction | 1k-10k | 147 | 130 | 54 |
 | formlabs-greenhouse | Formlabs | greenhouse | formlabs | manufacturing_industrial | 200-1k | 280 | 208 | 64 |
-| vast-greenhouse | Vast | greenhouse | vast | manufacturing_industrial | 200-1k | 201 | 198 | 106 |
+| vast-greenhouse | Vast Space | greenhouse | vast | manufacturing_industrial | 200-1k | 201 | 198 | 106 |
 | anthropic-greenhouse | Anthropic | greenhouse | anthropic | software | 1k-10k | 718 | 555 | 274 |
-| scale-ai-greenhouse | Scale AI | greenhouse | scaleai | software | 200-1k | 165 | 129 | 66 |
+| scale-ai-greenhouse | Scale AI | greenhouse | scaleai | software | 1k-10k | 165 | 129 | 66 |
 | hubspot-greenhouse | HubSpot | greenhouse | hubspotjobs | software | 1k-10k | 39 | 11 | 9 |
 | zscaler-greenhouse | Zscaler | greenhouse | zscaler | security | 1k-10k | 350 | 141 | 81 |
 | smartsheet-greenhouse | Smartsheet | greenhouse | smartsheet | software | 1k-10k | 78 | 32 | 12 |
@@ -184,23 +203,23 @@ A board passes `check_board.py` when it answers, lists postings and has at least
 | temporal-ashby | Temporal | ashby | temporal | software | 200-1k | 104 | 77 | 44 |
 | 1password-ashby | 1Password | ashby | 1password | security | 1k-10k | 61 | 44 | 22 |
 | sierra-ashby | Sierra | ashby | sierra | software | 200-1k | 200 | 117 | 43 |
-| plaid-ashby-ashby | Plaid Ashby | ashby | plaid | fintech | 1k-10k | 135 | 128 | 63 |
+| plaid-ashby | Plaid | ashby | plaid | fintech | 1k-10k | 135 | 128 | 63 |
 | kraken-ashby | Kraken | ashby | kraken.com | fintech | 1k-10k | 45 | 18 | 4 |
 | socure-ashby | Socure | ashby | socure | security | 200-1k | 69 | 64 | 34 |
 | cartesia-ashby | Cartesia | ashby | cartesia | software | <200 | 23 | 20 | 6 |
 | writer-ashby | Writer | ashby | writer | software | 200-1k | 49 | 35 | 12 |
 | saronic-ashby | Saronic | ashby | saronic | manufacturing_industrial | 200-1k | 318 | 316 | 117 |
 | applied-intuition-ashby | Applied Intuition | ashby | applied | transportation_logistics | 1k-10k | 247 | 189 | 136 |
-| crusoe-ashby | Crusoe | ashby | crusoe | energy_utilities | 1k-10k | 258 | 244 | 89 |
+| crusoe-ashby | Crusoe | ashby | crusoe | software | 1k-10k | 258 | 244 | 89 |
 | watershed-ashby | Watershed | ashby | watershed | energy_utilities | 200-1k | 44 | 20 | 6 |
-| benchling-ashby-ashby | Benchling Ashby | ashby | benchling | biotech_pharma | 200-1k | 56 | 45 | 17 |
+| benchling-ashby | Benchling | ashby | benchling | biotech_pharma | 200-1k | 56 | 45 | 17 |
 | chai-discovery-ashby | Chai Discovery | ashby | chaidiscovery | biotech_pharma | <200 | 24 | 24 | 12 |
 | brightwheel-ashby | Brightwheel | ashby | brightwheel | education | 200-1k | 20 | 14 | 5 |
 | persona-ashby | Persona | ashby | persona | security | 200-1k | 9 | 9 | 2 |
 | semgrep-ashby | Semgrep | ashby | semgrep | security | <200 | 16 | 12 | 5 |
 | material-security-ashby | Material Security | ashby | materialsecurity | security | <200 | 6 | 6 | 2 |
 | coupang-greenhouse | Coupang | greenhouse | coupang | retail_ecommerce | 10k+ | 674 | 52 | 37 |
-| carvana-greenhouse | Carvana | greenhouse | carvana | retail_ecommerce | 1k-10k | 1509 | 1509 | 9 |
+| carvana-greenhouse | Carvana | greenhouse | carvana | retail_ecommerce | 10k+ | 1509 | 1509 | 9 |
 | sweetgreen-greenhouse | Sweetgreen | greenhouse | sweetgreen | consumer | 1k-10k | 61 | 61 | 1 |
 | harry-s-greenhouse | Harry's | greenhouse | harrys | consumer | 200-1k | 16 | 14 | 1 |
 | hellofresh-greenhouse | HelloFresh | greenhouse | hellofresh | retail_ecommerce | 10k+ | 343 | 110 | 6 |
