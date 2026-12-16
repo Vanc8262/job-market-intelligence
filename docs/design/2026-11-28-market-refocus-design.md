@@ -198,7 +198,11 @@ Ashby alone, which is why `industry` and `size_band` are required fields.
   "Feed contract v1.0", item 7).
 - Selection: stratified by `industry` and `size_band` from a hand-built candidate list of
   public boards. Each board is checked once with a dry run (`scripts/check_board.py`:
-  board answers, posting count, at least some US postings) before it is added. A board
+  board answers, posting count, at least some US postings) before it is added.
+  *Builder's call (Claude, 2026-12-15):* a candidate also needs at least one US technical
+  posting on the check, and no more postings than the census cap (a capped board has no true
+  denominator); the check and the boards left out are in
+  `docs/census/2026-12-panel-board-check.md`. A board
   that 404s three runs in a row becomes a dead candidate, probed weekly and reported, never
   silently (the dead-board rule, section 9, "Removed and dead boards").
 - The panel for trends is "every target whose `added_on` is before the window starts and

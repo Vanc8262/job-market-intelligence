@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import socket as socket_module
+from collections.abc import Callable
 from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +19,7 @@ from socketserver import BaseServer
 from typing import Any, ClassVar, cast
 from urllib.parse import urlsplit
 
+from dashboard.posting_labels import LabelRequestError, PostingLabelService
 from utils.config import Config
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -45,6 +47,9 @@ LOCAL_COLLECTION_PATH = Path("collection/local/latest.json")
 BOARD_STATES = ("ok", "stale", "suspicious", "dead_candidate", "dead")
 OPERATIONS_FRESHNESS_HOURS = 36
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+LABELS_PATH = "/api/posting-labels"
+LABELS_WITHDRAW_PATH = "/api/posting-labels/withdraw"
+MAX_BODY_BYTES = 16 * 1024
 
 
 class DashboardHTTPServer(ThreadingHTTPServer):
@@ -327,6 +332,7 @@ class DashboardRequestHandler(SimpleHTTPRequestHandler):
     gold_root = DEFAULT_GOLD_ROOT
     static_dir = STATIC_DIR
     allowed_hosts: ClassVar[frozenset[str]] = LOOPBACK_HOSTS
+    label_service: ClassVar[PostingLabelService | None] = None
 
     def __init__(
         self,
@@ -402,6 +408,9 @@ class DashboardRequestHandler(SimpleHTTPRequestHandler):
                     status=HTTPStatus.SERVICE_UNAVAILABLE,
                 )
             return
+        if path == LABELS_PATH:
+            self._label_call(lambda service, _body: service.payload(), read_body=False)
+            return
         if path.startswith("/api/"):
             self._send_json({"error": "Endpoint not found"}, status=HTTPStatus.NOT_FOUND)
             return
@@ -415,9 +424,66 @@ class DashboardRequestHandler(SimpleHTTPRequestHandler):
             return
         self._send_json({"error": "Endpoint not found"}, status=HTTPStatus.NOT_FOUND)
 
+    def _read_json_body(self) -> dict[str, object] | None:
+        """Return the JSON object body, or None after answering 400 or 413."""
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            length = -1
+        if length < 0:
+            self._send_json({"error": "Content-Length is required"}, status=HTTPStatus.BAD_REQUEST)
+            return None
+        if length > MAX_BODY_BYTES:
+            self._send_json(
+                {"error": "Request body too large"}, status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+            )
+            return None
+        try:
+            body = json.loads(self.rfile.read(length))
+        except (ValueError, UnicodeDecodeError):
+            self._send_json({"error": "Body must be valid JSON"}, status=HTTPStatus.BAD_REQUEST)
+            return None
+        if not isinstance(body, dict):
+            self._send_json({"error": "Body must be a JSON object"}, status=HTTPStatus.BAD_REQUEST)
+            return None
+        return cast(dict[str, object], body)
+
+    def _label_call(
+        self,
+        action: Callable[[PostingLabelService, dict[str, object]], dict[str, object]],
+        *,
+        read_body: bool,
+    ) -> None:
+        """Run one label service call and answer with its payload or its refusal."""
+        body: dict[str, object] = {}
+        if read_body:
+            parsed = self._read_json_body()
+            if parsed is None:
+                return
+            body = parsed
+        try:
+            service = self.label_service
+            if service is None:
+                self._send_json({"error": "Labels unavailable"}, status=HTTPStatus.NOT_FOUND)
+                return
+            self._send_json(action(service, body))
+        except LabelRequestError as exc:
+            self._send_json({"error": exc.message}, status=exc.status)
+        except (OSError, ValueError) as exc:
+            self._send_json({"error": str(exc)}, status=HTTPStatus.SERVICE_UNAVAILABLE)
+
     def do_POST(self) -> None:  # noqa: N802
-        """Reject writes; no dashboard endpoint accepts one."""
-        self._no_write_endpoints()
+        """Accept the two posting label writes; every other write answers the JSON 404."""
+        path = urlsplit(self.path).path
+        if path not in {LABELS_PATH, LABELS_WITHDRAW_PATH}:
+            self._no_write_endpoints()
+            return
+        if self._reject_foreign_request(mutating=True):
+            return
+        if path == LABELS_PATH:
+            self._label_call(lambda service, body: service.label(body), read_body=True)
+        else:
+            self._label_call(lambda service, body: service.withdraw(body), read_body=True)
 
     def do_PUT(self) -> None:  # noqa: N802
         """Reject writes; no dashboard endpoint accepts one."""
@@ -460,9 +526,11 @@ def create_server(
     *,
     static_dir: Path = STATIC_DIR,
     gold_root: Path = DEFAULT_GOLD_ROOT,
+    label_service: PostingLabelService | None = None,
 ) -> DashboardHTTPServer:
     """Create a configured threaded dashboard server."""
     allowed_hosts = LOOPBACK_HOSTS | {host.strip("[]").casefold()}
+    service = label_service or PostingLabelService(Config())
     handler = type(
         "ConfiguredDashboardRequestHandler",
         (DashboardRequestHandler,),
@@ -470,6 +538,7 @@ def create_server(
             "gold_root": gold_root,
             "static_dir": static_dir,
             "allowed_hosts": frozenset(allowed_hosts),
+            "label_service": service,
         },
     )
     return DashboardHTTPServer((host, port), handler)

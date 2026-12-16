@@ -3,7 +3,7 @@
 How JMIP shows that its code is correct and its data is complete and clean, today and through
 the market refocus (`docs/design/2026-11-28-market-refocus-design.md`).
 
-Status: 2026-12-03 (Milestone 4 retired the resume side). Each check below is marked
+Status: 2026-12-15 (Part E posting labels built; Milestone 4 retired the resume side on 2026-12-03). Each check below is marked
 **In place** (runs today) or **Planned** (part of the refocus build; it ships in the same PR as
 the feature it checks). A planned check is an acceptance criterion: the feature is not done
 until its check exists and passes.
@@ -97,7 +97,7 @@ The gate is the rule, not a suggestion (CLAUDE.md rule 3): a commit that has not
 | Quality gateway | `test_candidate_quality.py` | Thresholds pass and fail as configured; missing collection evidence fails; skipped fetches stay out of the failure rate; the Bayesian gate reports and can decide |
 | Bayesian | `test_bayesian.py` | R-hat and ESS match ArviZ, the diagnostics gate catches each kind of failure, Beta-Binomial and empirical-Bayes posteriors, quality verdicts and the employer breakdown, skill shrinkage |
 | Cadence | `test_cadence.py` | Daily runs replayed as weekly and biweekly schedules give the right miss rates |
-| Dashboard | `test_dashboard.py` | Market intelligence, Pipeline operations and health routes (health reads the Gold manifest); every retired route group (opportunities, tracking, candidate profile, reviews and versions, comparisons, requirement labels, the Labels views, B3) answers the JSON 404 (`test_removed_candidate_routes_return_the_json_404`, GET and POST); DNS-rebinding and cross-site write checks; the assets show only the two market views, asset version `?v=market-v27`; one smoke test over real Gold when it exists |
+| Dashboard | `test_dashboard.py` | Market intelligence, Pipeline operations and health routes (health reads the Gold manifest); every retired route group (opportunities, tracking, candidate profile, reviews and versions, comparisons, requirement labels, the Labels views, B3) answers the JSON 404 (`test_removed_candidate_routes_return_the_json_404`, GET and POST); DNS-rebinding and cross-site write checks; the assets show only the two market views (Market intelligence and Pipeline operations, which has a Labels tab), asset version `?v=market-v30`; the retired `/api/labels*` routes still answer the JSON 404 while `/api/posting-labels` serves Part E; one smoke test over real Gold when it exists |
 | Verify gate | `test_verify_project.py` | The retired-word check searches case-insensitively outside `docs/`, `README.md`, `CLAUDE.md` and `.gitignore`, and passes only when git grep finds nothing |
 
 ## 3. L2: the per-run quality gateway
@@ -166,8 +166,36 @@ the seeded queue with its head check (`build_queue`, `is_queue_head`), weighted 
 `create_snapshot`. `tests/test_labeling.py` runs them on a toy posting item: only the group
 head is accepted, the store round-trips labels and withdrawals and skips a torn last line,
 schema v1 lines read as drawer labels, and a snapshot manifest verifies and stops verifying
-after an edit. **Planned (refocus Part E):** a posting item and record type on the same
-package, its own label config, and a Labels view under Pipeline operations.
+after an edit.
+
+**In place (refocus Part E, 2026-12-15):** a posting item and record type on the same package
+(`labeling/postings.py`), the scorecard (`labeling/posting_scorecard.py`), `config/labels.yaml`,
+the label API and a Labels tab under Pipeline operations, and `scripts/posting_labels.py`
+(`scorecard`, `queue`, `snapshot`). Tests: `tests/test_posting_labels.py`
+(`test_population_keeps_only_active_us_market_non_watchlist_postings`,
+`test_item_group_is_family_by_source`, `test_wrong_family_needs_a_known_correct_family`,
+`test_label_round_trips_through_the_store`, `test_model_versions_change_when_skills_config_changes`,
+`test_correct_country_is_capped_at_80_characters`,
+`test_cli_scorecard_on_synthetic_log` (no titles or company names in the CLI output, replay
+rows included), `test_snapshot_details_hold_no_titles` (strata populations, model versions
+and the family numbers in the manifest),
+`test_snapshot_of_missing_or_empty_log_fails_and_writes_nothing`),
+`tests/test_posting_scorecard.py` (`test_family_accuracy_matches_hand_computation`,
+`test_unsampled_labels_do_not_count`, `test_stratum_gone_from_pool_is_reported_not_weighted`,
+`test_replay_reports_fixed_and_regressed_families`, `test_publish_ready_needs_lower_bound_at_least_090`,
+`test_publish_not_ready_when_one_strong_stratum_covers_little_of_the_pool`,
+`test_publish_gate_is_reachable_at_the_configured_target`,
+`test_publish_gate_is_out_of_reach_with_one_label_per_stratum`,
+`test_coverage_is_the_share_of_the_real_pool`),
+`tests/test_posting_labels_api.py` (`test_label_for_non_head_is_rejected`,
+`test_label_fields_come_from_the_server_item`, `test_cross_origin_label_post_is_rejected`,
+`test_withdraw_reopens_the_item`, `test_watchlist_posting_is_never_served`),
+`tests/test_foundation.py` (`test_labels_config_loads_and_rejects_unknown_keys`,
+`test_labels_dir_rebases_to_pipeline_data_dir`), `tests/test_dashboard.py` (asset version)
+and `tests/test_sync_data.py` (`test_uncommitted_labels_refuse_the_reset`,
+`test_unpushed_local_commit_refuses_the_reset`, `test_clean_clone_is_reset_to_origin`:
+`scripts/sync_data.py` refuses to reset a jmip-data clone whose `labels/` has uncommitted
+changes or that has commits not on `origin/<branch>`).
 
 | Question per sampled posting | Metric | First target |
 | --- | --- | --- |
@@ -181,8 +209,33 @@ Rules that keep the estimate honest:
 
 - Only queue labels count toward accuracy; labels from postings someone chose to open are
   counted separately.
-- Strata are `family × source`, with `target_per_group` from the posting-label config Part E
-  adds (`config/labels.yaml` left with the resume side).
+- Strata are `family × source`, with `target_per_group` (10) from `config/labels.yaml`; a
+  stratum smaller than the target is labeled completely. A label keeps its label-time
+  family as its stratum; after a `titles.yaml` change its posting may move to another
+  stratum (the model-versions block shows which labels predate the change).
+- How many labels: the queue serves the least-complete stratum first, so an estimate
+  appears as soon as strata have labels, but the population-weighted interval stays wide and
+  prior-dominated until most strata have several labels. With every label correct, 5 per
+  stratum tops out near a 0.87 lower bound, so the target is 10; the publish rule becomes
+  reachable around the full target, about 500 labels on 2026-12-14 data (about 80 strata;
+  the total is below 80 × 10 because strata smaller than 10 are capped at their population).
+- Coverage is always the share of the real pool: overall family, seniority and country
+  rates count unlabeled strata in the denominator, and a family's own rate uses that
+  family's strata.
+- Population rule: active, non-duplicate, non-expired, non-removed, non-watchlist Silver
+  postings that `is_us_market` accepts, in every family (including `other`), so a technical
+  posting filed under the wrong family is still drawn. Country accuracy therefore measures
+  precision (how often a posting we call US is US); missed US postings are out of scope.
+- Publish rule: the scorecard reports `publish_ready` only when the overall family lower
+  bound is at least 0.90 **and** the labeled strata cover at least 95% of the pool, so one
+  strong stratum cannot carry the estimate (`publish` in `config/labels.yaml`).
+- Builder's calls (plan 2026-12-15): item key `(job_id,)`, group `(family, source)`, a
+  missing family reads as the fallback family; the log is `<labels_dir>/postings.jsonl`,
+  rebased into jmip-data and committed and pushed there (`sync_data.py` refuses to reset
+  over unpushed labels); seed 20261215 and 10 labels per stratum; each
+  label stores `titles_version`, `locations_version` and a `skills_sha` (skills.yaml has no
+  version field); only queue labels exist (head check under the log lock); the replay
+  reclassifies the stored title (family and seniority only) and is in-sample.
 - A fix tuned on labeled postings is checked by the replay, but the replay is in-sample. After
   a round of fixes, a fresh small queue round on the new model gives the held-out number.
 - The scorecard always shows the model version (titles/skills config version) each label was
@@ -234,6 +287,7 @@ counts in the PR body.
 | The agent cannot tell a local board was collected | The feed manifest takes a local target's `last_run_outcome` and `last_successful_run` from `collection/local/latest.json`; the feed contract did not change for it. `tests/test_feed.py`: `test_local_target_outcome_and_last_run_come_from_the_local_summary`, `test_failed_local_run_keeps_previous_last_successful_run`, `test_local_summary_wins_for_a_target_in_both`, `test_manifest_without_local_summary_is_unchanged`, `test_configured_feed_reads_local_summary` | In place |
 | A dead board's postings stay current | A board's postings stay ACTIVE in Silver while it gives no evidence, because the lifecycle ages a target only on a successful search. Once a person confirms the board dead (`dead_since`), Gold leaves its postings out of the market summaries (`excluded_dead_board` in the manifest) and the feed deletes its file while its manifest entry stays with `board_state: dead`; Silver is not rewritten, so B4 can treat the postings as censored at the death date, and a revived board comes back without repair. An unconfirmed dead candidate stays in the feed with `board_state: dead_candidate` and its `last_successful_run`. `tests/test_gold_summaries.py::test_dead_board_postings_leave_every_market_summary`; `tests/test_feed.py`: `test_dead_board_file_is_deleted_and_manifest_entry_stays`, `test_every_manifest_target_carries_board_state`, `test_revived_board_lines_return_with_original_first_seen`; `tests/test_board_health.py::test_unconfirmed_dead_candidate_is_still_collected_in_full` | In place (2026-12-16) |
 | A new board is broken from day one | `scripts/check_board.py` dry run before a board is added: answers, posting count, some US postings | In place: `tests/test_check_board.py` runs mocked ok, 404, empty and no-US boards (exit 0, 1, 1, 1; reasons `board did not answer`, `no postings`, `no US postings`) and asserts the ok board costs one request and nothing is written under the configured data dir |
+| Candidate census boards are checked one by one, by hand | `scripts/check_boards.py` batch dry run over a candidate targets file (shape of `extractors.yaml`, validated by `ExtractorTargetsConfig`, industries checked, watchlist targets refused): checks every Greenhouse/Lever/Ashby target, writes a per-target JSON report (with the informational `us_technical_posting_count`: US postings in a `technical_families` family, which never changes `passed`) and prints a summary; a board that raises is failed as `check error: <ExceptionType>` without stopping the batch; exit 0 on a completed batch, 2 on an invalid file or `--only`. `.github/workflows/check-boards.yml` runs it on a runner with network (dispatch or a push touching `config/census/**`), no secrets, report as the `board-check` artifact and a step-summary table | In place: `tests/test_check_boards.py` (`test_batch_reports_mixed_pass_and_fail_and_skips_non_census_sources`, `test_board_that_raises_is_recorded_as_failed_and_batch_continues`, `test_only_checks_the_named_targets`, `test_only_with_an_unknown_name_is_an_error`, `test_invalid_targets_file_exits_2_without_checking`, `test_missing_targets_file_exits_2`, `test_watchlist_targets_are_rejected`); `tests/test_check_board.py` (`test_us_technical_count_needs_us_market_and_a_technical_family`, `test_board_without_us_technical_postings_still_passes`, `test_failed_board_reports_zero_us_technical_postings`) |
 | Trends move because the employer list changed | Trend panel = targets added before the window started that succeeded on ≥ 90% of runs in it; trend code refuses mixed-cohort windows | Planned (Part B/F) |
 | Scale breaks the run | 50-board dry run measures run time; a cohort whose estimate exceeds 100 minutes is split before it is enabled. The queried cap stays 50 per target (`config/collection.yaml`; design target 150) until that dry run shows the daily run fits in 120 minutes. The dry run uses the `targets_file` dispatch input, which replaces `extractors.yaml` and pushes like a normal run, so the file must include the current targets; a Bronze route with no configured target is a named processing failure (`tests/test_phenom_extractor.py::test_bronze_route_without_a_configured_target_is_a_named_failure`) | Planned (Part B) |
 | The agent reads stale boards | `manifest.json` lists each target's last successful run, carried forward across runs in which the target failed or the watchlist budget stopped it part way; `last_run_outcome` (`succeeded`/`partial`/`failed`/`skipped`/null) tells a real gap from a bug, and `quality_gate` shows a failed gate (feed 1.1), and `board_state` tells a stale, suspicious, dead-candidate or dead board (feed 1.2) | In place (Task 11c, feed 1.1; `board_state` 2026-12-16, feed 1.2: `test_every_manifest_target_carries_board_state`): `tests/test_feed.py::test_failed_target_keeps_last_successful_run`, `test_budget_stopped_target_keeps_last_successful_run`, `test_last_run_outcome_per_target`, `test_manifest_reports_quality_gate`, `test_configured_feed_passes_quality_to_manifest`; a quality-gate crash still builds the feed with `quality_gate: null` and exits 1 (`tests/test_census_collection.py::test_quality_gate_crash_still_builds_the_feed_and_fails_the_run`) |
@@ -272,7 +326,12 @@ counts in the PR body.
 
 **Before enabling a census cohort** (Part B)
 
-- [ ] Every new board passed `check_board.py`; `industry` and `size_band` filled.
+- [ ] Every new board passed `check_board.py` (in bulk: `check_boards.py` / the `check-boards`
+      workflow); `industry` and `size_band` filled.
+- [ ] Every new board has at least one US technical posting and at most
+      `per_target_limit.census` postings on the check (a capped board has no true
+      denominator); boards left out are listed with the reason
+      (`docs/census/2026-12-panel-board-check.md`).
 - [ ] 50-board dry run (manual dispatch) finished under 100 minutes, failure rate ≤ 5%.
 - [ ] Bronze and `.git` growth measured and recorded.
 - [ ] Family list unchanged since the first cohort (changing it breaks trend continuity).
@@ -300,9 +359,11 @@ counts in the PR body.
 
 Honest list of what is not checked yet, roughly in the order it will be fixed:
 
-1. No accuracy estimate for role family, seniority, skills or country. The only measured
-   accuracy was for requirement-line matching, which retired with the resume side on
-   2026-12-03 (Part E fixes this).
+1. No accuracy estimate yet for role family, seniority, skills or country. The machinery
+   (Part E, 2026-12-15) is in place; an estimate appears once strata have labels, stays
+   wide until most strata have several, and can reach the publish rule around the full
+   target of about 500 labels (2026-12-14 data). The only earlier measured accuracy was for
+   requirement-line matching, retired with the resume side on 2026-12-03.
 2. No allowlist check that Gold outputs contain only public fields; the feed has one
    (`test_feed_has_only_public_fields`, Task 11c), and Gold is checked only for the retired
    scoring and relevance keys (Milestone 4); the full Gold check comes with Part F.

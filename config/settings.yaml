@@ -12,6 +12,8 @@ paths:
   log_dir: logs
   # Private local files (never committed); kept out of every published output.
   private_dir: data/private
+  # Posting labels (Part E); rebased to the data repository when JMIP_PIPELINE_DATA_DIR is set.
+  labels_dir: data/labels
 storage:
   default: json
   compression: zstd

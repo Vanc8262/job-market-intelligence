@@ -14,10 +14,10 @@ check_board = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check_board)
 
 
-def greenhouse_job(job_id: int, location: str) -> dict:
+def greenhouse_job(job_id: int, location: str, title: str = "Data Engineer") -> dict:
     return {
         "id": job_id,
-        "title": "Data Engineer",
+        "title": title,
         "updated_at": "2026-08-20T12:00:00Z",
         "location": {"name": location},
         "absolute_url": f"https://boards.greenhouse.io/acme/jobs/{job_id}",
@@ -96,6 +96,7 @@ def test_ok_greenhouse_board_passes_with_one_request(
         "http_status": 200,
         "posting_count": 2,
         "us_posting_count": 1,
+        "us_technical_posting_count": 1,
         "passed": True,
         "reasons": [],
     }
@@ -173,3 +174,53 @@ def test_default_country_is_not_counted_as_us(capsys: pytest.CaptureFixture[str]
     assert code == 0
     assert report["posting_count"] == 2
     assert report["us_posting_count"] == 1
+
+
+def test_us_technical_count_needs_us_market_and_a_technical_family(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    jobs = [
+        greenhouse_job(1, "New York, NY, United States"),
+        greenhouse_job(2, "Austin, TX, United States", title="Account Executive"),
+        greenhouse_job(3, "London, United Kingdom"),
+        greenhouse_job(4, "Lagos"),
+    ]
+    code, report, _ = run(
+        capsys,
+        ["greenhouse", "acme", "--company-name", "Acme"],
+        lambda _r: httpx.Response(200, json={"jobs": jobs}),
+    )
+
+    assert code == 0
+    assert report["posting_count"] == 4
+    assert report["us_posting_count"] == 2
+    assert report["us_technical_posting_count"] == 1
+
+
+def test_board_without_us_technical_postings_still_passes(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The technical count is informational: passing needs only one US posting.
+    jobs = [greenhouse_job(1, "Austin, TX, United States", title="Account Executive")]
+    code, report, _ = run(
+        capsys,
+        ["greenhouse", "acme", "--company-name", "Acme"],
+        lambda _r: httpx.Response(200, json={"jobs": jobs}),
+    )
+
+    assert code == 0
+    assert report["us_posting_count"] == 1
+    assert report["us_technical_posting_count"] == 0
+    assert report["passed"] is True
+    assert report["reasons"] == []
+
+
+def test_failed_board_reports_zero_us_technical_postings(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, report, _ = run(
+        capsys, ["lever", "nope"], lambda _r: httpx.Response(404, json={"error": "x"})
+    )
+
+    assert code == 1
+    assert report["us_technical_posting_count"] == 0
