@@ -352,6 +352,36 @@ def test_collection_config_rejects_unknown_keys_and_overlapping_sources() -> Non
         CollectionConfig.model_validate({**data, "queried_sources": ["lever", "workday"]})
 
 
+def test_board_status_thresholds_are_validated() -> None:
+    from pydantic import ValidationError
+
+    from utils.config import BoardStatusConfig, CollectionConfig
+
+    settings = Config().collection.board_status
+    assert settings == BoardStatusConfig(
+        stale_after_runs=3,
+        dead_after_days=14,
+        dead_after_404_runs=3,
+        suspicious_zero_days=7,
+        probe_every_days=7,
+    )
+    data = Config().collection.model_dump()
+    assert "disable_after_404s" not in data
+    for field in (
+        "stale_after_runs",
+        "dead_after_days",
+        "dead_after_404_runs",
+        "suspicious_zero_days",
+        "probe_every_days",
+    ):
+        with pytest.raises(ValidationError, match=field):
+            BoardStatusConfig.model_validate({field: 0})
+    with pytest.raises(ValidationError, match="surprise"):
+        CollectionConfig.model_validate({**data, "board_status": {"surprise": 1}})
+    with pytest.raises(ValidationError, match="disable_after_404s"):
+        CollectionConfig.model_validate({**data, "disable_after_404s": 3})
+
+
 def test_labels_config_loads_and_rejects_unknown_keys() -> None:
     from pydantic import ValidationError
 

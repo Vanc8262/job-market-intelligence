@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 
+import dashboard.app as dashboard_app
 from dashboard.app import (
     DEFAULT_GOLD_ROOT,
     MARKET_SUMMARY_PATHS,
@@ -23,6 +24,7 @@ from dashboard.app import (
     load_market_intelligence,
     load_pipeline_operations,
 )
+from pipeline import board_health
 
 
 def _write_market_summaries(root: Path) -> None:
@@ -318,6 +320,85 @@ def test_operations_targets_carry_their_outcome(tmp_path: Path) -> None:
     assert 'opsBadge("Skipped", "neutral")' in script
 
 
+def _states_block(
+    targets: dict[str, list[str]], revived: list[str] | None = None
+) -> dict[str, object]:
+    return {
+        "counts": {state: len(names) for state, names in targets.items()},
+        "targets": targets,
+        "revived": revived or [],
+    }
+
+
+def test_operations_show_board_states_and_awaiting_confirmation(tmp_path: Path) -> None:
+    gold_root = tmp_path / "gold"
+    _write_pipeline_outputs(gold_root)
+    empty = {"ok": [], "stale": [], "suspicious": [], "dead_candidate": [], "dead": []}
+
+    # Summaries written before the board states have no block: zero counts, empty lists.
+    before = load_pipeline_operations(gold_root)["board_states"]
+    assert before == {
+        "counts": {"ok": 0, "stale": 0, "suspicious": 0, "dead_candidate": 0, "dead": 0},
+        "targets": empty,
+        "revived": [],
+        "awaiting_confirmation": [],
+    }
+
+    _rewrite_collection(
+        gold_root,
+        board_states=_states_block(
+            {
+                **empty,
+                "ok": ["example-ok", "example-back"],
+                "stale": ["example-broken"],
+                "suspicious": ["example-empty"],
+                "dead_candidate": ["example-quiet"],
+                "dead": ["example-gone"],
+            },
+            revived=["example-back"],
+        ),
+    )
+    local = gold_root / "collection" / "local" / "latest.json"
+    local.parent.mkdir(parents=True, exist_ok=True)
+    local.write_text(
+        json.dumps(
+            {
+                "mode": "local",
+                "board_states": _states_block(
+                    {**empty, "ok": ["watchlist#aaaa1111"], "dead_candidate": ["watchlist#0f0f"]}
+                ),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    states = load_pipeline_operations(gold_root)["board_states"]
+
+    assert states["counts"] == {
+        "ok": 3,
+        "stale": 1,
+        "suspicious": 1,
+        "dead_candidate": 2,
+        "dead": 1,
+    }
+    assert states["targets"]["ok"] == ["example-back", "example-ok", "watchlist#aaaa1111"]
+    assert states["targets"]["dead_candidate"] == ["example-quiet", "watchlist#0f0f"]
+    assert states["awaiting_confirmation"] == ["example-quiet", "watchlist#0f0f"]
+    assert states["revived"] == ["example-back"]
+    assert states["targets"]["dead"] == ["example-gone"]
+
+    assert dashboard_app.BOARD_STATES == board_health.BOARD_STATES
+
+    # A local file that is not a local run summary is ignored, as the feed ignores it.
+    local.write_text(json.dumps({"board_states": "broken"}), encoding="utf-8")
+    assert load_pipeline_operations(gold_root)["board_states"]["counts"]["ok"] == 2
+
+    script = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "Board health" in script
+    assert "Awaiting confirmation" in script
+    assert "board_states" in script
+
+
 def test_dashboard_reports_missing_gold_data_as_unavailable(tmp_path: Path) -> None:
     server = create_server(port=0, gold_root=tmp_path / "gold")
     with _running(server) as base_url:
@@ -431,8 +512,8 @@ def test_dashboard_assets_show_only_the_market_views() -> None:
     assert 'id="operationsPanel" aria-label="Pipeline operations" hidden>' in index
     for removed_view in ("opportunities", "shortlist", "simulator", "labels"):
         assert f'data-view="{removed_view}"' not in index
-    assert "/app.js?v=market-v28" in index
-    assert "/styles.css?v=market-v28" in index
+    assert "/app.js?v=market-v30" in index
+    assert "/styles.css?v=market-v30" in index
     # Posting labels live under Pipeline operations, fetched only when that tab opens.
     assert 'data-operations-view="labels"' in index
     assert "/api/posting-labels" in javascript

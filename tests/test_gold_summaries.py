@@ -6,6 +6,8 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from analytics import SilverToGoldRunner
 from models.job_posting import (
     CompanyInfo,
@@ -23,6 +25,7 @@ from models.job_posting import (
     WorkplaceType,
 )
 from storage import GoldStorage, SilverStorage
+from tests.support.targets import COHORT_FIELDS
 from utils.config import Config
 
 
@@ -333,3 +336,119 @@ def test_watchlist_postings_stay_out_of_market_summaries(tmp_path: Path) -> None
     assert manifest["records_analyzed"] == 3
     assert result.summary()["excluded_watchlist"] == 1
     assert result.summary()["market_records"] == 2
+
+
+def test_dead_board_postings_leave_every_market_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    targets = tmp_path / "targets.yaml"
+    targets.write_text(
+        json.dumps(
+            {
+                "targets": [
+                    {**COHORT_FIELDS, "name": "example-live", "source": "lever", "site": "live"},
+                    {
+                        **COHORT_FIELDS,
+                        "name": "example-dead",
+                        "source": "lever",
+                        "site": "dead",
+                        "dead_since": "2026-08-01",
+                        "dead_reason": "board removed",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("JMIP_EXTRACTOR_TARGETS_FILE", str(targets))
+    runner, silver, gold = build_runner(tmp_path)
+    live = posting(
+        "live",
+        title="Data Engineer",
+        normalized_title="Data Engineer",
+        family="data_engineering",
+        employer="Example Data",
+        location="Remote - United States",
+        region="United States",
+        workplace=WorkplaceType.REMOTE,
+        skills=["Python", "SQL"],
+        salary=(100_000, 140_000),
+    )
+    live.metadata.target = "example-live"
+    silver.save("lever/live", live)
+    dead = posting(
+        "dead",
+        title="Quantum Widget Wrangler",
+        normalized_title="Quantum Widget Wrangler",
+        family="widgets",
+        employer="Example Gone Co",
+        location="Reykjavik",
+        region="Iceland",
+        workplace=WorkplaceType.ONSITE,
+        skills=["Zymurgy"],
+        salary=(900_000, 990_000),
+    )
+    dead.metadata.target = "example-dead"
+    silver.save("lever/dead", dead)
+    silver_before = {path: path.read_bytes() for path in silver.root.rglob("*.json")}
+
+    result = runner.run(run_id="gold-test", generated_at=datetime(2026, 8, 25, tzinfo=UTC))
+
+    for name in ("skills", "titles", "employers", "locations", "salaries"):
+        text = json.dumps(gold.load(f"{name}/summary"))
+        for marker in ("Zymurgy", "Quantum Widget", "Example Gone Co", "Reykjavik", "990000"):
+            assert marker not in text, (name, marker)
+        assert "Example Data" in json.dumps(gold.load("employers/summary"))
+    manifest = gold.load("manifest/latest")
+    assert manifest["excluded_dead_board"] == 1
+    assert manifest["excluded_watchlist"] == 0
+    assert manifest["market_records"] == 1
+    assert manifest["records_analyzed"] == 2
+    assert result.excluded_dead_board == 1
+    assert result.summary()["excluded_dead_board"] == 1
+    assert result.summary()["market_records"] == 1
+    # Silver keeps the dead board's posting as it was: nothing rewritten, nothing removed.
+    assert {path: path.read_bytes() for path in silver.root.rglob("*.json")} == silver_before
+
+
+def test_fingerprint_changes_when_a_board_dies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def write_targets(file_name: str, **dead: object) -> None:
+        # A new file each time: Config re-reads the targets only when their path changes.
+        target = {**COHORT_FIELDS, "name": "example-lever", "source": "lever", "site": "ex"}
+        path = tmp_path / file_name
+        path.write_text(json.dumps({"targets": [{**target, **dead}]}), encoding="utf-8")
+        monkeypatch.setenv("JMIP_EXTRACTOR_TARGETS_FILE", str(path))
+
+    write_targets("alive.yaml")
+    runner, silver, _gold = build_runner(tmp_path)
+    record = posting(
+        "lever-one",
+        title="Data Engineer",
+        normalized_title="Data Engineer",
+        family="data_engineering",
+        employer="Example Data",
+        location="Remote - United States",
+        region="United States",
+        workplace=WorkplaceType.REMOTE,
+        skills=["Python"],
+        salary=(100_000, 140_000),
+    )
+    record.metadata.target = "example-lever"
+    silver.save("lever/one", record)
+    built_at = datetime(2026, 8, 25, tzinfo=UTC)
+    alive = runner.run(run_id="gold-alive", generated_at=built_at)
+
+    # Same Silver records, but the board is now confirmed dead: different market records.
+    write_targets("dead.yaml", dead_since="2026-08-01")
+    runner, _silver, _gold = build_runner(tmp_path)
+    dead = runner.run(run_id="gold-dead", generated_at=built_at)
+
+    assert alive.summary()["market_records"] == 1
+    assert dead.summary()["market_records"] == 0
+    assert dead.input_fingerprint != alive.input_fingerprint
+    # And the fingerprint stays stable while the dead set does not change.
+    assert runner.run(run_id="gold-dead-2", generated_at=built_at).input_fingerprint == (
+        dead.input_fingerprint
+    )

@@ -41,6 +41,10 @@ OPERATIONS_PATHS = {
     "lifecycle_summary": Path("lifecycle/summary.json"),
     "manifest": Path("manifest/latest.json"),
 }
+LOCAL_COLLECTION_PATH = Path("collection/local/latest.json")
+# The states of pipeline.board_health.BOARD_STATES, in its order; the dashboard reads JSON
+# only, so it does not import the pipeline package.
+BOARD_STATES = ("ok", "stale", "suspicious", "dead_candidate", "dead")
 OPERATIONS_FRESHNESS_HOURS = 36
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 LABELS_PATH = "/api/posting-labels"
@@ -152,6 +156,49 @@ def _stage_freshness(timestamp: object, now: datetime) -> dict[str, object]:
         "status": "stale" if age_hours > OPERATIONS_FRESHNESS_HOURS else "fresh",
         "age_hours": round(age_hours, 1),
         "threshold_hours": OPERATIONS_FRESHNESS_HOURS,
+    }
+
+
+def _local_collection(gold_root: Path) -> dict[str, Any] | None:
+    """Return the laptop run's ``collection/local/latest.json``, or None when unusable.
+
+    A missing, unreadable or non-local file reads as no local run, as in the feed build.
+    """
+    path = gold_root / LOCAL_COLLECTION_PATH
+    try:
+        payload = _load_json_object(path)
+    except (OSError, ValueError):
+        return None
+    return payload if payload.get("mode") == "local" else None
+
+
+def merge_board_states(*summaries: dict[str, Any] | None) -> dict[str, Any]:
+    """Merge the ``board_states`` blocks of the GitHub and laptop run summaries.
+
+    Counts are summed and name lists merged and sorted; a summary without the block adds
+    nothing. ``awaiting_confirmation`` lists the dead candidates a person should confirm (or
+    not) with ``dead_since``.
+    """
+    counts = dict.fromkeys(BOARD_STATES, 0)
+    names: dict[str, set[str]] = {state: set() for state in BOARD_STATES}
+    revived: set[str] = set()
+    for summary in summaries:
+        block = summary.get("board_states") if summary is not None else None
+        if not isinstance(block, dict):
+            continue
+        block_counts = block.get("counts")
+        block_targets = block.get("targets")
+        for state in BOARD_STATES:
+            if isinstance(block_counts, dict):
+                counts[state] += int(block_counts.get(state) or 0)
+            if isinstance(block_targets, dict):
+                names[state].update(str(name) for name in block_targets.get(state) or [])
+        revived.update(str(name) for name in block.get("revived") or [])
+    return {
+        "counts": counts,
+        "targets": {state: sorted(names[state]) for state in BOARD_STATES},
+        "revived": sorted(revived),
+        "awaiting_confirmation": sorted(names["dead_candidate"]),
     }
 
 
@@ -275,6 +322,7 @@ def load_pipeline_operations(
             "employer_activity": lifecycle_summary.get("employer_activity", []),
         },
         "gold": manifest,
+        "board_states": merge_board_states(collection, _local_collection(gold_root)),
     }
 
 

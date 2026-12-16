@@ -13,11 +13,13 @@ Layout under ``<gold root>/<output_dir>``:
   byte for byte from ``config/feed/schema-<feed_version>.json``;
 * ``manifest.json`` - ``feed_version``, ``generated_at``, ``collection_run_id``,
   ``row_count``, ``schema_hash``, ``quality_gate`` and
-  ``targets: [{name, last_successful_run, last_run_outcome}]``;
+  ``targets: [{name, last_successful_run, last_run_outcome, board_state}]``;
 * ``CHANGELOG.md`` - copied byte for byte from ``config/feed/CHANGELOG.md``.
 
 Per-run values (``last_seen_at``, lifecycle status) and private routing facts (``target``
-alone, ``watchlist``, ``superseded_by``) never go on a line.
+alone, ``watchlist``, ``superseded_by``) never go on a line. A confirmed dead board
+(``dead_since``, not revived) has no posting file; its manifest entry stays with
+``board_state`` ``dead`` (docs/design/2026-12-15-dead-board-rule.md, decision 5).
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ import os
 import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from functools import cache
@@ -44,6 +47,7 @@ from models.job_posting import (
     PostingStatus,
     WorkplaceType,
 )
+from pipeline.board_health import configured_board_states
 from processors.normalizer import JobPostingNormalizer
 from processors.requirement_vocabulary import RequirementsVocabulary
 from processors.requirements import RequirementKind, extract_requirements
@@ -261,13 +265,17 @@ def build_feed(
     schema_source: Path | None = None,
     quality: Mapping[str, object] | None = None,
     local_summary: Mapping[str, object] | None = None,
+    dead_targets: AbstractSet[str] = frozenset(),
+    board_states: Mapping[str, str] | None = None,
 ) -> FeedResult:
     """Write the feed for the active postings into ``out`` and return what changed.
 
     ``quality`` is the data-quality summary of the same run (``passed`` and
     ``failed_metrics``); it becomes the manifest's ``quality_gate``. ``local_summary`` is the
     laptop run's ``collection/local/latest``: its targets take their outcome and last
-    successful run from it, over the GitHub summary.
+    successful run from it, over the GitHub summary. Postings of ``dead_targets`` (confirmed
+    dead boards) give no line, so their published files are removed. ``board_states`` maps
+    target names to their board state, written on every manifest target (null when absent).
     """
     result = FeedResult(manifest={})
     groups: dict[str, list[tuple[JobPosting, FeedLine]]] = defaultdict(list)
@@ -279,6 +287,10 @@ def build_feed(
     for posting in postings:
         seen_postings += 1
         if posting.metadata.status != PostingStatus.ACTIVE:
+            continue
+        if posting.metadata.target in dead_targets:
+            # Skipped before it becomes a line, so it can never put its target among the
+            # failed ones (which keep their file): a dead board's file is always removed.
             continue
         try:
             line = feed_line(posting, settings.requirement_lines_limit)
@@ -368,6 +380,7 @@ def build_feed(
             _previous_runs(manifest_path, result),
             set(by_target) | kept,
             local_summary,
+            board_states,
         ),
         "quality_gate": _quality_gate(quality),
     }
@@ -384,7 +397,11 @@ def build_configured_feed(
     generated_at: datetime | None = None,
     quality: Mapping[str, object] | None = None,
 ) -> FeedResult:
-    """Build the feed from Silver and ``collection/latest`` under the configured Gold root."""
+    """Build the feed from Silver and ``collection/latest`` under the configured Gold root.
+
+    Board states come from the configured targets and their board health files, as of the
+    ``generated_at`` date; the ``dead`` ones are the dead targets.
+    """
     paths = config.settings.paths
     postings, failures = load_silver_postings(Path(paths.silver_dir))
     gold = GoldStorage(paths.gold_dir)
@@ -413,14 +430,18 @@ def build_configured_feed(
                 key="collection/local/latest",
             )
     settings = config.feed
+    built_at = generated_at or datetime.now(UTC)
+    board_states = configured_board_states(config, gold, built_at.astimezone(UTC).date())
     result = build_feed(
         postings,
         collection,
         settings,
         gold.root / settings.output_dir,
-        generated_at=generated_at or datetime.now(UTC),
+        generated_at=built_at,
         quality=quality,
         local_summary=local_summary,
+        dead_targets={name for name, state in board_states.items() if state == "dead"},
+        board_states=board_states,
     )
     result.failures[:0] = failures
     return result
@@ -446,16 +467,19 @@ def _manifest_targets(
     previous: dict[str, object],
     with_lines: set[str],
     local_summary: Mapping[str, object] | None = None,
+    board_states: Mapping[str, str] | None = None,
 ) -> list[dict[str, object]]:
-    """Return each target's last successful run and this run's outcome, sorted by name.
+    """Return each target's last run facts and board state, sorted by name.
 
     A target counts as succeeded only when it succeeded and no budget stop cut it short; then
     ``last_successful_run`` is this run's ``finished_at``, otherwise the previous manifest's
     value (or null). ``last_run_outcome`` is null for a target outside this run (removed from
     config, or a ``--target`` subset run), which keeps its previous value. The local summary
     is applied after the main one with its own ``finished_at``, so a target it lists takes its
-    outcome and last successful run from the laptop run.
+    outcome and last successful run from the laptop run. ``board_state`` is the target's state
+    in ``board_states``, or null for a target with none (such as one removed from config).
     """
+    states = board_states or {}
     runs = dict(previous)
     for name in with_lines:
         runs.setdefault(name, None)
@@ -468,6 +492,7 @@ def _manifest_targets(
             "name": name,
             "last_successful_run": runs[name],
             "last_run_outcome": outcomes.get(name),
+            "board_state": states.get(name),
         }
         for name in sorted(runs)
     ]

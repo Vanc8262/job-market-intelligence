@@ -1,4 +1,4 @@
-version: 5
+version: 6
 # Families that count as technical roles in market estimates. Each must exist in
 # titles.yaml `families`; changing this list breaks trend continuity.
 technical_families: [software_engineering, data_science, machine_learning, data_engineering,
@@ -13,9 +13,24 @@ per_target_limit:
   # Van 2026-11-28: stays 50 until the 50-board dry run shows the daily run fits in 120 minutes;
   # design target 150.
   queried: 50
-# A board whose search answers HTTP 404 this many runs in a row is disabled (skipped, listed
-# in the run summary) until its added_on in extractors.yaml changes.
-disable_after_404s: 3
+# Per-target board states (docs/design/2026-12-15-dead-board-rule.md), evaluated after every
+# run from gold/collection/board_health.json. An attempt is a run that asked the board
+# (skipped runs neither extend nor reset a streak; calendar days still count).
+# stale: stale_after_runs straight attempts that failed or found 0 postings.
+# suspicious: the board answered, but with 0 postings, for suspicious_zero_days days.
+# dead candidate: dead_after_days days since the last successful collect, or
+# dead_after_404_runs straight HTTP 404 runs. dead: a person set dead_since (and an optional
+# dead_reason) on the target. A dead board or a 404 dead candidate is probed: asked once
+# probe_every_days days after its last attempt (census boards with their listing, queried
+# boards with their first query only), after the other market targets, and skipped
+# (skipped: disabled) in between. A probe with postings revives it; a changed added_on
+# collects it again at once.
+board_status:
+  stale_after_runs: 3
+  dead_after_days: 14
+  dead_after_404_runs: 3
+  suspicious_zero_days: 7
+  probe_every_days: 7
 # Watchlist-only targets run after every market target and are bounded so a throttling
 # board cannot push the run past its 120-minute timeout (run #45: one throttled Workday
 # request took about 75 s). After stop_after_minutes no watchlist-only target starts and a

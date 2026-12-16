@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from collections.abc import Iterable, Mapping
+from collections.abc import Set as AbstractSet
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, get_type_hints
@@ -40,14 +41,16 @@ from models.job_posting import (
     SourceType,
     WorkplaceType,
 )
+from pipeline.board_health import BOARD_HEALTH_KEY, BOARD_STATES, LOCAL_BOARD_HEALTH_KEY
 from processors.requirements import Requirement, RequirementKind
-from storage import GoldStorage
+from storage import GoldStorage, SilverStorage
+from tests.support.targets import COHORT_FIELDS
 from utils.config import Config, FeedConfig
 
 GENERATED_AT = datetime(2026, 12, 1, 18, 0, tzinfo=UTC)
 FIRST_SEEN = datetime(2026, 11, 2, 10, 30, tzinfo=UTC)
 CHANGELOG_SOURCE = Path(__file__).resolve().parents[1] / "config" / "feed" / "CHANGELOG.md"
-COMMITTED_SCHEMA = CHANGELOG_SOURCE.parent / "schema-1.1.json"
+COMMITTED_SCHEMA = CHANGELOG_SOURCE.parent / "schema-1.2.json"
 PRIVATE_FIELDS = {"last_seen_at", "lifecycle_status", "target", "watchlist", "superseded_by"}
 
 
@@ -124,7 +127,7 @@ def summary(
 
 
 def settings() -> FeedConfig:
-    return FeedConfig(version=1, feed_version="1.1", output_dir="feed", requirement_lines_limit=40)
+    return FeedConfig(version=1, feed_version="1.2", output_dir="feed", requirement_lines_limit=40)
 
 
 def build(
@@ -134,6 +137,8 @@ def build(
     *,
     generated_at: datetime = GENERATED_AT,
     quality: Mapping[str, object] | None = None,
+    dead_targets: AbstractSet[str] = frozenset(),
+    board_states: Mapping[str, str] | None = None,
 ) -> FeedResult:
     return build_feed(
         postings,
@@ -142,6 +147,8 @@ def build(
         out,
         generated_at=generated_at,
         quality=quality,
+        dead_targets=dead_targets,
+        board_states=board_states,
     )
 
 
@@ -352,10 +359,10 @@ def test_unchanged_run_rewrites_no_feed_file(tmp_path: Path) -> None:
 def test_feed_version_is_major_minor_string(tmp_path: Path) -> None:
     build([silver("a1")], tmp_path)
 
-    assert manifest(tmp_path)["feed_version"] == "1.1"
-    assert written_schema(tmp_path)["feed_version"] == "1.1"
+    assert manifest(tmp_path)["feed_version"] == "1.2"
+    assert written_schema(tmp_path)["feed_version"] == "1.2"
     assert written_schema(tmp_path)["$schema"] == "https://json-schema.org/draft/2020-12/schema"
-    assert Config().feed.feed_version == "1.1"
+    assert Config().feed.feed_version == "1.2"
     with pytest.raises(ValueError):
         FeedConfig(version=1, feed_version="1", output_dir="feed", requirement_lines_limit=40)
 
@@ -373,7 +380,7 @@ def test_schema_hash_matches_schema_file_bytes(tmp_path: Path) -> None:
 def test_schema_bytes_are_deterministic() -> None:
     first = COMMITTED_SCHEMA.read_bytes()
 
-    assert schema_bytes("1.1") == schema_bytes("1.1")
+    assert schema_bytes("1.2") == schema_bytes("1.2")
     assert first.endswith(b"}\n")
     assert not first.endswith(b"}\n\n")
     assert b"\r" not in first
@@ -396,27 +403,33 @@ def test_committed_schema_matches_the_line_model() -> None:
     )
 
 
-# Published schema files must stay byte-identical (CLAUDE.md rule 10, config/feed/CHANGELOG.md).
-PUBLISHED_SCHEMA_SHA256 = {
+# Earlier schema files must stay byte-identical (CLAUDE.md rule 10, config/feed/CHANGELOG.md).
+EARLIER_SCHEMA_SHA256 = {
     "1.0": "0c6f53b9e0029bc969c4854a57ac4773c304bf83969808fb5a04dfecec6b817a",
     "1.1": "aad88269916d5ba40659e2b4b73f10b80e43c493cc6cd9135ba340629f9ec910",
 }
 
 
-@pytest.mark.parametrize("version", sorted(PUBLISHED_SCHEMA_SHA256))
-def test_published_schema_files_are_byte_identical(version: str) -> None:
-    path = Path(__file__).resolve().parents[1] / "config" / "feed" / f"schema-{version}.json"
+@pytest.mark.parametrize("version", sorted(EARLIER_SCHEMA_SHA256))
+def test_earlier_schema_files_are_byte_identical(version: str) -> None:
+    path = CHANGELOG_SOURCE.parent / f"schema-{version}.json"
 
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == PUBLISHED_SCHEMA_SHA256[version]
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == EARLIER_SCHEMA_SHA256[version]
 
 
-def test_schema_1_1_lines_equal_1_0() -> None:
-    # 1.1 changed the manifest only; the line schema is 1.0's apart from its version value.
-    old = json.loads((CHANGELOG_SOURCE.parent / "schema-1.0.json").read_text(encoding="utf-8"))
-    new = json.loads(COMMITTED_SCHEMA.read_text(encoding="utf-8"))
+@pytest.mark.parametrize(("old_version", "new_version"), [("1.0", "1.1"), ("1.1", "1.2")])
+def test_manifest_only_versions_keep_the_line_schema(old_version: str, new_version: str) -> None:
+    # 1.1 and 1.2 changed the manifest only; each line schema is the previous one apart from
+    # its version value.
+    old = json.loads(
+        (CHANGELOG_SOURCE.parent / f"schema-{old_version}.json").read_text(encoding="utf-8")
+    )
+    new = json.loads(
+        (CHANGELOG_SOURCE.parent / f"schema-{new_version}.json").read_text(encoding="utf-8")
+    )
 
-    assert old.pop("feed_version") == "1.0"
-    assert new.pop("feed_version") == "1.1"
+    assert old.pop("feed_version") == old_version
+    assert new.pop("feed_version") == new_version
     assert old == new
 
 
@@ -441,6 +454,11 @@ def test_changelog_top_entry_matches_feed_version(tmp_path: Path) -> None:
 
     assert headings, "config/feed/CHANGELOG.md has no version entry"
     assert headings[0].startswith(f"## {Config().feed.feed_version} ")
+    # The 1.2 entry names the manifest's board_state field and each of its five values.
+    entry_1_2 = next(part for part in text.split("\n## ") if part.startswith("1.2 "))
+    assert "`board_state`" in entry_1_2
+    for state in BOARD_STATES:
+        assert f"`{state}`" in entry_1_2, state
     build([silver("a1")], tmp_path)
     assert (tmp_path / "CHANGELOG.md").read_bytes() == CHANGELOG_SOURCE.read_bytes()
 
@@ -478,7 +496,12 @@ def test_failed_target_keeps_last_successful_run(tmp_path: Path) -> None:
     t0 = "2026-11-30T15:00:00+00:00"
     build([silver("a1", target="T1")], tmp_path, summary(("T1", True), finished_at=t0))
     assert manifest(tmp_path)["targets"] == [
-        {"name": "T1", "last_successful_run": t0, "last_run_outcome": "succeeded"}
+        {
+            "name": "T1",
+            "last_successful_run": t0,
+            "last_run_outcome": "succeeded",
+            "board_state": None,
+        }
     ]
 
     build(
@@ -488,8 +511,18 @@ def test_failed_target_keeps_last_successful_run(tmp_path: Path) -> None:
     )
 
     assert manifest(tmp_path)["targets"] == [
-        {"name": "T1", "last_successful_run": t0, "last_run_outcome": "failed"},
-        {"name": "T2", "last_successful_run": None, "last_run_outcome": "failed"},
+        {
+            "name": "T1",
+            "last_successful_run": t0,
+            "last_run_outcome": "failed",
+            "board_state": None,
+        },
+        {
+            "name": "T2",
+            "last_successful_run": None,
+            "last_run_outcome": "failed",
+            "board_state": None,
+        },
     ]
 
 
@@ -508,8 +541,18 @@ def test_budget_stopped_target_keeps_last_successful_run(tmp_path: Path) -> None
     )
 
     assert manifest(tmp_path)["targets"] == [
-        {"name": "T1", "last_successful_run": t0, "last_run_outcome": "partial"},
-        {"name": "T2", "last_successful_run": None, "last_run_outcome": "partial"},
+        {
+            "name": "T1",
+            "last_successful_run": t0,
+            "last_run_outcome": "partial",
+            "board_state": None,
+        },
+        {
+            "name": "T2",
+            "last_successful_run": None,
+            "last_run_outcome": "partial",
+            "board_state": None,
+        },
     ]
 
 
@@ -584,7 +627,7 @@ def test_new_target_adds_a_file_without_version_change(tmp_path: Path) -> None:
 
     assert (tmp_path / "postings" / "example-ashby.jsonl").exists()
     second = manifest(tmp_path)
-    assert second["feed_version"] == first["feed_version"] == "1.1"
+    assert second["feed_version"] == first["feed_version"] == "1.2"
     assert second["schema_hash"] == first["schema_hash"]
     assert (tmp_path / "schema.json").read_bytes() == schema_before
     assert [target["name"] for target in second["targets"]] == [
@@ -792,11 +835,17 @@ def test_local_target_outcome_and_last_run_come_from_the_local_summary(tmp_path:
     )
 
     assert manifest(tmp_path)["targets"] == [
-        {"name": "L1", "last_successful_run": t_local, "last_run_outcome": "succeeded"},
+        {
+            "name": "L1",
+            "last_successful_run": t_local,
+            "last_run_outcome": "succeeded",
+            "board_state": None,
+        },
         {
             "name": "T1",
             "last_successful_run": "2026-12-01T15:00:00+00:00",
             "last_run_outcome": "succeeded",
+            "board_state": None,
         },
     ]
 
@@ -818,7 +867,12 @@ def test_failed_local_run_keeps_previous_last_successful_run(tmp_path: Path) -> 
     run(False, "2026-12-03T08:00:00+00:00")
 
     entry = next(t for t in manifest(tmp_path)["targets"] if t["name"] == "L1")
-    assert entry == {"name": "L1", "last_successful_run": t0, "last_run_outcome": "failed"}
+    assert entry == {
+        "name": "L1",
+        "last_successful_run": t0,
+        "last_run_outcome": "failed",
+        "board_state": None,
+    }
 
 
 def test_local_summary_wins_for_a_target_in_both(tmp_path: Path) -> None:
@@ -843,6 +897,7 @@ def test_manifest_without_local_summary_is_unchanged(tmp_path: Path) -> None:
             "name": "T1",
             "last_successful_run": "2026-12-01T15:00:00+00:00",
             "last_run_outcome": "succeeded",
+            "board_state": None,
         }
     ]
     assert set(manifest(tmp_path)) == {
@@ -854,7 +909,7 @@ def test_manifest_without_local_summary_is_unchanged(tmp_path: Path) -> None:
         "targets",
         "quality_gate",
     }
-    assert manifest(tmp_path)["feed_version"] == "1.1"
+    assert manifest(tmp_path)["feed_version"] == "1.2"
 
 
 def _configured(tmp_path: Path) -> Config:
@@ -875,7 +930,12 @@ def test_configured_feed_reads_local_summary(tmp_path: Path) -> None:
 
     out = tmp_path / "gold" / config.feed.output_dir
     assert manifest(out)["targets"] == [
-        {"name": "L1", "last_successful_run": t_local, "last_run_outcome": "succeeded"}
+        {
+            "name": "L1",
+            "last_successful_run": t_local,
+            "last_run_outcome": "succeeded",
+            "board_state": None,
+        }
     ]
 
 
@@ -890,3 +950,275 @@ def test_configured_feed_ignores_a_non_local_summary(tmp_path: Path) -> None:
     out = tmp_path / "gold" / config.feed.output_dir
     assert manifest(out)["targets"] == []
     assert result.failures == []
+
+
+def test_dead_board_file_is_deleted_and_manifest_entry_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lever = {"target": "example-lever", "source": "lever"}
+    t0 = "2026-11-30T15:00:00+00:00"
+    build(
+        [silver("a1"), silver("b1", **lever)],
+        tmp_path,
+        summary(("example-greenhouse", True), ("example-lever", True), finished_at=t0),
+    )
+    dead_file = tmp_path / "postings" / "example-lever.jsonl"
+    assert dead_file.exists()
+    # Even a posting of the dead target that would fail to become a line (which keeps a live
+    # target's file) leaves no file behind: a dead board's postings never reach a line.
+    real_feed_line = feed_module.feed_line
+
+    def failing_feed_line(posting: JobPosting, limit: int) -> FeedLine | None:
+        if posting.metadata.target == "example-lever":
+            raise ValueError("unknown requirement kind")
+        return real_feed_line(posting, limit)
+
+    monkeypatch.setattr(feed_module, "feed_line", failing_feed_line)
+
+    result = build(
+        [silver("a1"), silver("b1", **lever), silver("b2", **lever)],
+        tmp_path,
+        summary(
+            ("example-greenhouse", True),
+            items=[{"target": "example-lever", "succeeded": False, "outcome": "skipped: disabled"}],
+        ),
+        dead_targets={"example-lever"},
+        board_states={"example-greenhouse": "ok", "example-lever": "dead"},
+    )
+
+    assert not dead_file.exists()
+    assert result.files_removed == 1
+    assert result.failures == []
+    assert [line["job_id"] for line in all_lines(tmp_path)] == ["a1"]
+    assert manifest(tmp_path)["row_count"] == 1
+    assert manifest(tmp_path)["targets"] == [
+        {
+            "name": "example-greenhouse",
+            "last_successful_run": "2026-12-01T15:00:00+00:00",
+            "last_run_outcome": "succeeded",
+            "board_state": "ok",
+        },
+        {
+            "name": "example-lever",
+            "last_successful_run": t0,
+            "last_run_outcome": "skipped",
+            "board_state": "dead",
+        },
+    ]
+
+
+def test_dead_board_keeps_the_no_silver_guard(tmp_path: Path) -> None:
+    lever = {"target": "example-lever", "source": "lever"}
+    build([silver("b1", **lever)], tmp_path, summary(("example-lever", True)))
+
+    result = build([], tmp_path, summary(), dead_targets={"example-lever"})
+
+    assert (tmp_path / "postings" / "example-lever.jsonl").exists()
+    assert result.failures == ["no Silver postings: kept 1 published posting files"]
+
+
+def write_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *targets: dict[str, object]
+) -> Config:
+    """Point the config at synthetic public targets and its data paths at ``tmp_path``."""
+    path = tmp_path / "targets.yaml"
+    path.write_text(
+        json.dumps({"targets": [{**COHORT_FIELDS, "source": "lever", **one} for one in targets]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("JMIP_EXTRACTOR_TARGETS_FILE", str(path))
+    return _configured(tmp_path)
+
+
+def lever_target(name: str, **fields: object) -> dict[str, object]:
+    return {"name": name, "site": name.removeprefix("example-"), **fields}
+
+
+def health_entry(**fields: object) -> dict[str, object]:
+    base: dict[str, object] = {
+        "added_on": COHORT_FIELDS["added_on"],
+        "first_attempt_on": "2026-11-01",
+        "last_attempt_on": "2026-11-30",
+        "last_success_on": "2026-11-30",
+        "last_nonempty_on": "2026-11-30",
+        "consecutive_failed_or_empty": 0,
+        "consecutive_404s": 0,
+        "last_status": "ok",
+    }
+    return {**base, **fields}
+
+
+def test_every_manifest_target_carries_board_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without board states (a plain build_feed call) every entry still has the key.
+    build([silver("a1")], tmp_path / "plain")
+    assert [target["board_state"] for target in manifest(tmp_path / "plain")["targets"]] == [None]
+
+    config = write_targets(
+        tmp_path,
+        monkeypatch,
+        lever_target("example-ok"),
+        lever_target("example-stale"),
+        lever_target("example-quiet"),
+        lever_target("example-gone"),
+        lever_target("example-dead", dead_since="2026-11-15", dead_reason="board removed"),
+    )
+    gold = GoldStorage(config.settings.paths.gold_dir)
+    gold.save(
+        BOARD_HEALTH_KEY,
+        {
+            "example-ok": health_entry(),
+            "example-stale": health_entry(
+                last_success_on="2026-11-28",
+                last_nonempty_on="2026-11-28",
+                consecutive_failed_or_empty=3,
+                last_status="error",
+            ),
+            "example-quiet": health_entry(
+                last_nonempty_on="2026-11-20", consecutive_failed_or_empty=2
+            ),
+            "example-gone": health_entry(
+                last_success_on="2026-11-27",
+                last_nonempty_on="2026-11-27",
+                consecutive_failed_or_empty=3,
+                consecutive_404s=3,
+                last_status="not_found",
+            ),
+        },
+    )
+    gold.save(
+        "collection/latest",
+        summary(
+            ("example-ok", True),
+            ("example-stale", False),
+            ("example-quiet", True),
+            ("example-gone", False),
+            ("example-retired", True),  # in this run's summary, no longer configured
+            items=[{"target": "example-dead", "succeeded": False, "outcome": "skipped: disabled"}],
+        ),
+    )
+
+    build_configured_feed(config, generated_at=GENERATED_AT)
+
+    out = tmp_path / "gold" / config.feed.output_dir
+    states = {target["name"]: target["board_state"] for target in manifest(out)["targets"]}
+    assert states == {
+        "example-dead": "dead",  # confirmed in YAML, no health entry needed
+        "example-gone": "dead_candidate",
+        "example-ok": "ok",
+        "example-quiet": "suspicious",
+        "example-retired": None,  # removed from config: no state
+        "example-stale": "stale",
+    }
+    assert set(states.values()) == set(BOARD_STATES) | {None}
+
+
+def test_revived_board_lines_return_with_original_first_seen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = write_targets(
+        tmp_path,
+        monkeypatch,
+        lever_target("example-ok"),
+        lever_target("example-lever", dead_since="2026-11-15"),
+    )
+    silver_store = SilverStorage(config.settings.paths.silver_dir)
+    silver_store.save("lever/a1", silver("a1", target="example-ok", source="lever"))
+    silver_store.save("lever/b1", silver("b1", target="example-lever", source="lever"))
+    gold = GoldStorage(config.settings.paths.gold_dir)
+    gold.save("collection/latest", summary(("example-ok", True), ("example-lever", True)))
+    out = tmp_path / "gold" / config.feed.output_dir
+    revived_file = out / "postings" / "example-lever.jsonl"
+
+    # Confirmed dead and not revived (its last postings are older than dead_since): no lines.
+    gold.save(
+        BOARD_HEALTH_KEY,
+        {
+            "example-ok": health_entry(),
+            "example-lever": health_entry(
+                last_success_on="2026-11-10", last_nonempty_on="2026-11-10"
+            ),
+        },
+    )
+    build_configured_feed(config, generated_at=GENERATED_AT)
+    assert not revived_file.exists()
+    assert {t["name"]: t["board_state"] for t in manifest(out)["targets"]} == {
+        "example-lever": "dead",
+        "example-ok": "ok",
+    }
+
+    # A probe finds postings after dead_since: the board revives and its lines come back with
+    # the first_seen_at Silver kept all along.
+    gold.save(
+        BOARD_HEALTH_KEY,
+        {"example-ok": health_entry(), "example-lever": health_entry()},
+    )
+    build_configured_feed(config, generated_at=GENERATED_AT)
+
+    (line,) = lines(out, "example-lever")
+    assert line["job_id"] == "b1"
+    assert datetime.fromisoformat(line["first_seen_at"]) == FIRST_SEEN
+    assert {t["name"]: t["board_state"] for t in manifest(out)["targets"]} == {
+        "example-lever": "ok",
+        "example-ok": "ok",
+    }
+
+
+@pytest.mark.parametrize("key", [BOARD_HEALTH_KEY, LOCAL_BOARD_HEALTH_KEY])
+@pytest.mark.parametrize("broken", ["bad entry", "bad json"])
+def test_malformed_board_health_file_leaves_gold_and_feed_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str, broken: str
+) -> None:
+    from loguru import logger
+
+    from analytics import SilverToGoldRunner
+
+    secret_name = "example-secret-watch"
+    config = write_targets(
+        tmp_path,
+        monkeypatch,
+        lever_target("example-live"),
+        lever_target("example-dead", dead_since="2026-11-15", dead_reason="board removed"),
+    )
+    silver_store = SilverStorage(config.settings.paths.silver_dir)
+    silver_store.save("lever/a1", silver("a1", target="example-live", source="lever"))
+    silver_store.save("lever/b1", silver("b1", target="example-dead", source="lever"))
+    gold = GoldStorage(config.settings.paths.gold_dir)
+    gold.save("collection/latest", summary(("example-live", True), ("example-dead", True)))
+    if broken == "bad entry":
+        gold.save(key, {"example-live": health_entry(), secret_name: {"last_success_on": "soon"}})
+    else:
+        path = gold.path_for(key, ".json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'{{"{secret_name}": {{"last_status": ', encoding="utf-8")
+
+    records: list[str] = []
+    sink = logger.add(lambda message: records.append(message), serialize=True, level="WARNING")
+    try:
+        gold_result = SilverToGoldRunner(
+            config, silver_storage=silver_store, gold_storage=gold
+        ).run(run_id="gold-broken-health", generated_at=GENERATED_AT)
+        feed_result = build_configured_feed(config, generated_at=GENERATED_AT)
+    finally:
+        logger.remove(sink)
+
+    # The confirmed dead board stays out of both; the unreadable file only loses its entries.
+    assert gold_result.excluded_dead_board == 1
+    assert gold_result.summary()["market_records"] == 1
+    out = tmp_path / "gold" / config.feed.output_dir
+    assert feed_result.failures == []
+    assert [line["job_id"] for line in all_lines(out)] == ["a1"]
+    assert {t["name"]: t["board_state"] for t in manifest(out)["targets"]} == {
+        "example-dead": "dead",
+        "example-live": "ok",
+    }
+    warnings = [json.loads(record) for record in records]
+    unreadable = [
+        warning
+        for warning in warnings
+        if warning["record"]["extra"].get("event") == "board_health_unreadable"
+    ]
+    assert unreadable, "an unreadable board health file is logged"
+    assert all(warning["record"]["level"]["name"] == "WARNING" for warning in unreadable)
+    assert secret_name not in "".join(records)

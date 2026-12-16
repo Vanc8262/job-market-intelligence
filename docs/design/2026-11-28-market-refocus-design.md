@@ -203,7 +203,8 @@ Ashby alone, which is why `industry` and `size_band` are required fields.
   posting on the check, and no more postings than the census cap (a capped board has no true
   denominator); the check and the boards left out are in
   `docs/census/2026-12-panel-board-check.md`. A board
-  that 404s three runs in a row is disabled automatically and reported, never silently.
+  that 404s three runs in a row becomes a dead candidate, probed weekly and reported, never
+  silently (the dead-board rule, section 9, "Removed and dead boards").
 - The panel for trends is "every target whose `added_on` is before the window starts and
   that succeeded on at least 90% of runs in the window". Trends never mix cohorts that
   joined mid-window.
@@ -482,12 +483,17 @@ no sign of the failure in the manifest. Feed 1.1 is additive and changes no line
   `last_successful_run`, and a target with no file and an outcome other than `succeeded` as
   unknown, not empty.
 
-**Removed and dead boards (approved by Van, 2026-12-02).** Until the dead-board rule is
-built, a board that is removed from config, disabled by `board_health`, or still in its dry
-run keeps its lines in the feed and its entry in `manifest.targets` with its
+**Removed and dead boards (approved by Van, 2026-12-02; built 2026-12-16).** The dead-board
+rule is built; its confirmed design, with the exact thresholds and decisions, is
+`docs/design/2026-12-15-dead-board-rule.md`. Every target gets a board state after every run
+(`ok`, `stale`, `suspicious`, `dead_candidate`, `dead`), shown in the run summary, Pipeline
+operations, `scripts/board_status.py` and, as `board_state`, on each feed manifest target
+(feed 1.2). A person confirms a dead board with `dead_since` on its target; it then leaves
+the feed (its file is deleted, its manifest entry stays) and the market statistics, keeps
+its Bronze and Silver history, and is probed weekly so it revives by itself. A board that is
+removed from config or still in its dry run keeps its entry in `manifest.targets` with its
 `last_successful_run`, so the agent can see how old the data is and nothing disappears
-silently. The rule that replaces this, as relayed on 2026-12-02 and confirmed by Van when
-its task is planned:
+silently. The rule as relayed on 2026-12-02:
 
 - *Stale:* 3 straight failed or empty collects, shown in the run log.
 - *Dead:* 14 days with no successful collect, or a hard 404 / board-not-found on 3
@@ -602,6 +608,8 @@ Decided by Van on 2026-12-02 (before merging PR #35):
 
 6. Removed, disabled and dry-run boards stay in the feed and manifest with their
    `last_successful_run` until the dead-board rule in section 9 is built (before the panel
-   window starts).
+   window starts). Built on 2026-12-16 (`docs/design/2026-12-15-dead-board-rule.md`,
+   confirmed by Van that day): only a board a person confirms dead leaves the feed; its
+   manifest entry stays with `board_state: dead`.
 7. Watchlist-only queries start once a `queries:` list is added to jmip-data
    `config/watchlist.yaml`; the list stays private.

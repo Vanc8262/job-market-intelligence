@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -543,11 +544,14 @@ def budget_collect(
     registry: ExtractorRegistry,
     boards: TimedBoards,
     run_id: str = "budget-test",
+    run_at: datetime | None = None,
     **kwargs: object,
 ) -> dict[str, object]:
     runner = CandidateCollectionRunner(
         registry, gold_storage=GoldStorage(tmp_path / "gold"), clock=boards.clock
     )
+    if run_at is not None:
+        runner.now = lambda: run_at
     result = runner.run(
         client=httpx.Client(transport=httpx.MockTransport(boards.handler)),
         run_id=run_id,
@@ -694,6 +698,219 @@ def test_census_watchlist_targets_run_before_queried_watchlist_targets(
     assert runner._ordered_targets(targets, day) != runner._ordered_targets(
         targets, day + timedelta(days=1)
     )
+
+
+# Weekly probe (docs/design/2026-12-15-dead-board-rule.md, decision 3): a confirmed dead
+# board or a 404 dead candidate is asked once every probe_every_days days, after the market.
+
+PROBE_RUN = datetime(2026, 12, 1, 10, 17, tzinfo=UTC)
+CONFIRMED_DEAD = "2026-11-20"
+MARKET_QUERY_NAMES = [query.name for query in Config().collection.queries if query.enabled]
+
+
+def probe_collect(
+    tmp_path: Path,
+    registry: ExtractorRegistry,
+    boards: WorkdayBoards,
+    run_at: datetime = PROBE_RUN,
+    **kwargs: object,
+) -> tuple[CandidateCollectionRunner, dict[str, object]]:
+    """Run once on ``run_at``; return the runner and the summary."""
+    runner = CandidateCollectionRunner(registry, gold_storage=GoldStorage(tmp_path / "gold"))
+    runner.now = lambda: run_at
+    result = runner.run(
+        client=httpx.Client(transport=httpx.MockTransport(boards.handler)),
+        run_id=f"probe-{run_at.date().isoformat()}",
+        **kwargs,  # type: ignore[arg-type]
+    )
+    summary = result.summary()
+    assert isinstance(summary, dict)
+    return runner, summary
+
+
+def test_queried_probe_runs_one_query_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import timedelta
+
+    from utils.config import watchlist_label
+
+    registry = watch_registry(
+        tmp_path,
+        [
+            workday_target("example-public-dead", "examplepublicdead", dead_since=CONFIRMED_DEAD),
+            workday_target("example-public-live", "examplepubliclive"),
+        ],
+        [workday_target(WATCH_NAME, WATCH_TENANT, dead_since=CONFIRMED_DEAD)],
+        monkeypatch,
+    )
+    boards = WorkdayBoards()  # every search answers with an empty list: no revival
+    _, summary = probe_collect(tmp_path, registry, boards)
+
+    # The live board runs every market query; each probe only the first query it would run
+    # (the watchlist-only target's own watchlist queries come after the market queries).
+    assert boards.searches["examplepubliclive"] == MARKET_QUERIES
+    assert boards.searches["examplepublicdead"] == MARKET_QUERIES[:1]
+    assert boards.searches[WATCH_TENANT] == MARKET_QUERIES[:1]
+    targets = by_target(summary)
+    assert targets["example-public-live"]["full_scope"] is True
+    assert targets["example-public-dead"]["full_scope"] is False
+    assert targets[WATCH_NAME]["full_scope"] is False
+    assert (
+        [query["query"] for query in targets["example-public-dead"]["queries"]]
+        == (  # type: ignore[attr-defined, index]
+            MARKET_QUERIES[:1]
+        )
+    )
+    assert summary["probed_targets"] == ["example-public-dead", watchlist_label(WATCH_NAME)]
+
+    # A --query-name run probes with the first of the run's selected queries.
+    boards = WorkdayBoards()
+    later = PROBE_RUN + timedelta(days=7)
+    _, subset = probe_collect(
+        tmp_path,
+        registry,
+        boards,
+        later,
+        query_names=[MARKET_QUERY_NAMES[2], MARKET_QUERY_NAMES[1]],
+    )
+    assert boards.searches["examplepublicdead"] == [MARKET_QUERIES[2]]
+    assert boards.searches[WATCH_TENANT] == [MARKET_QUERIES[2]]
+    assert boards.searches["examplepubliclive"] == [MARKET_QUERIES[2], MARKET_QUERIES[1]]
+    assert len(subset["probed_targets"]) == 2  # type: ignore[arg-type]
+
+
+def test_probe_only_market_targets_run_after_other_market_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import timedelta
+
+    from pipeline.board_health import BOARD_HEALTH_KEY
+
+    public = [
+        workday_target("example-public-a", "examplepublica", dead_since=CONFIRMED_DEAD),
+        workday_target("example-public-b", "examplepublicb"),
+        workday_target("example-public-c", "examplepublicc"),
+        workday_target("example-public-d", "examplepublicd"),
+    ]
+    watch = [
+        workday_target("example-watch-a", "examplewatcha"),
+        workday_target("example-watch-b", "examplewatchb", dead_since=CONFIRMED_DEAD),
+        workday_target("example-watch-c", "examplewatchc"),
+    ]
+    registry = watch_registry(tmp_path, public, watch, monkeypatch)
+    probed_on = (PROBE_RUN.date() - timedelta(days=7)).isoformat()
+    GoldStorage(tmp_path / "gold").save(
+        BOARD_HEALTH_KEY,
+        {
+            # A 404 dead candidate whose weekly probe is due today.
+            "example-public-d": {
+                "added_on": COHORT_FIELDS["added_on"],
+                "first_attempt_on": "2026-11-20",
+                "last_attempt_on": probed_on,
+                "consecutive_failed_or_empty": 3,
+                "consecutive_404s": 3,
+                "last_status": "not_found",
+            }
+        },
+    )
+    names = [
+        "example-watch-a",
+        "example-public-a",
+        "example-watch-b",
+        "example-public-b",
+        "example-public-d",
+        "example-watch-c",
+        "example-public-c",
+    ]
+    boards = WorkdayBoards()
+    runner, summary = probe_collect(tmp_path, registry, boards, target_names=names)
+
+    order = [target["target"] for target in summary["targets"]]  # type: ignore[attr-defined, index]
+    assert order[:4] == [
+        "example-public-b",
+        "example-public-c",
+        "example-public-a",
+        "example-public-d",
+    ]
+    # Watchlist targets keep their usual place, the probe-only one included.
+    assert order[4:] == runner._ordered_targets(names, PROBE_RUN.date())[4:]
+    assert list(boards.searches)[:4] == [
+        "examplepublicb",
+        "examplepublicc",
+        "examplepublica",
+        "examplepublicd",
+    ]
+    assert len(summary["probed_targets"]) == 3  # type: ignore[arg-type]
+
+
+BUDGET_RUN = datetime(2026, 12, 2, 10, 17, tzinfo=UTC)
+
+
+class ForbiddenWatchBoards(TimedBoards):
+    """Timed boards where the watchlist tenant answers every search with HTTP 403 (no retry)."""
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host.split(".", 1)[0] == WATCH_TENANT and request.method == "POST":
+            self.clock.now += self.search_seconds.get(WATCH_TENANT, 0.0)
+            return httpx.Response(403, json={"error": "forbidden"})
+        return super().handler(request)
+
+
+def test_budget_stop_before_any_answer_records_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = watch_registry(tmp_path, [], [workday_target(WATCH_NAME, WATCH_TENANT)], monkeypatch)
+    before = {
+        "added_on": None,
+        "first_attempt_on": "2026-11-20",
+        "last_attempt_on": "2026-12-01",
+        "last_success_on": "2026-11-30",
+        "last_nonempty_on": "2026-11-30",
+        "consecutive_failed_or_empty": 1,
+        "consecutive_404s": 0,
+        "last_status": "error",
+    }
+    GoldStorage(tmp_path / "gold").save("collection/board_health", {WATCH_NAME: before})
+    # The first search fails (403, not retried) and uses the whole target budget, so every
+    # other search is cut: no search answered, so the run is not an attempt.
+    boards = ForbiddenWatchBoards(
+        FakeClock(), search_seconds={WATCH_TENANT: BUDGET.target_minutes * 60}
+    )
+    watch = by_target(budget_collect(tmp_path, registry, boards, run_at=BUDGET_RUN))[WATCH_NAME]
+
+    assert watch["budget_stop"] == "watchlist target budget of 10 minutes reached"
+    assert not any(query["succeeded"] for query in watch["queries"])  # type: ignore[attr-defined]
+    assert GoldStorage(tmp_path / "gold").load("collection/board_health")[WATCH_NAME] == before
+
+
+def test_budget_stop_after_answers_counts_as_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    today = BUDGET_RUN.date().isoformat()
+    for folder, results in (("empty", {}), ("found", {"Software Engineer": ["R-1"]})):
+        root = tmp_path / folder
+        registry = watch_registry(root, [], [workday_target(WATCH_NAME, WATCH_TENANT)], monkeypatch)
+        # Each search takes half the target budget, so two searches answer and the rest are cut.
+        boards = TimedBoards(
+            FakeClock(), results, search_seconds={WATCH_TENANT: BUDGET.target_minutes * 60 / 2}
+        )
+        watch = by_target(budget_collect(root, registry, boards, run_at=BUDGET_RUN))[WATCH_NAME]
+        assert watch["outcome"] == "succeeded"
+        assert watch["budget_stop"] == "watchlist target budget of 10 minutes reached"
+        entry = GoldStorage(root / "gold").load("collection/board_health")[WATCH_NAME]
+        assert entry["last_status"] == "ok"
+        assert entry["last_success_on"] == today
+        assert entry["last_attempt_on"] == today
+        assert entry["consecutive_404s"] == 0
+        if folder == "empty":
+            # The searches answered with nothing before the cut: an empty success.
+            assert watch["references_discovered"] == 0
+            assert entry["consecutive_failed_or_empty"] == 1
+            assert entry["last_nonempty_on"] is None
+        else:
+            # With references it is a success with postings.
+            assert watch["references_discovered"] == 1
+            assert entry["consecutive_failed_or_empty"] == 0
+            assert entry["last_nonempty_on"] == today
 
 
 def test_watchlist_target_past_the_run_deadline_is_skipped_not_failed(
@@ -1621,15 +1838,18 @@ def cooldown_run(
     monkeypatch.setattr(registry, "create", creating)
     gold = GoldStorage(tmp_path / "gold")
     if disabled:
-        limit = registry.config.collection.disable_after_404s
+        limit = registry.config.collection.board_status.dead_after_404_runs
         gold.save(
             LOCAL_BOARD_HEALTH_KEY,
             {
                 COOLDOWN_TARGETS[position]: {
+                    "added_on": None,
+                    # Probed on the run's date, so the next probe is not due: the run skips them.
+                    "first_attempt_on": "2026-11-29",
+                    "last_attempt_on": BUDGET_RUN.date().isoformat(),
+                    "consecutive_failed_or_empty": limit,
                     "consecutive_404s": limit,
                     "last_status": "not_found",
-                    "disabled_since": "2026-12-01",
-                    "added_on": None,
                 }
                 for position in disabled
             },
@@ -1641,6 +1861,7 @@ def cooldown_run(
         gold_storage=gold,
         clock=boards.clock,
         sleep=lambda seconds: sleeps.append((seconds, len(started))),
+        now=lambda: BUDGET_RUN,
     )
     # Fix the run order (it otherwise rotates by date) so positions name the same targets.
     monkeypatch.setattr(runner, "_ordered_targets", lambda targets, run_date: list(targets))
@@ -1766,6 +1987,41 @@ def test_local_cli_summary_keeps_the_throttle_cooldowns() -> None:
     )
     assert shown["throttle_cooldowns"] == 2
     assert shown["throttle_cooldown_minutes"] == 10
+
+
+def test_local_cli_summary_keeps_board_states_as_log_names() -> None:
+    from scripts.collect_candidates import redacted_local_summary
+    from utils.config import watchlist_label
+
+    label = watchlist_label("example-watch-workday-0")
+    revived_label = watchlist_label("example-watch-workday-1")
+    states = {
+        "counts": {"ok": 1, "stale": 1, "suspicious": 0, "dead_candidate": 0, "dead": 0},
+        "targets": {
+            "ok": ["example-watch-workday-1"],
+            "stale": ["example-watch-workday-0"],
+            "dead": [],
+        },
+        "revived": ["example-watch-workday-1"],
+    }
+    shown = redacted_local_summary(
+        {
+            "mode": "local",
+            "board_states": states,
+            "probed_targets": ["example-watch-workday-1"],
+            "disabled_targets": ["example-watch-workday-2"],
+            "targets": [],
+        },
+        lambda name: watchlist_label(name) if name.startswith("example-watch") else name,
+    )
+    assert shown["board_states"] == {
+        "counts": states["counts"],
+        "targets": {"ok": [revived_label], "stale": [label], "dead": []},
+        "revived": [revived_label],
+    }
+    assert shown["probed_targets"] == [revived_label]
+    assert shown["disabled_targets"] == [watchlist_label("example-watch-workday-2")]
+    assert "example-watch-workday" not in json.dumps(shown)
 
 
 def test_local_cli_parses_flag_and_skips_downstream(

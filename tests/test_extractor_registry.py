@@ -1,5 +1,6 @@
 """Tests for configuration-driven extractor construction."""
 
+import time
 from pathlib import Path
 
 import httpx
@@ -674,3 +675,72 @@ def test_watchlist_query_name_clash_is_rejected(
     target = "example-watch-workday"
     assert registry.query_log_name(target, "part-time") == watchlist_label("part-time")
     assert registry.query_log_name(target, "data") == "data"
+
+
+def test_dead_since_in_the_future_is_rejected() -> None:
+    from datetime import UTC, date, datetime, timedelta
+
+    from utils.config import parse_watchlist
+
+    base = {**COHORT_FIELDS, "name": "example-lever", "source": "lever", "site": "example"}
+    today = datetime.now(UTC).date()
+    confirmed = ExtractorTargetsConfig.model_validate(
+        {"targets": [{**base, "dead_since": today.isoformat(), "dead_reason": "board removed"}]}
+    )
+    assert confirmed.targets[0].dead_since == today
+    assert confirmed.targets[0].dead_reason == "board removed"
+    assert ExtractorTargetsConfig.model_validate({"targets": [base]}).targets[0].dead_since is None
+    tomorrow = (today + timedelta(days=1)).isoformat()
+    with pytest.raises(ValidationError, match="dead_since"):
+        ExtractorTargetsConfig.model_validate({"targets": [{**base, "dead_since": tomorrow}]})
+    with pytest.raises(ValidationError, match="dead_since"):
+        ExtractorTargetsConfig.model_validate({"targets": [{**base, "dead_since": "soon"}]})
+    # Watchlist targets share the model, so the private file accepts the same fields.
+    watch = {"name": "example-watch-lever", "source": "lever", "site": "examplewatch"}
+    parsed = parse_watchlist({"targets": [{**watch, "dead_since": "2026-12-01"}]})
+    assert parsed.targets[0].dead_since == date(2026, 12, 1)
+
+
+def test_dead_reason_needs_dead_since() -> None:
+    base = {**COHORT_FIELDS, "name": "example-lever", "source": "lever", "site": "example"}
+    with pytest.raises(ValidationError, match="dead_reason needs dead_since"):
+        ExtractorTargetsConfig.model_validate({"targets": [{**base, "dead_reason": "gone"}]})
+    with pytest.raises(ValidationError, match="dead_reason"):
+        ExtractorTargetsConfig.model_validate(
+            {"targets": [{**base, "dead_since": "2026-12-01", "dead_reason": ""}]}
+        )
+    with pytest.raises(ValidationError, match="dead_reason"):
+        ExtractorTargetsConfig.model_validate(
+            {"targets": [{**base, "dead_since": "2026-12-01", "dead_reason": "x" * 201}]}
+        )
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset (POSIX)")
+def test_dead_since_future_check_uses_the_utc_date(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    base = {**COHORT_FIELDS, "name": "example-lever", "source": "lever", "site": "example"}
+    utc_today = datetime.now(UTC).date()
+    # A local zone whose date differs from the UTC date right now: 12 hours behind before
+    # noon UTC (local yesterday), 14 hours ahead after (local tomorrow). POSIX TZ names
+    # invert the sign.
+    behind = datetime.now(UTC).hour < 12
+    monkeypatch.setenv("TZ", "Etc/GMT+12" if behind else "Etc/GMT-14")
+    time.tzset()
+    try:
+        if behind:
+            # The UTC date is today, though the local calendar has not reached it yet.
+            parsed = ExtractorTargetsConfig.model_validate(
+                {"targets": [{**base, "dead_since": utc_today.isoformat()}]}
+            )
+            assert parsed.targets[0].dead_since == utc_today
+        else:
+            # The local calendar has reached tomorrow, but the UTC date has not.
+            tomorrow = (utc_today + timedelta(days=1)).isoformat()
+            with pytest.raises(ValidationError, match="dead_since"):
+                ExtractorTargetsConfig.model_validate(
+                    {"targets": [{**base, "dead_since": tomorrow}]}
+                )
+    finally:
+        monkeypatch.undo()
+        time.tzset()
