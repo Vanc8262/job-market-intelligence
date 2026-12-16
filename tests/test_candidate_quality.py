@@ -747,8 +747,9 @@ def skill_scope_postings(silver: SilverStorage) -> None:
         silver.save(f"fixture/scope-{index}", posting)
 
 
-def test_skill_coverage_counts_every_market_posting_by_default(tmp_path: Path) -> None:
+def test_skill_coverage_counts_every_market_posting_when_scope_is_all(tmp_path: Path) -> None:
     gateway, silver, _ = build_quality_gateway(tmp_path)
+    gateway.quality = gateway.quality.model_copy(update={"skill_coverage_scope": "all"})
     skill_scope_postings(silver)
 
     result = gateway.run(collection_summary=collection_summary())
@@ -756,6 +757,7 @@ def test_skill_coverage_counts_every_market_posting_by_default(tmp_path: Path) -
     metric = {metric.name: metric for metric in result.metrics}["skill_coverage"]
     assert (metric.numerator, metric.denominator) == (2, 4)
     assert metric.passed is False
+    assert "skill_coverage_all_families" not in {metric.name for metric in result.metrics}
 
 
 def test_technical_skill_coverage_leaves_non_technical_families_out(tmp_path: Path) -> None:
@@ -770,6 +772,8 @@ def test_technical_skill_coverage_leaves_non_technical_families_out(tmp_path: Pa
     assert metrics["skill_coverage"].passed is True
     # Every other coverage metric still counts all four market postings.
     assert metrics["description_coverage"].denominator == 4
+    everyone = metrics["skill_coverage_all_families"]
+    assert (everyone.numerator, everyone.denominator, everyone.blocking) == (2, 4, False)
     checks = {
         check["name"]: check for check in gold.load("data_quality/latest")["bayesian"]["checks"]
     }
@@ -782,10 +786,10 @@ def test_technical_skill_coverage_leaves_non_technical_families_out(tmp_path: Pa
 def test_technical_skill_coverage_fails_without_technical_postings(tmp_path: Path) -> None:
     gateway, silver, _ = build_quality_gateway(tmp_path)
     gateway.quality = gateway.quality.model_copy(update={"skill_coverage_scope": "technical"})
-    for index in range(2):
+    for index, family in enumerate(["sales", None]):
         posting = quality_posting(f"sales-{index}")
         posting = posting.model_copy(
-            update={"position": posting.position.model_copy(update={"family": "sales"})}
+            update={"position": posting.position.model_copy(update={"family": family})}
         )
         silver.save(f"fixture/sales-{index}", posting)
 

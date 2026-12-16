@@ -201,6 +201,25 @@ class DataQualityGateway:
             self._capped_boards_metric(operational),
         ]
 
+        if self.quality.skill_coverage_scope != "all":
+            # The gate counts technical families only; this shows the all-families share
+            # beside it so the population behind each number is visible.
+            all_skills = sum(
+                bool(record.skills.explicit or record.skills.inferred) for record in market_records
+            )
+            metrics.append(
+                QualityMetric(
+                    name="skill_coverage_all_families",
+                    value=self._ratio(all_skills, len(market_records)),
+                    threshold=0.0,
+                    comparison="informational",
+                    passed=True,
+                    numerator=all_skills,
+                    denominator=len(market_records),
+                    blocking=False,
+                )
+            )
+
         salary_count = sum(
             record.salary.min_amount is not None or record.salary.max_amount is not None
             for record in market_records
