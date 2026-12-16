@@ -44,7 +44,9 @@ authority). Parent rule: `docs/design/2026-11-28-market-refocus-design.md` secti
 
 - An *attempt* is a target run whose outcome is not `skipped: …` (i.e. the board was asked).
   `budget_skipped` outcomes record nothing (as today).
-- An attempt is a *success* when `outcome.succeeded` (a budget-stopped success counts).
+- An attempt is a *success* when `outcome.succeeded` (a budget-stopped success counts when
+  a search answered before the cut; a budget stop before any search answered is not an
+  attempt and records nothing — amended after the final review, 2026-12-16).
   *Empty* = success with `references_discovered == 0`. *Not found* = `board_status ==
   "not_found"`.
 - Per entry counters on each attempt: success with references → `consecutive_failed_or_empty
