@@ -1,6 +1,7 @@
 """Tests for configuration-driven extractor construction."""
 
 import time
+from collections import Counter
 from pathlib import Path
 
 import httpx
@@ -110,7 +111,8 @@ def test_default_configuration_documents_all_target_shapes() -> None:
         "nextera",
         "phenom",
     }
-    assert [target.name for target in targets if target.enabled] == [
+    original = [target for target in targets if target.cohort == "2026-10-original"]
+    assert [target.name for target in original if target.enabled] == [
         "palantir-lever",
         "modmed-workday",
         "nextera-energy",
@@ -130,6 +132,8 @@ def test_default_configuration_documents_all_target_shapes() -> None:
         "chemours-workday",
         "athena-workday",
     ]
+    # The census panel is checked in tests/test_census_candidates.py.
+    assert {target.cohort for target in targets} == {"2026-10-original", "2026-12-panel"}
     targets_by_name = {target.name: target.model_dump() for target in targets}
     assert targets_by_name["palantir-lever"]["site"] == "palantir"
     assert targets_by_name["modmed-workday"]["host"] == "https://modmed.wd501.myworkdayjobs.com"
@@ -303,8 +307,10 @@ def test_default_targets_carry_cohort_metadata() -> None:
     targets = Config().extractor_targets.targets
     industries = set(Config().collection.industries)
 
-    assert len(targets) == 18
-    assert {target.cohort for target in targets} == {"2026-10-original"}
+    cohorts = Counter(target.cohort for target in targets)
+    assert cohorts["2026-10-original"] == 18
+    assert cohorts["2026-12-panel"] == 170
+    assert set(cohorts) == {"2026-10-original", "2026-12-panel"}
     for target in targets:
         assert target.added_on is not None
         assert target.industry in industries
@@ -453,14 +459,14 @@ def test_extractor_targets_file_override(tmp_path: Path, monkeypatch: pytest.Mon
         tmp_path / "staged.yaml",
         {"targets": [{**COHORT_FIELDS, "name": "staged-lever", "source": "lever", "site": "s"}]},
     )
-    assert len(Config().extractor_targets.targets) == 18
+    assert len(Config().extractor_targets.targets) == 188
 
     monkeypatch.setenv("JMIP_EXTRACTOR_TARGETS_FILE", str(targets_file))
     assert Config().extractor_targets_path == targets_file
     assert [target.name for target in Config().extractor_targets.targets] == ["staged-lever"]
 
     monkeypatch.setenv("JMIP_EXTRACTOR_TARGETS_FILE", "")
-    assert len(Config().extractor_targets.targets) == 18
+    assert len(Config().extractor_targets.targets) == 188
 
 
 def test_no_watchlist_cohort_in_repo_config() -> None:

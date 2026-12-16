@@ -1,4 +1,4 @@
-"""The 2026-12-panel candidate list is valid, disabled, and separate from current targets."""
+"""Census cohort 2026-12-panel in extractors.yaml: valid, census-only, no repeats."""
 
 from pathlib import Path
 
@@ -6,16 +6,14 @@ import yaml
 
 from utils.config import (
     AshbyTarget,
-    Config,
     ExtractorTargetsConfig,
     GreenhouseTarget,
     LeverTarget,
-    validate_target_industries,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-CANDIDATES = ROOT / "config" / "census" / "2026-12-panel-candidates.yaml"
-CURRENT = ROOT / "config" / "extractors.yaml"
+TARGETS = ROOT / "config" / "extractors.yaml"
+PANEL = "2026-12-panel"
 
 
 def load(path: Path) -> ExtractorTargetsConfig:
@@ -32,33 +30,31 @@ def token(target: object) -> tuple[str, str]:
     raise AssertionError(f"not a census source: {target!r}")
 
 
-def test_candidates_are_disabled_census_boards_in_the_panel_cohort() -> None:
-    candidates = load(CANDIDATES)
-    validate_target_industries(candidates, Config().collection, CANDIDATES.name)
+def test_panel_cohort_is_enabled_census_boards() -> None:
+    panel = [target for target in load(TARGETS).targets if target.cohort == PANEL]
 
-    assert len(candidates.targets) >= 150
-    for target in candidates.targets:
-        assert target.cohort == "2026-12-panel"
-        assert target.enabled is False
+    assert len(panel) >= 150
+    for target in panel:
+        assert target.enabled is True
         assert target.company_name
         token(target)  # Greenhouse, Lever or Ashby only
 
 
-def test_candidates_do_not_repeat_current_targets_or_each_other() -> None:
-    candidates = [token(target) for target in load(CANDIDATES).targets]
-    current = {
+def test_no_census_board_is_configured_twice() -> None:
+    boards = [
         token(target)
-        for target in load(CURRENT).targets
+        for target in load(TARGETS).targets
         if isinstance(target, GreenhouseTarget | LeverTarget | AshbyTarget)
-    }
+    ]
 
-    assert len(candidates) == len(set(candidates))
-    assert not current & set(candidates)
+    assert len(boards) == len(set(boards))
 
 
-def test_candidate_company_names_are_unique_and_not_source_labels() -> None:
-    names = [str(target.company_name) for target in load(CANDIDATES).targets]
+def test_panel_company_names_are_unique_and_not_source_labels() -> None:
+    targets = load(TARGETS).targets
+    names = [str(target.company_name).lower() for target in targets if target.company_name]
+    panel = [str(target.company_name) for target in targets if target.cohort == PANEL]
 
-    assert len(names) == len({name.lower() for name in names})
-    for name in names:
+    assert len(names) == len(set(names))
+    for name in panel:
         assert not name.lower().endswith((" greenhouse", " lever", " ashby")), name

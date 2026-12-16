@@ -1,9 +1,9 @@
 # 50-board dry run for census cohort 2026-12-panel (build plan, Milestone 2 operations).
 # Used only through collect.yml's targets_file dispatch input: the current targets from
-# config/extractors.yaml (copied verbatim below) plus 50 boards from
-# config/census/2026-12-panel-candidates.yaml, picked by posting volume (the three largest, then
-# every ~3.5th board in volume order) so run time extrapolates by postings. Not the live
-# target list: enabling the cohort is a separate change to config/extractors.yaml.
+# config/extractors.yaml as of 2026-12-16 (copied verbatim below) plus 50 cohort boards picked
+# by posting volume (the three largest, then every ~3.5th board in volume order) so run time
+# extrapolates by postings. Kept as the record of collect run #72; the cohort itself was
+# enabled in config/extractors.yaml the same day.
 targets:
 
   - name: palantir-lever

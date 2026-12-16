@@ -10,7 +10,7 @@ on:
       targets_file:
         description: "Candidate targets YAML (shaped like config/extractors.yaml)"
         required: true
-        default: config/census/2026-12-panel-candidates.yaml
+        default: config/census/candidates.yaml
   push:
     branches: ["claude/**"]
     paths:
@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      TARGETS_FILE: ${{ github.event.inputs.targets_file || 'config/census/2026-12-panel-candidates.yaml' }}
+      TARGETS_FILE: ${{ github.event.inputs.targets_file || 'config/census/candidates.yaml' }}
     steps:
       - uses: actions/checkout@v4
       - name: Find the targets file
