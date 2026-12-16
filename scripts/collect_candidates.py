@@ -98,7 +98,12 @@ def configured_local_summary(
 
 
 _LOCAL_TARGET_DROPPED = {"discovered_references", "observations", "queries", "error"}
-_LOCAL_NAME_LISTS = {"disabled_targets", "budget_skipped_targets", "local_targets"}
+_LOCAL_NAME_LISTS = {
+    "disabled_targets",
+    "probed_targets",
+    "budget_skipped_targets",
+    "local_targets",
+}
 
 
 def redacted_local_summary(
@@ -128,6 +133,7 @@ def redacted_local_summary(
         elif key == "board_states" and isinstance(value, dict):
             # The run already names targets by log name here; mapping again keeps it so.
             counts, named = value.get("counts"), value.get("targets")
+            revived = value.get("revived")
             redacted[key] = {
                 "counts": dict(counts) if isinstance(counts, dict) else {},
                 "targets": {
@@ -135,6 +141,9 @@ def redacted_local_summary(
                     for state, names in (named.items() if isinstance(named, dict) else [])
                     if isinstance(names, list)
                 },
+                "revived": [
+                    log_name(str(name)) for name in (revived if isinstance(revived, list) else [])
+                ],
             }
         elif isinstance(value, dict):
             redacted[key] = {k: v for k, v in value.items() if not isinstance(v, (dict, list))}

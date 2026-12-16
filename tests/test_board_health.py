@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 import httpx
@@ -48,8 +48,11 @@ class Board:
         return httpx.Response(200, json=lever_job("job-1"))
 
 
-def runner_for(tmp_path: Path, added_on: str = "2026-10-21") -> CandidateCollectionRunner:
+def runner_for(
+    tmp_path: Path, added_on: str = "2026-10-21", dead_since: str | None = None
+) -> CandidateCollectionRunner:
     """Build a one-target runner whose Gold output lands in tmp_path."""
+    confirmed = {"dead_since": dead_since} if dead_since is not None else {}
     targets = ExtractorTargetsConfig.model_validate(
         {
             "targets": [
@@ -59,6 +62,7 @@ def runner_for(tmp_path: Path, added_on: str = "2026-10-21") -> CandidateCollect
                     "name": "example-lever",
                     "source": "lever",
                     "site": "example",
+                    **confirmed,
                 }
             ]
         }
@@ -71,7 +75,15 @@ def runner_for(tmp_path: Path, added_on: str = "2026-10-21") -> CandidateCollect
     return CandidateCollectionRunner(registry, gold_storage=GoldStorage(tmp_path / "gold"))
 
 
-def run_once(runner: CandidateCollectionRunner, board: Board, run_id: str) -> dict[str, object]:
+def run_once(
+    runner: CandidateCollectionRunner,
+    board: Board,
+    run_id: str,
+    run_date: date | None = None,
+) -> dict[str, object]:
+    """Run once over ``board``; ``run_date`` set fixes the run's date (else today, UTC)."""
+    if run_date is not None:
+        runner.now = lambda: datetime.combine(run_date, time(10, 17), tzinfo=UTC)
     result = runner.run(
         query_names=["data"],
         client=httpx.Client(transport=httpx.MockTransport(board.handler)),
@@ -88,18 +100,18 @@ def health(tmp_path: Path) -> dict[str, dict[str, object]]:
     return payload
 
 
-def test_board_disabled_after_three_404s(tmp_path: Path) -> None:
+def test_board_skipped_after_three_404s_until_its_probe_day(tmp_path: Path) -> None:
     board = Board()
     runner = runner_for(tmp_path)
+    start = date(2026, 12, 1)
 
-    first = run_once(runner, board, "run-1")
+    first = run_once(runner, board, "run-1", start)
     assert first["targets_failed"] == 1
     assert first["targets"][0]["not_found"] is True  # type: ignore[index]
-    today = datetime.now(UTC).date().isoformat()
     assert health(tmp_path)["example-lever"] == {
         "added_on": "2026-10-21",
-        "first_attempt_on": today,
-        "last_attempt_on": today,
+        "first_attempt_on": "2026-12-01",
+        "last_attempt_on": "2026-12-01",
         "last_success_on": None,
         "last_nonempty_on": None,
         "consecutive_failed_or_empty": 1,
@@ -109,23 +121,24 @@ def test_board_disabled_after_three_404s(tmp_path: Path) -> None:
 
     # A success before the third 404 ends the streak.
     board.dead = False
-    run_once(runner, board, "run-2")
+    run_once(runner, board, "run-2", start + timedelta(days=1))
     assert health(tmp_path)["example-lever"]["consecutive_404s"] == 0
     assert health(tmp_path)["example-lever"]["last_status"] == "ok"
 
     board.dead = True
-    run_once(runner, board, "run-3")
-    run_once(runner, board, "run-4")
-    third = run_once(runner, board, "run-5")
+    run_once(runner, board, "run-3", start + timedelta(days=2))
+    run_once(runner, board, "run-4", start + timedelta(days=3))
+    third = run_once(runner, board, "run-5", start + timedelta(days=4))
     entry = health(tmp_path)["example-lever"]
     assert entry["consecutive_404s"] == 3
     assert third["board_states"]["targets"]["dead_candidate"] == ["example-lever"]  # type: ignore[index]
-    assert third["disabled_targets"] == ["example-lever"]
     assert third["targets_failed"] == 1  # the third 404 run itself still failed
+    assert third["disabled_targets"] == []  # it was asked, not skipped
+    assert third["probed_targets"] == []  # not probe-only before this run
 
-    # The fourth run skips the board: no request, not a failure, not in the failure rate.
+    # The next run skips the board: no request, not a failure, not in the failure rate.
     requests_before = board.requests
-    fourth = run_once(runner, board, "run-6")
+    fourth = run_once(runner, board, "run-6", start + timedelta(days=5))
     assert board.requests == requests_before
     assert fourth["targets"][0]["outcome"] == "skipped: disabled"  # type: ignore[index]
     assert fourth["targets_attempted"] == 0
@@ -133,20 +146,33 @@ def test_board_disabled_after_three_404s(tmp_path: Path) -> None:
     assert fourth["targets_skipped_disabled"] == 1
     assert fourth["extraction_failure_rate"] == 0.0
     assert fourth["disabled_targets"] == ["example-lever"]
+    assert fourth["probed_targets"] == []
     assert health(tmp_path)["example-lever"]["consecutive_404s"] == 3
+    assert health(tmp_path)["example-lever"]["last_attempt_on"] == "2026-12-05"
 
-    # Re-adding the board with a new added_on clears the record and collects it again.
+    # Seven days after the last attempt the board is probed again.
+    probe = run_once(runner, board, "run-7", start + timedelta(days=11))
+    assert board.requests > requests_before
+    assert probe["probed_targets"] == ["example-lever"]
+    assert probe["targets"][0]["outcome"] == "failed"  # type: ignore[index]
+    assert health(tmp_path)["example-lever"]["consecutive_404s"] == 4
+
+    # Re-adding the board with a new added_on clears the record and collects it at once.
     board.dead = False
-    readded = run_once(runner_for(tmp_path, added_on="2026-12-01"), board, "run-7")
+    requests_before = board.requests
+    readded = run_once(
+        runner_for(tmp_path, added_on="2026-12-01"), board, "run-8", start + timedelta(days=12)
+    )
     assert board.requests > requests_before
     assert readded["targets"][0]["outcome"] == "succeeded"  # type: ignore[index]
     assert readded["disabled_targets"] == []
+    assert readded["probed_targets"] == []
     assert health(tmp_path)["example-lever"] == {
         "added_on": "2026-12-01",
-        "first_attempt_on": today,
-        "last_attempt_on": today,
-        "last_success_on": today,
-        "last_nonempty_on": today,
+        "first_attempt_on": "2026-12-13",
+        "last_attempt_on": "2026-12-13",
+        "last_success_on": "2026-12-13",
+        "last_nonempty_on": "2026-12-13",
         "consecutive_failed_or_empty": 0,
         "consecutive_404s": 0,
         "last_status": "ok",
@@ -427,7 +453,7 @@ def test_three_failed_runs_make_a_board_stale(tmp_path: Path) -> None:
     assert entry.last_attempt_on == day(2).isoformat()
     assert entry.last_success_on is None
     assert state(health, 2) == "stale"
-    assert not health.is_disabled("example-lever", ADDED_ON)  # errors are not 404s
+    assert not health.probe_only("example-lever", ADDED_ON, None)  # errors are not 404s
 
 
 def test_three_empty_runs_make_a_board_stale(tmp_path: Path) -> None:
@@ -450,7 +476,7 @@ def test_a_skipped_run_neither_extends_nor_resets_a_streak(tmp_path: Path) -> No
     before = health.entries["example-lever"]
     snapshot = BoardHealthEntry(**vars(before))
     # A skipped run (budget, throttle stop, disabled) only checks the board, records nothing.
-    assert not health.is_disabled("example-lever", ADDED_ON)
+    assert not health.probe_only("example-lever", ADDED_ON, None)
     assert health.entries["example-lever"] == snapshot
     assert state(health, 2) == "ok"
     entry = fail(health, 3)
@@ -486,7 +512,8 @@ def test_fourteen_days_without_success_make_a_dead_candidate(tmp_path: Path) -> 
     assert state(health, 14) == "dead_candidate"
     fail(health, 14)
     assert state(health, 14) == "dead_candidate"
-    assert not health.is_disabled("example-lever", ADDED_ON)  # still collected every run
+    # Not a 404 streak and not confirmed: still collected in full on every run.
+    assert not health.probe_only("example-lever", ADDED_ON, None)
 
     # A board that never succeeded counts from its first attempt.
     never = BoardHealth(GoldStorage(tmp_path / "other"), settings=SETTINGS)
@@ -500,13 +527,15 @@ def test_three_404_runs_make_a_dead_candidate(tmp_path: Path) -> None:
     fail(health, 0, not_found=True)
     fail(health, 1, not_found=True)
     assert state(health, 1) == "ok"
-    assert not health.is_disabled("example-lever", ADDED_ON)
+    assert not health.probe_only("example-lever", ADDED_ON, None)
     entry = fail(health, 2, not_found=True)
     assert entry.consecutive_404s == 3
     assert state(health, 2) == "dead_candidate"
-    # Until weekly probing (Task 2), a 404 dead candidate is skipped as before.
-    assert health.is_disabled("example-lever", ADDED_ON)
-    assert health.disabled_targets(["example-lever", "unknown"]) == ["example-lever"]
+    # A 404 dead candidate is probe-only: asked again probe_every_days after its last attempt.
+    assert health.probe_only("example-lever", ADDED_ON, None)
+    assert not health.probe_due("example-lever", day(8))
+    assert health.probe_due("example-lever", day(9))
+    assert health.probe_due("never-attempted", day(2))
 
     # Another failure in between ends the 404 streak.
     other = BoardHealth(GoldStorage(tmp_path / "other"), settings=SETTINGS)
@@ -528,7 +557,7 @@ def test_success_with_postings_returns_to_ok(tmp_path: Path) -> None:
     assert entry.consecutive_failed_or_empty == 0
     assert entry.last_success_on == entry.last_nonempty_on == day(3).isoformat()
     assert state(health, 3) == "ok"
-    assert not health.is_disabled("example-lever", ADDED_ON)
+    assert not health.probe_only("example-lever", ADDED_ON, None)
 
     for offset in range(4, 11):
         answer(health, offset, 0)
@@ -556,15 +585,18 @@ def test_dead_since_makes_a_board_dead_until_it_revives(tmp_path: Path) -> None:
     assert is_revived(entry, dead_since)
     assert state(health, 6, dead_since) == "ok"
     assert evaluate(entry, SETTINGS, day(6), None) == "ok"
+    # Probe-only while dead; a revived board is collected in full again.
+    assert not health.probe_only("example-lever", ADDED_ON, dead_since)
+    assert health.probe_only("never-run", ADDED_ON, dead_since)
 
 
 def test_readded_board_starts_fresh(tmp_path: Path) -> None:
     health = board_health(tmp_path)
     for offset in range(3):
         fail(health, offset, not_found=True)
-    assert health.is_disabled("example-lever", ADDED_ON)
+    assert health.probe_only("example-lever", ADDED_ON, None)
     readded = date(2026, 12, 10)
-    assert not health.is_disabled("example-lever", readded)
+    assert not health.probe_only("example-lever", readded, None)
     assert health.entries["example-lever"] == BoardHealthEntry(added_on=readded.isoformat())
     assert state(health, 3) == "ok"
     entry = health.record("example-lever", "ok", readded, day(10), references_found=1)
@@ -590,7 +622,8 @@ def test_old_board_health_file_loads_and_migrates(tmp_path: Path) -> None:
     assert old.consecutive_404s == 3
     assert old.first_attempt_on is None
     assert old.consecutive_failed_or_empty == 0
-    assert health.is_disabled("example-lever", ADDED_ON)  # still skipped, as before
+    assert health.probe_only("example-lever", ADDED_ON, None)  # no last attempt: probe due
+    assert health.probe_due("example-lever", day(3))
     assert health.state("example-lever", day(3), None) == "dead_candidate"
     assert health.state("example-ashby", day(3), None) == "ok"
 
@@ -722,8 +755,271 @@ def test_run_summary_lists_board_states(tmp_path: Path) -> None:
             "dead_candidate": [label],
             "dead": ["example-gone"],
         },
+        "revived": [],
     }
+    # The confirmed dead board had no record, so its first probe was due at once.
+    assert summary["probed_targets"] == ["example-gone"]
     assert list(summary["board_states"]["counts"]) == list(BOARD_STATES)  # type: ignore[index]
     assert secret_name not in json.dumps(summary["board_states"])
     archived = gold.load("collection/runs/states-run")
     assert archived["board_states"] == summary["board_states"]
+
+
+# --- Weekly probe and automatic revival ------------------------------------------------------
+
+PROBE_START = date(2026, 12, 1)
+CONFIRMED_DEAD = "2026-11-20"
+
+
+def probe_day(offset: int) -> date:
+    """Return the run date ``offset`` days after PROBE_START."""
+    return PROBE_START + timedelta(days=offset)
+
+
+def events(lines: list[dict[str, object]], name: str) -> list[dict[str, object]]:
+    """Return the serialized log records of one event."""
+    return [line for line in lines if line["extra"].get("event") == name]  # type: ignore[attr-defined]
+
+
+def capture_logs() -> tuple[list[dict[str, object]], int]:
+    """Start collecting log records as dicts; return the list and the sink id."""
+    from loguru import logger
+
+    records: list[dict[str, object]] = []
+
+    def sink(message: object) -> None:
+        record = message.record  # type: ignore[attr-defined]
+        records.append(
+            {
+                "level": record["level"].name,
+                "message": record["message"],
+                "extra": dict(record["extra"]),
+            }
+        )
+
+    return records, logger.add(sink, level="DEBUG")
+
+
+def test_unconfirmed_dead_candidate_is_still_collected_in_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.test_census_collection import (
+        MARKET_QUERIES,
+        WorkdayBoards,
+        watch_registry,
+        workday_target,
+    )
+
+    registry = watch_registry(
+        tmp_path, [workday_target("example-workday", "examplequiet")], [], monkeypatch
+    )
+    gold = GoldStorage(tmp_path / "gold")
+    gold.save(
+        "collection/board_health",
+        {
+            # Failing (not 404) for 14 days: a dead candidate, but not confirmed.
+            "example-workday": {
+                "added_on": COHORT_FIELDS["added_on"],
+                "first_attempt_on": probe_day(-30).isoformat(),
+                "last_attempt_on": probe_day(-1).isoformat(),
+                "last_success_on": probe_day(-14).isoformat(),
+                "last_nonempty_on": probe_day(-14).isoformat(),
+                "consecutive_failed_or_empty": 6,
+                "consecutive_404s": 0,
+                "last_status": "error",
+            }
+        },
+    )
+    checker = BoardHealth(gold, settings=registry.config.collection.board_status)
+    added_on = registry.target("example-workday").added_on
+    assert checker.state("example-workday", probe_day(0), None) == "dead_candidate"
+    assert not checker.probe_only("example-workday", added_on, None)
+
+    boards = WorkdayBoards({MARKET_QUERIES[0]: ["R-1"]})
+    runner = CandidateCollectionRunner(registry, gold_storage=gold)
+    runner.now = lambda: datetime.combine(probe_day(0), time(10, 17), tzinfo=UTC)
+    summary = runner.run(
+        client=httpx.Client(transport=httpx.MockTransport(boards.handler)), run_id="candidate"
+    ).summary()
+
+    # Every market query: a full collection, not a probe.
+    assert boards.searches["examplequiet"] == MARKET_QUERIES
+    target = summary["targets"][0]  # type: ignore[index]
+    assert target["outcome"] == "succeeded"
+    assert target["full_scope"] is True
+    assert summary["probed_targets"] == []
+    assert summary["disabled_targets"] == []
+    assert summary["board_states"]["targets"]["ok"] == ["example-workday"]  # type: ignore[index]
+    # Back to ok from a dead candidate: listed as revived for this run.
+    assert summary["board_states"]["revived"] == ["example-workday"]  # type: ignore[index]
+
+
+def test_confirmed_dead_board_is_probed_only_on_probe_days(tmp_path: Path) -> None:
+    board = Board()
+    runner = runner_for(tmp_path, dead_since=CONFIRMED_DEAD)
+
+    first = run_once(runner, board, "probe-0", probe_day(0))
+    assert board.requests > 0
+    assert first["probed_targets"] == ["example-lever"]
+    assert first["disabled_targets"] == []
+    assert first["targets"][0]["outcome"] == "failed"  # type: ignore[index]
+    assert first["targets"][0]["full_scope"] is True  # a census probe is its normal listing  # type: ignore[index]
+    assert first["board_states"]["targets"]["dead"] == ["example-lever"]  # type: ignore[index]
+
+    for offset in range(1, 7):
+        requests = board.requests
+        skipped = run_once(runner, board, f"probe-{offset}", probe_day(offset))
+        assert board.requests == requests
+        assert skipped["targets"][0]["outcome"] == "skipped: disabled"  # type: ignore[index]
+        assert skipped["disabled_targets"] == ["example-lever"]
+        assert skipped["probed_targets"] == []
+        assert skipped["targets_failed"] == 0
+        assert skipped["board_states"]["targets"]["dead"] == ["example-lever"]  # type: ignore[index]
+    assert health(tmp_path)["example-lever"]["last_attempt_on"] == probe_day(0).isoformat()
+
+    requests = board.requests
+    seventh = run_once(runner, board, "probe-7", probe_day(7))
+    assert board.requests > requests
+    assert seventh["probed_targets"] == ["example-lever"]
+    assert seventh["disabled_targets"] == []
+    assert health(tmp_path)["example-lever"]["last_attempt_on"] == probe_day(7).isoformat()
+
+
+def test_404_candidate_is_probed_weekly(tmp_path: Path) -> None:
+    board = Board()
+    runner = runner_for(tmp_path)
+    for offset in range(3):
+        attempted = run_once(runner, board, f"404-{offset}", probe_day(offset))
+        assert attempted["targets"][0]["outcome"] == "failed"  # type: ignore[index]
+        assert attempted["probed_targets"] == []
+    assert health(tmp_path)["example-lever"]["consecutive_404s"] == 3
+
+    probes = []
+    for offset in range(3, 17):
+        summary = run_once(runner, board, f"404-{offset}", probe_day(offset))
+        outcome = summary["targets"][0]["outcome"]  # type: ignore[index]
+        if summary["probed_targets"] == ["example-lever"]:
+            assert outcome == "failed"
+            probes.append(offset)
+        else:
+            assert outcome == "skipped: disabled"
+            assert summary["disabled_targets"] == ["example-lever"]
+        assert summary["board_states"]["targets"]["dead_candidate"] == ["example-lever"]  # type: ignore[index]
+    # Last attempt on day 2, so probes on days 9 and 16.
+    assert probes == [9, 16]
+    assert health(tmp_path)["example-lever"]["consecutive_404s"] == 5
+
+
+def test_probe_with_postings_revives_the_board(tmp_path: Path) -> None:
+    board = Board()
+    runner = runner_for(tmp_path, dead_since=CONFIRMED_DEAD)
+    records, sink = capture_logs()
+    try:
+        run_once(runner, board, "revive-0", probe_day(0))
+        board.dead = False
+        revived = run_once(runner, board, "revive-7", probe_day(7))
+        after = run_once(runner, board, "revive-8", probe_day(8))
+    finally:
+        from loguru import logger
+
+        logger.remove(sink)
+
+    assert revived["probed_targets"] == ["example-lever"]
+    assert revived["targets"][0]["outcome"] == "succeeded"  # type: ignore[index]
+    assert revived["board_states"]["targets"]["ok"] == ["example-lever"]  # type: ignore[index]
+    assert revived["board_states"]["revived"] == ["example-lever"]  # type: ignore[index]
+    logged = events(records, "candidate_target_revived")
+    assert len(logged) == 1
+    assert logged[0]["level"] == "WARNING"
+    assert logged[0]["extra"]["target"] == "example-lever"  # type: ignore[index]
+    # Revived: collected in full again, and listed as revived while dead_since stays in YAML.
+    assert after["probed_targets"] == []
+    assert after["targets"][0]["outcome"] == "succeeded"  # type: ignore[index]
+    assert after["board_states"]["revived"] == ["example-lever"]  # type: ignore[index]
+    assert len(events(records, "candidate_target_revived")) == 1
+
+    # A 404 dead candidate revives the same way; without dead_since it is listed only once.
+    other = tmp_path / "candidate"
+    board = Board()
+    runner = runner_for(other)
+    for offset in range(3):
+        run_once(runner, board, f"candidate-{offset}", probe_day(offset))
+    board.dead = False
+    probe = run_once(runner, board, "candidate-9", probe_day(9))
+    assert probe["probed_targets"] == ["example-lever"]
+    assert probe["board_states"]["revived"] == ["example-lever"]  # type: ignore[index]
+    assert probe["board_states"]["targets"]["ok"] == ["example-lever"]  # type: ignore[index]
+    later = run_once(runner, board, "candidate-10", probe_day(10))
+    assert later["board_states"]["revived"] == []  # type: ignore[index]
+    assert later["probed_targets"] == []
+
+
+def test_watchlist_probe_is_named_only_by_hash(tmp_path: Path) -> None:
+    from utils.config import parse_watchlist, watchlist_label
+
+    secret_name, secret_board = "example-watch-co", "examplewatchboard"
+    registry = ExtractorRegistry(
+        targets=ExtractorTargetsConfig(),
+        watchlist=parse_watchlist(
+            {
+                "targets": [
+                    {
+                        "name": secret_name,
+                        "source": "lever",
+                        "site": secret_board,
+                        "dead_since": CONFIRMED_DEAD,
+                    }
+                ]
+            }
+        ),
+        bronze_storage=BronzeStorage(tmp_path / "bronze"),
+        checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+    )
+    runner = CandidateCollectionRunner(registry, gold_storage=GoldStorage(tmp_path / "gold"))
+    alive = {"value": False}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not alive["value"]:
+            return httpx.Response(404, json={"ok": False})
+        if request.url.path.endswith(f"/{secret_board}"):
+            return httpx.Response(200, json=[lever_job("job-1")])
+        return httpx.Response(200, json=lever_job("job-1"))
+
+    def run_on(offset: int) -> dict[str, object]:
+        runner.now = lambda: datetime.combine(probe_day(offset), time(10, 17), tzinfo=UTC)
+        summary = runner.run(
+            client=httpx.Client(transport=httpx.MockTransport(handler)), run_id=f"watch-{offset}"
+        ).summary()
+        assert isinstance(summary, dict)
+        return summary
+
+    label = watchlist_label(secret_name)
+    records, sink = capture_logs()
+    try:
+        probed = run_on(0)
+        skipped = run_on(1)
+        alive["value"] = True
+        revived = run_on(7)
+    finally:
+        from loguru import logger
+
+        logger.remove(sink)
+
+    assert probed["probed_targets"] == [label]
+    assert skipped["probed_targets"] == []
+    assert skipped["targets"][0]["outcome"] == "skipped: disabled"  # type: ignore[index]
+    assert revived["probed_targets"] == [label]
+    assert revived["board_states"]["revived"] == [label]  # type: ignore[index]
+    for summary in (probed, skipped, revived):
+        shown = json.dumps(
+            {key: summary[key] for key in ("probed_targets", "board_states")}
+        ).casefold()
+        assert secret_name not in shown
+        assert secret_board not in shown
+    log = json.dumps(records).casefold()
+    assert secret_name not in log
+    assert secret_board not in log
+    for event in ("candidate_target_skipped_disabled", "candidate_target_revived"):
+        logged = events(records, event)
+        assert logged, event
+        assert all(line["extra"]["target"] == label for line in logged)  # type: ignore[index]

@@ -9,15 +9,16 @@ the states ``ok``, ``stale``, ``suspicious``, ``dead_candidate`` and ``dead``
 (docs/design/2026-12-15-dead-board-rule.md).
 
 An attempt is a run that asked the board; skipped runs record nothing, so they neither extend
-nor reset a streak, while calendar days still count. A board whose search answers 404 on
-``dead_after_404_runs`` runs in a row is skipped by later runs (``skipped: disabled``, not a
-failure) until its configured ``added_on`` changes, which marks a re-added board and resets
-its entry.
+nor reset a streak, while calendar days still count. A *probe-only* board (confirmed ``dead``,
+or answering 404 on ``dead_after_404_runs`` runs in a row) is asked only when its weekly probe
+is due, ``probe_every_days`` after its last attempt; other runs skip it (``skipped:
+disabled``, not a failure). A probe that succeeds with postings revives the board. A changed
+``added_on`` marks a re-added board and resets its entry, so it is collected again at once.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import asdict, dataclass, fields
 from datetime import date
 from typing import Literal
@@ -122,10 +123,23 @@ class BoardHealth:
             entries[str(name)] = BoardHealthEntry(**values)
         return entries
 
-    def is_disabled(self, target_name: str, added_on: date | None) -> bool:
-        """Return whether later runs skip a target, first resetting it if it was re-added."""
+    def probe_only(self, target_name: str, added_on: date | None, dead_since: date | None) -> bool:
+        """Return whether a target is asked only by its weekly probe.
+
+        True for a confirmed dead board (not revived) and for a 404 dead candidate. A target
+        re-added with a new ``added_on`` is first reset, so it is collected again at once.
+        """
         entry = self._entry(target_name, added_on)
-        return entry.consecutive_404s >= self.settings.dead_after_404_runs
+        dead = dead_since is not None and not is_revived(entry, dead_since)
+        return dead or entry.consecutive_404s >= self.settings.dead_after_404_runs
+
+    def probe_due(self, target_name: str, run_date: date) -> bool:
+        """Return whether a probe-only target's weekly probe is due on ``run_date``."""
+        entry = self.entries.get(target_name)
+        last_attempt = _day(entry.last_attempt_on) if entry is not None else None
+        return (
+            last_attempt is None or (run_date - last_attempt).days >= self.settings.probe_every_days
+        )
 
     def record(
         self,
@@ -161,29 +175,32 @@ class BoardHealth:
         entry = self.entries.get(target_name) or BoardHealthEntry()
         return evaluate(entry, self.settings, run_date, dead_since)
 
-    def disabled_targets(self, target_names: list[str]) -> list[str]:
-        """Return the given targets that later runs skip, in the given order."""
-        threshold = self.settings.dead_after_404_runs
-        return [
-            name
-            for name in target_names
-            if (entry := self.entries.get(name)) is not None and entry.consecutive_404s >= threshold
-        ]
-
     def states_block(
         self,
         target_names: Iterable[str],
         run_date: date,
         dead_since_of: Callable[[str], date | None],
         log_name: Callable[[str], str],
-    ) -> dict[str, dict[str, object]]:
-        """Return counts and sorted log names per state for the given targets."""
+        revived: Collection[str] = (),
+    ) -> dict[str, object]:
+        """Return counts and sorted log names per state for the given targets.
+
+        ``revived`` lists the targets with a ``dead_since`` that a success with postings has
+        since revived (the YAML line is left for a person to tidy), plus the ``revived`` ones
+        given: targets that left a probe-only, dead or dead-candidate state in this run.
+        """
         names: dict[BoardState, list[str]] = {state: [] for state in BOARD_STATES}
+        back: list[str] = []
         for name in target_names:
-            names[self.state(name, run_date, dead_since_of(name))].append(log_name(name))
+            dead_since = dead_since_of(name)
+            names[self.state(name, run_date, dead_since)].append(log_name(name))
+            entry = self.entries.get(name)
+            if name in revived or (entry is not None and is_revived(entry, dead_since)):
+                back.append(log_name(name))
         return {
             "counts": {state: len(names[state]) for state in BOARD_STATES},
             "targets": {state: sorted(names[state]) for state in BOARD_STATES},
+            "revived": sorted(back),
         }
 
     def save(self) -> None:

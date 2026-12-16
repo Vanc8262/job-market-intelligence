@@ -19,10 +19,12 @@ per_target_limit:
 # stale: stale_after_runs straight attempts that failed or found 0 postings.
 # suspicious: the board answered, but with 0 postings, for suspicious_zero_days days.
 # dead candidate: dead_after_days days since the last successful collect, or
-# dead_after_404_runs straight HTTP 404 runs (for now such a board is skipped until its
-# added_on in extractors.yaml changes). dead: a person set dead_since (and an optional
-# dead_reason) on the target. probe_every_days: days between probes of confirmed dead boards
-# and 404 dead candidates.
+# dead_after_404_runs straight HTTP 404 runs. dead: a person set dead_since (and an optional
+# dead_reason) on the target. A dead board or a 404 dead candidate is probed: asked once
+# probe_every_days days after its last attempt (census boards with their listing, queried
+# boards with their first query only), after the other market targets, and skipped
+# (skipped: disabled) in between. A probe with postings revives it; a changed added_on
+# collects it again at once.
 board_status:
   stale_after_runs: 3
   dead_after_days: 14

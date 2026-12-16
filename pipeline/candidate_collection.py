@@ -177,8 +177,13 @@ class CandidateTargetOutcome:
 
     @property
     def board_status(self) -> BoardStatus:
-        """Return the board-health status this attempt records."""
-        if self.succeeded:
+        """Return the board-health status this attempt records.
+
+        A success the watchlist budget cut before any reference was found counts as a failed
+        attempt: the board never really answered, so it is neither an empty answer nor a
+        successful collect.
+        """
+        if self.succeeded and not (self.budget_stop and self.references_discovered == 0):
             return "ok"
         return "not_found" if self.not_found else "error"
 
@@ -279,11 +284,14 @@ class CandidateCollectionResult:
     query_names: list[str]
     outcomes: list[CandidateTargetOutcome]
     output_paths: dict[str, Path] = field(default_factory=dict)
-    # Targets board health holds disabled after this run (skipped now or disabled by it).
+    # Probe-only targets this run skipped because their weekly probe was not due.
     disabled_targets: list[str] = field(default_factory=list)
-    # Board state of every target of this run: counts per state and the targets' log names
-    # (watchlist-only targets as ``watchlist#<hash>``), see ``BoardHealth.states_block``.
-    board_states: dict[str, dict[str, object]] = field(default_factory=dict)
+    # Log names of the probe-only targets this run asked (their weekly probe).
+    probed_targets: list[str] = field(default_factory=list)
+    # Board state of every target of this run: counts per state, the targets' log names
+    # (watchlist-only targets as ``watchlist#<hash>``) and the revived ones, see
+    # ``BoardHealth.states_block``.
+    board_states: dict[str, object] = field(default_factory=dict)
     # Log names of local targets this run left to the laptop run (never attempted here).
     local_targets: list[str] = field(default_factory=list)
     # Requests per minute the local run used for every extractor; None outside local mode.
@@ -442,6 +450,7 @@ class CandidateCollectionResult:
             "targets_failed": self.targets_failed,
             "targets_skipped_disabled": self.targets_skipped_disabled,
             "disabled_targets": self.disabled_targets,
+            "probed_targets": self.probed_targets,
             "board_states": self.board_states,
             "budget_skipped_targets": self.budget_skipped_targets,
             "local_targets": self.local_targets,
@@ -473,11 +482,13 @@ class CandidateCollectionRunner:
         gold_storage: GoldStorage | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         """Initialize shared configuration, extractors, and operational storage.
 
         ``clock`` (seconds) times the watchlist run and target budgets. ``sleep`` (seconds)
-        waits out the local run's cool-down after a throttled target.
+        waits out the local run's cool-down after a throttled target. ``now`` gives the run's
+        start and finish times; the start's date is the run date board health records.
         """
         self.registry = registry or ExtractorRegistry()
         self.config: Config = self.registry.config
@@ -485,6 +496,7 @@ class CandidateCollectionRunner:
         self.gold_storage = gold_storage or GoldStorage(self.config.settings.paths.gold_dir)
         self.clock = clock
         self.sleep = sleep
+        self.now = now
 
     def run(
         self,
@@ -502,7 +514,8 @@ class CandidateCollectionRunner:
         only by the local run; otherwise they are left out and listed under ``local_targets``.
         """
         active_run_id = run_id or uuid4().hex
-        started_at = datetime.now(UTC)
+        started_at = self.now()
+        run_date = started_at.date()
         run_started = self.clock()
         queries = self._selected_queries(query_names)
         full_scope = {query.name for query in queries} == {
@@ -517,7 +530,13 @@ class CandidateCollectionRunner:
                 self.registry.log_name(name) for name in selected if self.registry.is_local(name)
             )
             selected = [name for name in selected if not self.registry.is_local(name)]
-        targets = self._ordered_targets(selected, started_at.date())
+        health = BoardHealth(
+            self.gold_storage,
+            settings=self.profile.board_status,
+            key=LOCAL_BOARD_HEALTH_KEY if local else BOARD_HEALTH_KEY,
+        )
+        probe_only = {name for name in selected if self._probe_only(health, name)}
+        targets = self._probes_after_market(self._ordered_targets(selected, run_date), probe_only)
         request_rate = self.profile.local_collection.rate_limit_per_minute if local else None
         cooldown_minutes = (
             self.profile.local_collection.throttle_cooldown_minutes if local else None
@@ -539,16 +558,15 @@ class CandidateCollectionRunner:
             queries=len(queries),
         )
 
-        health = BoardHealth(
-            self.gold_storage,
-            settings=self.profile.board_status,
-            key=LOCAL_BOARD_HEALTH_KEY if local else BOARD_HEALTH_KEY,
-        )
         outcomes: list[CandidateTargetOutcome] = []
+        probed: list[str] = []
+        revived: set[str] = set()
         for index, target in enumerate(targets):
             added_on = self.registry.target(target).added_on
+            dead_since = self.registry.target(target).dead_since
             watchlist_only = self.registry.is_watchlist_only(target)
-            if health.is_disabled(target, added_on):
+            probe = target in probe_only
+            if probe and not health.probe_due(target, run_date):
                 outcomes.append(
                     replace(
                         self._disabled_outcome(target, active_run_id),
@@ -565,6 +583,7 @@ class CandidateCollectionRunner:
                 )
                 continue
             target_limit = census_limit if self._is_census(target) else queried_limit
+            before = health.state(target, run_date, dead_since)
             outcome = self._collect_target(
                 target,
                 queries,
@@ -575,37 +594,54 @@ class CandidateCollectionRunner:
                 run_started=run_started if watchlist_only else None,
                 clock_limits=not local,
                 request_rate=request_rate,
+                probe=probe,
             )
             outcome = replace(outcome, watchlist_only=watchlist_only)
             # A budget-skipped outcome had every search cut before it was sent: the board was
             # never asked, so board health records nothing.
             if not outcome.budget_skipped:
+                if probe:
+                    probed.append(self.registry.log_name(target))
                 entry = health.record(
                     target,
                     outcome.board_status,
                     added_on,
-                    started_at.date(),
+                    run_date,
                     references_found=outcome.references_discovered,
                 )
                 if (
                     outcome.board_status == "not_found"
-                    and entry.consecutive_404s >= self.profile.board_status.dead_after_404_runs
+                    and entry.consecutive_404s == self.profile.board_status.dead_after_404_runs
                 ):
                     log_event(
                         "WARNING",
-                        "Target {target} disabled after {count} runs answering 404",
+                        "Target {target} is a dead candidate after {count} runs answering 404; "
+                        "probed weekly from now on",
                         component="candidate_collection",
                         event="candidate_target_disabled",
                         run_id=active_run_id,
                         target=self.registry.log_name(target),
                         count=entry.consecutive_404s,
                     )
+                if (probe or before in ("dead", "dead_candidate")) and health.state(
+                    target, run_date, dead_since
+                ) == "ok":
+                    revived.add(target)
+                    log_event(
+                        "WARNING",
+                        "Target {target} revived: back to ok from {previous_state}",
+                        component="candidate_collection",
+                        event="candidate_target_revived",
+                        run_id=active_run_id,
+                        target=self.registry.log_name(target),
+                        previous_state=before,
+                    )
             outcomes.append(outcome)
             if (
                 cooldown_minutes
                 and outcome.budget_stop == _throttle_reason(self.profile.watchlist_budget)
                 and any(
-                    not health.is_disabled(name, self.registry.target(name).added_on)
+                    name not in probe_only or health.probe_due(name, run_date)
                     for name in targets[index + 1 :]
                 )
             ):
@@ -627,17 +663,19 @@ class CandidateCollectionRunner:
             run_id=active_run_id,
             profile_name=self.profile.profile_name,
             started_at=started_at,
-            finished_at=datetime.now(UTC),
+            finished_at=self.now(),
             per_target_limit=limit,
             per_target_limits={"census": census_limit, "queried": queried_limit},
             query_names=[query.name for query in queries],
             outcomes=outcomes,
-            disabled_targets=health.disabled_targets(targets),
+            disabled_targets=[outcome.target_name for outcome in outcomes if outcome.disabled],
+            probed_targets=probed,
             board_states=health.states_block(
                 targets,
-                started_at.date(),
+                run_date,
                 lambda name: self.registry.target(name).dead_since,
                 self.registry.log_name,
+                revived=revived,
             ),
             local_targets=local_targets,
             mode="local" if local else "market",
@@ -673,11 +711,30 @@ class CandidateCollectionRunner:
         )
         return result
 
+    def _probe_only(self, health: BoardHealth, target_name: str) -> bool:
+        """Return whether a target is asked only by its weekly probe (see ``BoardHealth``)."""
+        target = self.registry.target(target_name)
+        return health.probe_only(target_name, target.added_on, target.dead_since)
+
+    def _probes_after_market(self, targets: list[str], probe_only: set[str]) -> list[str]:
+        """Move probe-only market targets after the other market targets, keeping each order.
+
+        They still run before every watchlist-only target, so the watchlist budget never cuts
+        them; probe-only watchlist targets keep their place in the watchlist groups.
+        """
+        market = [name for name in targets if not self.registry.is_watchlist_only(name)]
+        watchlist = [name for name in targets if self.registry.is_watchlist_only(name)]
+        return (
+            [name for name in market if name not in probe_only]
+            + [name for name in market if name in probe_only]
+            + watchlist
+        )
+
     def _disabled_outcome(self, target_name: str, run_id: str) -> CandidateTargetOutcome:
         target = self.registry.target(target_name)
         log_event(
             "WARNING",
-            "Skipping disabled target {target} (its board answered 404 on consecutive runs)",
+            "Skipping target {target}: waiting for its weekly probe (dead or answering 404)",
             component="candidate_collection",
             event="candidate_target_skipped_disabled",
             source=target.source,
@@ -783,8 +840,13 @@ class CandidateCollectionRunner:
         run_started: float | None = None,
         clock_limits: bool = True,
         request_rate: int | None = None,
+        probe: bool = False,
     ) -> CandidateTargetOutcome:
-        """Search and fetch one target; ``run_started`` set applies the watchlist budget."""
+        """Search and fetch one target; ``run_started`` set applies the watchlist budget.
+
+        A ``probe`` of a queried target sends only the first query the target would run and
+        is never full scope; a census probe is the board's normal listing.
+        """
         extractor = None
         budget: _WatchlistBudget | None = None
         query_outcomes: list[CandidateQueryOutcome] = []
@@ -796,6 +858,9 @@ class CandidateCollectionRunner:
         census = self._is_census(target_name)
         mode = "census" if census else "queried"
         capped = False
+        run_full_scope = full_scope
+        if probe and not census:
+            full_scope = False
         try:
             extractor = self.registry.create(
                 target_name, client=client, request_rate_per_minute=request_rate
@@ -898,7 +963,9 @@ class CandidateCollectionRunner:
                 if not query.targets
                 or target_name.casefold() in {name.casefold() for name in query.targets}
             ]
-            applicable.extend(self._watchlist_queries(target_name, full_scope=full_scope))
+            applicable.extend(self._watchlist_queries(target_name, full_scope=run_full_scope))
+            if probe:
+                applicable = applicable[:1]
             rate_limit = self.config.settings.scraping.rate_limited_search_limit
             rate_limited_streak = 0
             rate_limited: str | None = None
