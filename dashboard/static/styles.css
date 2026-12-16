@@ -196,3 +196,47 @@ tbody tr:last-child td { border-bottom: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* Part E: posting labels view (Pipeline operations > Labels). */
+.labels-grid { grid-template-columns: minmax(0, 1fr); }
+.labels-scorecard { display: grid; gap: 18px; }
+.labels-progress { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 12px; }
+.labels-progress strong { font-size: 1.3rem; }
+.labels-progress span { color: var(--muted); font-size: 0.72rem; }
+.labels-bar { flex-basis: 100%; height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+.labels-bar-fill { display: block; height: 100%; background: var(--green); }
+.labels-strata { margin-top: 14px; max-height: 260px; overflow: auto; }
+.label-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+.label-posting h3 { margin: 0 0 6px; font-size: 1.05rem; line-height: 1.3; }
+.label-posting a { color: var(--green); }
+.label-company { margin: 0 0 4px; font-size: 0.8rem; font-weight: 650; }
+.label-excerpt { margin: 12px 0 0; padding: 12px 14px; max-height: 320px; overflow: auto; border-left: 3px solid var(--line); background: #f8f9fa; font-size: 0.74rem; line-height: 1.55; color: #3b434a; white-space: pre-wrap; overflow-wrap: anywhere; }
+.label-form { display: grid; gap: 12px; }
+.label-question { margin: 0; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 4px; min-width: 0; }
+.label-question legend { padding: 0 6px; font-size: 0.74rem; font-weight: 750; }
+.label-model { display: flex; gap: 8px; align-items: baseline; margin-bottom: 8px; font-size: 0.7rem; }
+.label-model span { color: var(--muted); }
+.label-model strong { padding: 2px 7px; border-radius: 999px; background: var(--soft); }
+.choices { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.choice { display: inline-flex; align-items: center; gap: 6px; font-size: 0.74rem; cursor: pointer; }
+.skill-check small { color: var(--muted); font-size: 0.62rem; }
+.label-skills { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 8px; }
+.label-detail { margin-top: 8px; }
+.label-detail[hidden] { display: none; }
+.label-form select, .label-form input[type="text"] { width: 100%; min-height: 32px; padding: 0 8px; border: 1px solid #cfd5d9; border-radius: 4px; background: #fff; font: inherit; font-size: 0.74rem; }
+.label-text { display: grid; gap: 4px; font-size: 0.7rem; color: var(--muted); }
+.labels-actions { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+.labels-primary, .labels-secondary { min-height: 34px; padding: 0 14px; border-radius: 4px; font: inherit; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
+.labels-primary { border: 1px solid var(--green); background: var(--green); color: #fff; }
+.labels-secondary { border: 1px solid #cfd5d9; background: #fff; color: var(--ink); }
+.labels-primary:disabled, .labels-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+.labels-notice { padding: 8px 10px; border-radius: 4px; background: var(--green-soft); color: #09664f; font-size: 0.72rem; }
+.labels-notice.error { background: #f7e9e9; color: var(--red); }
+.labels-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 8px; }
+@media (max-width: 900px) {
+  .label-layout, .labels-kpis { grid-template-columns: 1fr; }
+}
+.labels-mode .intel-table { min-width: 0; }
+.labels-mode .intel-table td { height: 38px; }
+.labels-scorecard .intel-grid { align-items: start; }
+.labels-scorecard .intel-block .intel-empty { min-height: 0; padding: 22px 0; }

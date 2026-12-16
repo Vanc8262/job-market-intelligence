@@ -10,6 +10,11 @@ It discards local edits in the data clone (Gold files rebuilt here are derived o
 fast-forwards it to the collector's latest commit, then rebuilds the Gold market
 summaries from the pulled Silver records. Nothing under
 ``data/private`` is read or written.
+
+Posting labels live in the clone too (``labels/``) and are the owner's own work, so the
+script refuses to reset when ``labels/`` has uncommitted changes or the clone has commits
+not yet on ``origin/<branch>``: commit the labels, then ``git pull --rebase && git push``
+in the clone, and run it again.
 """
 
 # ruff: noqa: E402
@@ -47,6 +52,47 @@ def _git(data_root: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
+class SyncRefused(RuntimeError):
+    """The clone holds work a reset would discard (labels or unpushed commits)."""
+
+
+LABELS_FOLDER = "labels"
+
+
+def _push_hint(data_root: Path) -> str:
+    return (
+        f"Commit and push it first: git -C {data_root} add {LABELS_FOLDER} && "
+        f'git -C {data_root} commit -m "Add posting labels" && '
+        f"git -C {data_root} pull --rebase && git -C {data_root} push"
+    )
+
+
+def update_clone(data_root: Path, branch: str) -> str:
+    """Fast-forward the data clone to ``origin/<branch>`` and return the new commit line.
+
+    Raises SyncRefused, before anything is reset, when ``labels/`` has uncommitted changes
+    or the clone has commits that are not on ``origin/<branch>``.
+    """
+    if not (data_root / ".git").exists():
+        raise RuntimeError(f"{data_root} is not a git clone of the data repository")
+    if _git(data_root, "status", "--porcelain", "--untracked-files=all", "--", LABELS_FOLDER):
+        raise SyncRefused(
+            f"{data_root / LABELS_FOLDER} has uncommitted label changes that a reset would "
+            f"discard. {_push_hint(data_root)}"
+        )
+    _git(data_root, "fetch", "--quiet", "origin", branch)
+    ahead = int(_git(data_root, "rev-list", "--count", f"origin/{branch}..HEAD") or "0")
+    if ahead > 0:
+        raise SyncRefused(
+            f"{data_root} has {ahead} local commit(s) not on origin/{branch} (labels "
+            f"included) that a reset would discard. Push them first: git -C {data_root} "
+            f"pull --rebase && git -C {data_root} push"
+        )
+    _git(data_root, "reset", "--quiet", "--hard", f"origin/{branch}")
+    _git(data_root, "clean", "--quiet", "-fd")
+    return _git(data_root, "log", "-1", "--format=%h %s")
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build command-line arguments for syncing collected data."""
     parser = argparse.ArgumentParser(description="Pull collected data and rebuild Gold")
@@ -74,12 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     output: dict[str, object] = {"data_dir": str(data_root)}
     try:
         if not args.skip_pull:
-            if not (data_root / ".git").exists():
-                raise RuntimeError(f"{data_root} is not a git clone of the data repository")
-            _git(data_root, "fetch", "--quiet", "origin", args.branch)
-            _git(data_root, "reset", "--quiet", "--hard", f"origin/{args.branch}")
-            _git(data_root, "clean", "--quiet", "-fd")
-            output["data_commit"] = _git(data_root, "log", "-1", "--format=%h %s")
+            output["data_commit"] = update_clone(data_root, args.branch)
     except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         detail = getattr(exc, "stderr", None) or str(exc)
         print(json.dumps({**output, "error": str(detail).strip()}, indent=2))

@@ -50,6 +50,10 @@ class JobPostingNormalizer:
         normalized.skills = self._normalize_skills(normalized)
         return normalized
 
+    def classify_title(self, title: str) -> PositionInfo:
+        """Return the family and seniority the current taxonomy gives a bare title."""
+        return self._normalize_position(PositionInfo(title=title))
+
     def _normalize_position(self, position: PositionInfo) -> PositionInfo:
         result = position.model_copy(deep=True)
         title = self._clean_text(result.title)

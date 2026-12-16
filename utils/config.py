@@ -27,6 +27,7 @@ PIPELINE_DATA_FOLDERS = {
     "silver_dir": "silver",
     "gold_dir": "gold",
     "checkpoint_dir": "checkpoints",
+    "labels_dir": "labels",
 }
 
 
@@ -56,6 +57,7 @@ class PathConfig(BaseModel):
     checkpoint_dir: Path
     log_dir: Path
     private_dir: Path = Path("data/private")
+    labels_dir: Path = Path("data/labels")
 
     def anchored(self, project_root: Path) -> PathConfig:
         """Return a copy with relative paths resolved against the project root.
@@ -416,12 +418,45 @@ class LabelScorecardConfig(BaseModel):
     minimum_labels: int = Field(default=5, ge=1)
     draws: int = Field(default=20000, ge=1000, le=200000)
     seed: int = Field(default=1, ge=0)
+    # Most changed rows listed when a label queue is replayed against a new taxonomy.
+    replay_changes_limit: int = Field(default=50, ge=1)
 
     @model_validator(mode="after")
     def _positive_prior(self) -> LabelScorecardConfig:
         if min(self.prior) <= 0:
             raise ValueError("Beta prior parameters must be positive")
         return self
+
+
+class LabelsQueueConfig(BaseModel):
+    """Seeded, stratified review queue settings (labels.yaml ``queue``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    seed: int = Field(..., ge=0)
+    target_per_group: int = Field(..., ge=1)
+
+
+class LabelsPublishConfig(BaseModel):
+    """When the posting scorecard reports ready to publish (labels.yaml ``publish``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Lower credible bound the overall family accuracy must reach.
+    minimum_family_low: float = Field(default=0.90, gt=0, le=1)
+    # Share of the whole pool that labeled strata must represent.
+    minimum_coverage: float = Field(default=0.95, gt=0, le=1)
+
+
+class LabelsConfig(BaseModel):
+    """Validated contents of labels.yaml: posting labels for taxonomy accuracy (Part E)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: str = Field(..., min_length=1)
+    queue: LabelsQueueConfig
+    scorecard: LabelScorecardConfig
+    publish: LabelsPublishConfig = Field(default_factory=LabelsPublishConfig)
 
 
 class FeedConfig(BaseModel):
@@ -1022,6 +1057,7 @@ class Config:
         self._bayesian: BayesianConfig | None = None
         self._requirements: RequirementsConfig | None = None
         self._feed: FeedConfig | None = None
+        self._labels: LabelsConfig | None = None
         self._lifecycle: LifecycleConfig | None = None
         self._companies: GenericYamlConfig | None = None
         self._salary: GenericYamlConfig | None = None
@@ -1082,6 +1118,15 @@ class Config:
         if self._feed is None:
             self._feed = self._validate(FeedConfig, self._read_yaml("feed.yaml"), "feed.yaml")
         return self._feed
+
+    @property
+    def labels(self) -> LabelsConfig:
+        """Return the posting-label settings (``labels.yaml``)."""
+        if self._labels is None:
+            self._labels = self._validate(
+                LabelsConfig, self._read_yaml("labels.yaml"), "labels.yaml"
+            )
+        return self._labels
 
     @property
     def bayesian(self) -> BayesianConfig:
@@ -1246,6 +1291,7 @@ class Config:
         self._bayesian = None
         self._requirements = None
         self._feed = None
+        self._labels = None
         self._lifecycle = None
         self._companies = None
         self._salary = None

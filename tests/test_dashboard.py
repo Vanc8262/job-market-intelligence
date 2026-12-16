@@ -431,8 +431,20 @@ def test_dashboard_assets_show_only_the_market_views() -> None:
     assert 'id="operationsPanel" aria-label="Pipeline operations" hidden>' in index
     for removed_view in ("opportunities", "shortlist", "simulator", "labels"):
         assert f'data-view="{removed_view}"' not in index
-    assert "/app.js?v=market-v27" in index
-    assert "/styles.css?v=market-v27" in index
+    assert "/app.js?v=market-v28" in index
+    assert "/styles.css?v=market-v28" in index
+    # Posting labels live under Pipeline operations, fetched only when that tab opens.
+    assert 'data-operations-view="labels"' in index
+    assert "/api/posting-labels" in javascript
+    assert 'rel = "noopener noreferrer"' in javascript
+    labels_section = javascript[javascript.index("// Part E: posting labels") :].split(
+        "// end labels view"
+    )[0]
+    assert "function el(" in labels_section
+    assert "innerHTML" not in labels_section
+    # Posting URLs come from third-party ATS data: only http(s) becomes a link.
+    assert r"/^https?:\/\//i.test(head.url)" in labels_section
+    assert "href: head.url" in labels_section
 
 
 @pytest.mark.skipif(
