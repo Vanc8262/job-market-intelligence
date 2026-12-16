@@ -16,6 +16,31 @@ to check) and in `schema.json`.
   requirement rules), and data fixes within a field's existing meaning. Tuning that moves
   values a lot is noted here without a version bump.
 
+## 1.2 (2026-12-16)
+
+`manifest.json` gains each target's board state (the dead-board rule,
+`docs/design/2026-12-15-dead-board-rule.md` in JMIP). No line change: `schema-1.2.json`
+differs from 1.1 only in its `feed_version` value.
+
+- Per target, `board_state`, one of:
+  - `ok`: none of the states below;
+  - `stale`: 3 straight attempted runs failed or found 0 postings;
+  - `suspicious`: the board answers but has listed 0 postings for 7 or more days;
+  - `dead_candidate`: 14 days since the last successful collect, or 3 straight
+    board-not-found (404) runs; awaiting a person's confirmation, still collected (a 404
+    candidate only by a weekly probe) and still in the feed;
+  - `dead`: a person confirmed the board dead (`dead_since` in JMIP's config) and no probe
+    has found postings since;
+  - or `null` for a target with no state (one no longer configured).
+- A `dead` target's `postings/<target>.jsonl` is removed, while its manifest entry stays
+  (with its `last_successful_run`). A dead board that a probe finds postings on again
+  returns to `ok` by itself, and its lines come back with their original `first_seen_at`.
+
+Consumer: accept `1.2` and update the expected `schema_hash` (only the version value
+changed). A target whose `board_state` is `dead` has closed its board: drop its postings
+rather than treating the missing file as unknown. `stale`, `suspicious` and `dead_candidate`
+are warnings; their files (if any) are still the target's best data.
+
 ## 1.1 (2026-12-03)
 
 `manifest.json` gains run status. No line change: `schema-1.1.json` differs from 1.0 only in

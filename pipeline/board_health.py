@@ -18,13 +18,14 @@ disabled``, not a failure). A probe that succeeds with postings revives the boar
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import asdict, dataclass, fields
 from datetime import date
 from typing import Literal
 
+from extractors.registry import ExtractorRegistry
 from storage import GoldStorage
-from utils.config import BoardStatusConfig
+from utils.config import BoardStatusConfig, Config
 
 BOARD_HEALTH_KEY = "collection/board_health"
 LOCAL_BOARD_HEALTH_KEY = "collection/local/board_health"
@@ -220,6 +221,61 @@ class BoardHealth:
         return entry
 
 
+def _configured_boards(
+    config: Config, gold_storage: GoldStorage, registry: ExtractorRegistry | None
+) -> Iterator[tuple[str, BoardHealth, date | None]]:
+    """Yield every configured target with the board health record it lives in.
+
+    Every target of the extractor registry (public and watchlist, enabled or not) is listed.
+    Local targets read ``collection/local/board_health``, the rest ``collection/board_health``;
+    a missing file holds no entries.
+    """
+    registry = registry or ExtractorRegistry(config=config)
+    settings = config.collection.board_status
+    shared = BoardHealth(gold_storage, settings=settings, key=BOARD_HEALTH_KEY)
+    local = BoardHealth(gold_storage, settings=settings, key=LOCAL_BOARD_HEALTH_KEY)
+    for name in registry.configured_names:
+        health = local if registry.is_local(name) else shared
+        yield name, health, registry.target(name).dead_since
+
+
+def configured_board_states(
+    config: Config,
+    gold_storage: GoldStorage,
+    as_of: date,
+    *,
+    registry: ExtractorRegistry | None = None,
+) -> dict[str, BoardState]:
+    """Return every configured target's state on ``as_of``, keyed by target name.
+
+    A target with no board health entry is ``ok``, or ``dead`` when its ``dead_since`` is set.
+    The registry defaults to the one built from ``config``.
+    """
+    return {
+        name: health.state(name, as_of, dead_since)
+        for name, health, dead_since in _configured_boards(config, gold_storage, registry)
+    }
+
+
+def dead_targets(
+    config: Config,
+    gold_storage: GoldStorage,
+    *,
+    registry: ExtractorRegistry | None = None,
+) -> set[str]:
+    """Return the configured targets whose state is ``dead``: confirmed and not revived.
+
+    Revival compares only dates already recorded with ``dead_since``, so no ``as_of`` is
+    needed. Gold leaves these targets out of market records and the feed out of its files.
+    """
+    dead: set[str] = set()
+    for name, health, dead_since in _configured_boards(config, gold_storage, registry):
+        entry = health.entries.get(name) or BoardHealthEntry()
+        if dead_since is not None and not is_revived(entry, dead_since):
+            dead.add(name)
+    return dead
+
+
 __all__ = [
     "BOARD_HEALTH_KEY",
     "BOARD_STATES",
@@ -228,6 +284,8 @@ __all__ = [
     "BoardHealthEntry",
     "BoardState",
     "BoardStatus",
+    "configured_board_states",
+    "dead_targets",
     "evaluate",
     "is_revived",
 ]

@@ -1023,3 +1023,102 @@ def test_watchlist_probe_is_named_only_by_hash(tmp_path: Path) -> None:
         logged = events(records, event)
         assert logged, event
         assert all(line["extra"]["target"] == label for line in logged)  # type: ignore[index]
+
+
+def test_configured_board_states_merge_the_github_and_local_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.board_health import (
+        BOARD_HEALTH_KEY,
+        LOCAL_BOARD_HEALTH_KEY,
+        configured_board_states,
+        dead_targets,
+    )
+    from utils.config import Config, LocalCollectionConfig, parse_watchlist
+
+    def workday(name: str, **fields: object) -> dict[str, object]:
+        tenant = name.replace("-", "")
+        return {
+            "name": name,
+            "source": "workday",
+            "company_name": "Example Co",
+            "host": f"https://{tenant}.wd1.myworkdayjobs.com",
+            "tenant": tenant,
+            "site": "careers",
+            **fields,
+        }
+
+    config = Config()
+    collection = config.collection.model_copy(
+        update={"local_collection": LocalCollectionConfig(sources=["workday"])}
+    )
+    monkeypatch.setattr(config, "_collection", collection)
+    registry = ExtractorRegistry(
+        config=config,
+        targets=ExtractorTargetsConfig.model_validate(
+            {
+                "targets": [
+                    {**COHORT_FIELDS, "name": "example-lever", "source": "lever", "site": "ex"},
+                    {**COHORT_FIELDS, **workday("example-public-dead", dead_since="2026-11-15")},
+                ]
+            }
+        ),
+        watchlist=parse_watchlist(
+            {
+                "targets": [
+                    workday("example-watch-local"),
+                    workday("example-watch-revived", dead_since="2026-11-15"),
+                ]
+            }
+        ),
+        bronze_storage=BronzeStorage(tmp_path / "bronze"),
+        checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+    )
+    assert registry.is_local("example-watch-local")
+    gold = GoldStorage(tmp_path / "gold")
+    four_404s = {
+        "consecutive_404s": 4,
+        "last_status": "not_found",
+        "first_attempt_on": "2026-11-20",
+    }
+    # The GitHub file holds an entry under a local target's name; only the local file counts.
+    gold.save(BOARD_HEALTH_KEY, {"example-lever": four_404s, "example-watch-local": four_404s})
+    gold.save(
+        LOCAL_BOARD_HEALTH_KEY,
+        {
+            "example-watch-local": {
+                "first_attempt_on": "2026-11-20",
+                "last_success_on": "2026-11-30",
+                "last_nonempty_on": "2026-11-30",
+                "last_status": "ok",
+            },
+            "example-watch-revived": {
+                "first_attempt_on": "2026-11-01",
+                "last_success_on": "2026-11-29",
+                "last_nonempty_on": "2026-11-29",
+                "last_status": "ok",
+            },
+        },
+    )
+
+    states = configured_board_states(config, gold, date(2026, 12, 1), registry=registry)
+
+    assert states == {
+        "example-lever": "dead_candidate",
+        "example-public-dead": "dead",  # no entry at all: dead_since alone decides
+        "example-watch-local": "ok",
+        "example-watch-revived": "ok",  # postings after dead_since revived it
+    }
+    assert dead_targets(config, gold, registry=registry) == {"example-public-dead"}
+    # Without any board health file every target is ok, apart from the confirmed dead ones.
+    empty = GoldStorage(tmp_path / "empty")
+    assert configured_board_states(config, empty, date(2026, 12, 1), registry=registry) == {
+        "example-lever": "ok",
+        "example-public-dead": "dead",
+        "example-watch-local": "ok",
+        "example-watch-revived": "dead",
+    }
+    assert dead_targets(config, empty, registry=registry) == {
+        "example-public-dead",
+        "example-watch-revived",
+    }

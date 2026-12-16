@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from bayesian.skills import skill_share_report
 from models.job_posting import JobPosting, PostingStatus, WorkplaceType
+from pipeline.board_health import dead_targets
 from storage import GoldStorage, SilverStorage
 from utils.config import Config
 from utils.hashing import stable_json_hash
@@ -44,6 +45,7 @@ class SilverToGoldResult:
     failures: list[GoldBuildFailure] = field(default_factory=list)
     market_records: int = 0
     excluded_watchlist: int = 0
+    excluded_dead_board: int = 0
 
     @property
     def failed(self) -> int:
@@ -60,6 +62,7 @@ class SilverToGoldResult:
             "excluded_inactive": self.excluded_inactive,
             "market_records": self.market_records,
             "excluded_watchlist": self.excluded_watchlist,
+            "excluded_dead_board": self.excluded_dead_board,
             "input_fingerprint": self.input_fingerprint,
             "outputs": {name: str(path) for name, path in self.outputs.items()},
             "failed": self.failed,
@@ -108,8 +111,14 @@ class SilverToGoldRunner:
         excluded_inactive = len(records) - len(analyzed)
         # Watchlist employers are collected for the feed, but they are not part of the
         # market, so the five market summaries leave them out.
-        market = [record for record in analyzed if not record.metadata.watchlist]
-        excluded_watchlist = len(analyzed) - len(market)
+        not_watchlist = [record for record in analyzed if not record.metadata.watchlist]
+        excluded_watchlist = len(analyzed) - len(not_watchlist)
+        # A confirmed dead board (dead_since, not revived) leaves the market by target too;
+        # Silver keeps its postings, so revival needs no repair
+        # (docs/design/2026-12-15-dead-board-rule.md, decision 4).
+        dead = dead_targets(self.config, self.gold_storage)
+        market = [record for record in not_watchlist if record.metadata.target not in dead]
+        excluded_dead_board = len(not_watchlist) - len(market)
         fingerprint = self._input_fingerprint(analyzed)
         context: dict[str, object] = {
             "run_id": active_run_id,
@@ -120,6 +129,7 @@ class SilverToGoldRunner:
             "excluded_inactive": excluded_inactive,
             "market_records": len(market),
             "excluded_watchlist": excluded_watchlist,
+            "excluded_dead_board": excluded_dead_board,
             "invalid_silver_records": len(failures),
         }
 
@@ -183,6 +193,7 @@ class SilverToGoldRunner:
             failures=failures,
             market_records=len(market),
             excluded_watchlist=excluded_watchlist,
+            excluded_dead_board=excluded_dead_board,
         )
 
     def _load_silver(self) -> tuple[list[JobPosting], int, list[GoldBuildFailure]]:
