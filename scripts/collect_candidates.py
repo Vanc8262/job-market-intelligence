@@ -125,6 +125,17 @@ def redacted_local_summary(
             ]
         elif key in _LOCAL_NAME_LISTS and isinstance(value, list):
             redacted[key] = [log_name(str(name)) for name in value]
+        elif key == "board_states" and isinstance(value, dict):
+            # The run already names targets by log name here; mapping again keeps it so.
+            counts, named = value.get("counts"), value.get("targets")
+            redacted[key] = {
+                "counts": dict(counts) if isinstance(counts, dict) else {},
+                "targets": {
+                    state: [log_name(str(name)) for name in names]
+                    for state, names in (named.items() if isinstance(named, dict) else [])
+                    if isinstance(names, list)
+                },
+            }
         elif isinstance(value, dict):
             redacted[key] = {k: v for k, v in value.items() if not isinstance(v, (dict, list))}
         elif not isinstance(value, list):

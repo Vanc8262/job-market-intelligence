@@ -281,6 +281,9 @@ class CandidateCollectionResult:
     output_paths: dict[str, Path] = field(default_factory=dict)
     # Targets board health holds disabled after this run (skipped now or disabled by it).
     disabled_targets: list[str] = field(default_factory=list)
+    # Board state of every target of this run: counts per state and the targets' log names
+    # (watchlist-only targets as ``watchlist#<hash>``), see ``BoardHealth.states_block``.
+    board_states: dict[str, dict[str, object]] = field(default_factory=dict)
     # Log names of local targets this run left to the laptop run (never attempted here).
     local_targets: list[str] = field(default_factory=list)
     # Requests per minute the local run used for every extractor; None outside local mode.
@@ -439,6 +442,7 @@ class CandidateCollectionResult:
             "targets_failed": self.targets_failed,
             "targets_skipped_disabled": self.targets_skipped_disabled,
             "disabled_targets": self.disabled_targets,
+            "board_states": self.board_states,
             "budget_skipped_targets": self.budget_skipped_targets,
             "local_targets": self.local_targets,
             "capped_targets": self.capped_targets,
@@ -537,7 +541,7 @@ class CandidateCollectionRunner:
 
         health = BoardHealth(
             self.gold_storage,
-            disable_after_404s=self.profile.disable_after_404s,
+            settings=self.profile.board_status,
             key=LOCAL_BOARD_HEALTH_KEY if local else BOARD_HEALTH_KEY,
         )
         outcomes: list[CandidateTargetOutcome] = []
@@ -576,8 +580,17 @@ class CandidateCollectionRunner:
             # A budget-skipped outcome had every search cut before it was sent: the board was
             # never asked, so board health records nothing.
             if not outcome.budget_skipped:
-                entry = health.record(target, outcome.board_status, added_on, started_at.date())
-                if entry.disabled and outcome.board_status == "not_found":
+                entry = health.record(
+                    target,
+                    outcome.board_status,
+                    added_on,
+                    started_at.date(),
+                    references_found=outcome.references_discovered,
+                )
+                if (
+                    outcome.board_status == "not_found"
+                    and entry.consecutive_404s >= self.profile.board_status.dead_after_404_runs
+                ):
                     log_event(
                         "WARNING",
                         "Target {target} disabled after {count} runs answering 404",
@@ -620,6 +633,12 @@ class CandidateCollectionRunner:
             query_names=[query.name for query in queries],
             outcomes=outcomes,
             disabled_targets=health.disabled_targets(targets),
+            board_states=health.states_block(
+                targets,
+                started_at.date(),
+                lambda name: self.registry.target(name).dead_since,
+                self.registry.log_name,
+            ),
             local_targets=local_targets,
             mode="local" if local else "market",
             request_rate_per_minute=request_rate,

@@ -1621,15 +1621,17 @@ def cooldown_run(
     monkeypatch.setattr(registry, "create", creating)
     gold = GoldStorage(tmp_path / "gold")
     if disabled:
-        limit = registry.config.collection.disable_after_404s
+        limit = registry.config.collection.board_status.dead_after_404_runs
         gold.save(
             LOCAL_BOARD_HEALTH_KEY,
             {
                 COOLDOWN_TARGETS[position]: {
+                    "added_on": None,
+                    "first_attempt_on": "2026-11-29",
+                    "last_attempt_on": "2026-12-01",
+                    "consecutive_failed_or_empty": limit,
                     "consecutive_404s": limit,
                     "last_status": "not_found",
-                    "disabled_since": "2026-12-01",
-                    "added_on": None,
                 }
                 for position in disabled
             },
@@ -1766,6 +1768,25 @@ def test_local_cli_summary_keeps_the_throttle_cooldowns() -> None:
     )
     assert shown["throttle_cooldowns"] == 2
     assert shown["throttle_cooldown_minutes"] == 10
+
+
+def test_local_cli_summary_keeps_board_states_as_log_names() -> None:
+    from scripts.collect_candidates import redacted_local_summary
+    from utils.config import watchlist_label
+
+    label = watchlist_label("example-watch-workday-0")
+    states = {
+        "counts": {"ok": 0, "stale": 1, "suspicious": 0, "dead_candidate": 0, "dead": 0},
+        "targets": {"ok": [], "stale": ["example-watch-workday-0"], "dead": []},
+    }
+    shown = redacted_local_summary(
+        {"mode": "local", "board_states": states, "targets": []},
+        lambda name: watchlist_label(name) if name.startswith("example-watch") else name,
+    )
+    assert shown["board_states"] == {
+        "counts": states["counts"],
+        "targets": {"ok": [], "stale": [label], "dead": []},
+    }
 
 
 def test_local_cli_parses_flag_and_skips_downstream(

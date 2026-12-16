@@ -599,6 +599,26 @@ class LocalCollectionConfig(BaseModel):
     throttle_cooldown_minutes: int = Field(default=0, ge=0)
 
 
+class BoardStatusConfig(BaseModel):
+    """Thresholds of the per-target board states (`board_status` in `collection.yaml`).
+
+    See docs/design/2026-12-15-dead-board-rule.md; ``pipeline/board_health.py`` applies them.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Straight attempted runs that failed or found 0 postings before a board is stale.
+    stale_after_runs: int = Field(default=3, ge=1)
+    # Days since the last successful collect before a board is a dead candidate.
+    dead_after_days: int = Field(default=14, ge=1)
+    # Straight HTTP 404 (board not found) runs before a board is a dead candidate.
+    dead_after_404_runs: int = Field(default=3, ge=1)
+    # Days of successful but empty answers before a board is suspicious.
+    suspicious_zero_days: int = Field(default=7, ge=1)
+    # Days between probes of a confirmed dead board or a 404 dead candidate.
+    probe_every_days: int = Field(default=7, ge=1)
+
+
 class CollectionConfig(BaseModel):
     """Collection and market-filter settings (`collection.yaml`)."""
 
@@ -610,9 +630,8 @@ class CollectionConfig(BaseModel):
     census_sources: list[str] = Field(default_factory=list)
     queried_sources: list[str] = Field(default_factory=list)
     per_target_limit: PerTargetLimitConfig
-    # A board whose search answers 404 on this many runs in a row is disabled until re-added
-    # (gold/collection/board_health.json; a new added_on re-enables it).
-    disable_after_404s: int = Field(default=3, ge=1)
+    # Board-state thresholds (gold/collection/board_health.json; a new added_on resets a board).
+    board_status: BoardStatusConfig = Field(default_factory=BoardStatusConfig)
     # Industry labels a target may carry (`industry` in extractors.yaml / watchlist.yaml).
     industries: list[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$")]] = Field(min_length=1)
     # Empty means every enabled extractor target. Override with --target for staged runs.
@@ -785,6 +804,19 @@ class ExtractorTargetBase(BaseModel):
     added_on: date | None = None
     industry: str | None = Field(default=None, min_length=1)
     size_band: SizeBand | None = None
+    # A person confirms a dead board by setting dead_since (and optionally a short reason);
+    # see docs/design/2026-12-15-dead-board-rule.md.
+    dead_since: date | None = None
+    dead_reason: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def validate_dead_board(self) -> Self:
+        """Reject a dead_since in the future and a dead_reason without dead_since."""
+        if self.dead_since is not None and self.dead_since > date.today():
+            raise ValueError(f"target {self.name} dead_since must not be in the future")
+        if self.dead_reason is not None and self.dead_since is None:
+            raise ValueError(f"target {self.name} dead_reason needs dead_since")
+        return self
 
     @model_validator(mode="after")
     def validate_cohort_metadata(self) -> Self:

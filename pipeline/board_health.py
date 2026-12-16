@@ -1,39 +1,90 @@
-"""Per-board health across collection runs: count straight 404 runs and disable dead boards.
+"""Per-board health across collection runs: counters, dates and the per-target board state.
 
-``gold/collection/board_health.json`` maps each target name to
-``{consecutive_404s, last_status, disabled_since, added_on}``. A board whose search answers
-HTTP 404 on ``disable_after_404s`` runs in a row is disabled: later runs skip it (reported as
-``skipped: disabled``, not a failure) until its configured ``added_on`` changes, which marks a
-re-added board and resets its entry.
+``gold/collection/board_health.json`` (the laptop run keeps its own copy under
+``collection/local/``) maps each target name to its :class:`BoardHealthEntry`: the dates of
+its first, last, last successful and last non-empty attempts, and its streaks of failed or
+empty runs and of HTTP 404 runs. :func:`evaluate` turns an entry, the ``board_status``
+thresholds of ``config/collection.yaml`` and a person's ``dead_since`` confirmation into one of
+the states ``ok``, ``stale``, ``suspicious``, ``dead_candidate`` and ``dead``
+(docs/design/2026-12-15-dead-board-rule.md).
+
+An attempt is a run that asked the board; skipped runs record nothing, so they neither extend
+nor reset a streak, while calendar days still count. A board whose search answers 404 on
+``dead_after_404_runs`` runs in a row is skipped by later runs (``skipped: disabled``, not a
+failure) until its configured ``added_on`` changes, which marks a re-added board and resets
+its entry.
 """
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Iterable
+from dataclasses import asdict, dataclass, fields
 from datetime import date
 from typing import Literal
 
 from storage import GoldStorage
+from utils.config import BoardStatusConfig
 
 BOARD_HEALTH_KEY = "collection/board_health"
 LOCAL_BOARD_HEALTH_KEY = "collection/local/board_health"
 
 BoardStatus = Literal["ok", "not_found", "error"]
+BoardState = Literal["ok", "stale", "suspicious", "dead_candidate", "dead"]
+BOARD_STATES: tuple[BoardState, ...] = ("ok", "stale", "suspicious", "dead_candidate", "dead")
+
+_COUNTERS = ("consecutive_failed_or_empty", "consecutive_404s")
 
 
 @dataclass
 class BoardHealthEntry:
-    """Health of one target's board as of its last attempted run."""
+    """Health of one target's board as of its last attempted run (dates are ISO strings)."""
 
+    added_on: str | None = None
+    first_attempt_on: str | None = None
+    last_attempt_on: str | None = None
+    last_success_on: str | None = None
+    last_nonempty_on: str | None = None
+    consecutive_failed_or_empty: int = 0
     consecutive_404s: int = 0
     last_status: BoardStatus | None = None
-    disabled_since: str | None = None
-    added_on: str | None = None
 
-    @property
-    def disabled(self) -> bool:
-        """Return whether later runs skip this board."""
-        return self.disabled_since is not None
+
+def _day(value: str | None) -> date | None:
+    return date.fromisoformat(value) if value is not None else None
+
+
+def is_revived(entry: BoardHealthEntry, dead_since: date | None) -> bool:
+    """Return whether a confirmed dead board succeeded with postings after ``dead_since``."""
+    last_nonempty = _day(entry.last_nonempty_on)
+    return dead_since is not None and last_nonempty is not None and last_nonempty > dead_since
+
+
+def evaluate(
+    entry: BoardHealthEntry,
+    settings: BoardStatusConfig,
+    run_date: date,
+    dead_since: date | None,
+) -> BoardState:
+    """Return a board's state on ``run_date``; the first matching rule wins."""
+    if dead_since is not None and not is_revived(entry, dead_since):
+        return "dead"
+    first_attempt = _day(entry.first_attempt_on)
+    since_success = _day(entry.last_success_on) or first_attempt
+    if entry.consecutive_404s >= settings.dead_after_404_runs or (
+        since_success is not None and (run_date - since_success).days >= settings.dead_after_days
+    ):
+        return "dead_candidate"
+    since_nonempty = _day(entry.last_nonempty_on) or first_attempt
+    if (
+        entry.last_status == "ok"
+        and entry.last_nonempty_on != entry.last_success_on
+        and since_nonempty is not None
+        and (run_date - since_nonempty).days >= settings.suspicious_zero_days
+    ):
+        return "suspicious"
+    if entry.consecutive_failed_or_empty >= settings.stale_after_runs:
+        return "stale"
+    return "ok"
 
 
 class BoardHealth:
@@ -43,15 +94,13 @@ class BoardHealth:
         self,
         storage: GoldStorage,
         *,
-        disable_after_404s: int,
+        settings: BoardStatusConfig,
         key: str = BOARD_HEALTH_KEY,
     ) -> None:
         """Bind the Gold storage that holds ``collection/board_health.json``."""
-        if disable_after_404s < 1:
-            raise ValueError("disable_after_404s must be at least 1")
         self.storage = storage
         self.key = key
-        self.disable_after_404s = disable_after_404s
+        self.settings = settings
         self.entries: dict[str, BoardHealthEntry] = self._load()
 
     def _load(self) -> dict[str, BoardHealthEntry]:
@@ -60,44 +109,82 @@ class BoardHealth:
         payload = self.storage.load(self.key)
         if not isinstance(payload, dict):
             raise ValueError("board_health.json must hold a mapping of target names")
+        known = {field.name for field in fields(BoardHealthEntry)}
         entries: dict[str, BoardHealthEntry] = {}
         for name, raw in payload.items():
             if not isinstance(raw, dict):
                 raise ValueError(f"board_health.json entry for {name} must be a mapping")
-            entries[str(name)] = BoardHealthEntry(
-                consecutive_404s=int(raw.get("consecutive_404s", 0)),
-                last_status=raw.get("last_status"),
-                disabled_since=raw.get("disabled_since"),
-                added_on=raw.get("added_on"),
-            )
+            # Unknown keys (such as an older file's ``disabled_since``) are ignored and missing
+            # keys default, so files written before the board states load unchanged.
+            values = {key: value for key, value in raw.items() if key in known}
+            for counter in _COUNTERS:
+                values[counter] = int(values.get(counter) or 0)
+            entries[str(name)] = BoardHealthEntry(**values)
         return entries
 
     def is_disabled(self, target_name: str, added_on: date | None) -> bool:
-        """Return whether a target is disabled, first resetting it if it was re-added."""
+        """Return whether later runs skip a target, first resetting it if it was re-added."""
         entry = self._entry(target_name, added_on)
-        return entry.disabled
+        return entry.consecutive_404s >= self.settings.dead_after_404_runs
 
     def record(
-        self, target_name: str, status: BoardStatus, added_on: date | None, run_date: date
+        self,
+        target_name: str,
+        status: BoardStatus,
+        added_on: date | None,
+        run_date: date,
+        *,
+        references_found: int,
     ) -> BoardHealthEntry:
-        """Record one attempted run's result: a 404 adds to the streak, anything else ends it."""
+        """Record one attempted run's result and return the updated entry."""
         entry = self._entry(target_name, added_on)
+        today = run_date.isoformat()
+        if entry.first_attempt_on is None:
+            entry.first_attempt_on = today
+        entry.last_attempt_on = today
         entry.last_status = status
-        if status == "not_found":
-            entry.consecutive_404s += 1
-            if entry.consecutive_404s >= self.disable_after_404s and not entry.disabled:
-                entry.disabled_since = run_date.isoformat()
-        else:
+        if status == "ok":
+            entry.last_success_on = today
             entry.consecutive_404s = 0
+            if references_found > 0:
+                entry.last_nonempty_on = today
+                entry.consecutive_failed_or_empty = 0
+            else:
+                entry.consecutive_failed_or_empty += 1
+        else:
+            entry.consecutive_failed_or_empty += 1
+            entry.consecutive_404s = entry.consecutive_404s + 1 if status == "not_found" else 0
         return entry
 
+    def state(self, target_name: str, run_date: date, dead_since: date | None) -> BoardState:
+        """Return a target's state on ``run_date`` (``ok`` for a target never attempted)."""
+        entry = self.entries.get(target_name) or BoardHealthEntry()
+        return evaluate(entry, self.settings, run_date, dead_since)
+
     def disabled_targets(self, target_names: list[str]) -> list[str]:
-        """Return the given targets that are disabled, in the given order."""
+        """Return the given targets that later runs skip, in the given order."""
+        threshold = self.settings.dead_after_404_runs
         return [
             name
             for name in target_names
-            if (entry := self.entries.get(name)) is not None and entry.disabled
+            if (entry := self.entries.get(name)) is not None and entry.consecutive_404s >= threshold
         ]
+
+    def states_block(
+        self,
+        target_names: Iterable[str],
+        run_date: date,
+        dead_since_of: Callable[[str], date | None],
+        log_name: Callable[[str], str],
+    ) -> dict[str, dict[str, object]]:
+        """Return counts and sorted log names per state for the given targets."""
+        names: dict[BoardState, list[str]] = {state: [] for state in BOARD_STATES}
+        for name in target_names:
+            names[self.state(name, run_date, dead_since_of(name))].append(log_name(name))
+        return {
+            "counts": {state: len(names[state]) for state in BOARD_STATES},
+            "targets": {state: sorted(names[state]) for state in BOARD_STATES},
+        }
 
     def save(self) -> None:
         """Write the record back to ``collection/board_health.json``."""
@@ -118,8 +205,12 @@ class BoardHealth:
 
 __all__ = [
     "BOARD_HEALTH_KEY",
+    "BOARD_STATES",
     "LOCAL_BOARD_HEALTH_KEY",
     "BoardHealth",
     "BoardHealthEntry",
+    "BoardState",
     "BoardStatus",
+    "evaluate",
+    "is_revived",
 ]
