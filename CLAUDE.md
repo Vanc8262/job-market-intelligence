@@ -57,6 +57,7 @@ to Phase 9.
 .\.venv\Scripts\python.exe scripts\check_board.py greenhouse <token>   # dry-run a board before adding it
 .\.venv\Scripts\python.exe -m dashboard.app                # http://127.0.0.1:8765 (run as a module)
 .\.venv\Scripts\python.exe scripts\cadence_report.py
+.\.venv\Scripts\python.exe scripts\board_status.py         # each target's board state (ok … dead) as JSON
 .\scripts\collect_local.ps1                                  # laptop task: local Workday watchlist boards (README)
 ```
 
@@ -83,7 +84,7 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
    `master`. Descriptive subject + body explaining why.
 5. **Dashboard assets:** when `app.js` or `styles.css` change, bump the `?v=market-vN` asset
    version in `dashboard/static/index.html` **and** in `tests/test_dashboard.py` (currently
-   `market-v27`).
+   `market-v28`).
 6. **Config over code:** thresholds, weights, vocabularies, and taxonomies go in
    `config/*.yaml`, each validated by a Pydantic model in `utils/config.py`
    (`extra="forbid"`; add the field there when adding a YAML key). Bump the config's
@@ -108,16 +109,16 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | `processors/normalizer.py` | Silver normalization: skills (`config/skills.yaml`, with `ambiguous` rules for R, C, Go, Excel…), titles and role families (`config/titles.yaml` `family_rules`), locations (country from the text, a stated field, or a Greenhouse office list that agrees on one country; `country_source`), salary (annualized plus as posted). `skills_in_text()` is the shared skill matcher. |
 | `processors/market.py` | `is_us_market()`: canonical "United States" with a stated or matched (not defaulted) country; used by `check_board.py`. |
 | `processors/requirements.py`, `processors/requirement_vocabulary.py` | Requirement lines for the feed: finds them (Lever qualifications → heading sections → cue-sentence fallback), tags required/preferred, filters boilerplate (built-in rules plus `boilerplate` in `config/requirements.yaml`), rejoins wrapped lines, and classifies each as `skill`, `concept`, `degree`, `years`, `graduation`, `trait` or `text`. Classification only; no matching against a person. |
-| `pipeline/` | Collection (census vs queried, watchlist merge and `watchlist_budget`), processing, lifecycle (stable posting identity across retitles), data-quality gateway. `board_health.py` counts straight 404 runs per board and disables dead boards (`gold/collection/board_health.json`). |
-| `config/collection.yaml` | Census vs queried sources, technical families, the nine market queries, per-target caps, `disable_after_404s`, `watchlist_budget`, industries. |
+| `pipeline/` | Collection (census vs queried, watchlist merge and `watchlist_budget`), processing, lifecycle (stable posting identity across retitles), data-quality gateway. `board_health.py` is the dead-board rule (`docs/design/2026-12-15-dead-board-rule.md`): per-target dates and streaks in `gold/collection/board_health.json` (laptop copy under `collection/local/`), states `ok`, `stale`, `suspicious`, `dead_candidate`, `dead` (`dead` only when a person sets `dead_since` on the target), weekly probes of dead and 404 boards, automatic revival; readers `configured_board_states()` and `dead_targets()`. |
+| `config/collection.yaml` | Census vs queried sources, technical families, the nine market queries, per-target caps, `board_status` thresholds (stale, suspicious, dead candidate, probe interval), `watchlist_budget`, industries. |
 | `utils/volatile.py`, `storage/current_version.py` | Bronze churn control: per-source `volatile_fields` (`config/sources.yaml`) are left out of the version hash; each Bronze posting folder in jmip-data holds a `_current.txt` pointer naming the version last fetched, which processing replays last. |
-| `analytics/gold_summaries.py` | Gold: skills, titles, employers, locations, salaries (market records only: active, not duplicate, not watchlist) and the manifest (`market_records`, `excluded_watchlist`). |
-| `analytics/feed.py`, `config/feed.yaml`, `config/feed/` | The versioned posting feed for job-search-agent (`gold/feed/`): one JSONL file per target keyed by `posting_key`, `schema.json` and `CHANGELOG.md` copied byte for byte, `manifest.json` (feed 1.1: `quality_gate`, per-target `last_successful_run` and `last_run_outcome`). Fails closed per target. |
+| `analytics/gold_summaries.py` | Gold: skills, titles, employers, locations, salaries (market records only: active, not duplicate, not watchlist) and the manifest (`market_records`, `excluded_watchlist`, `excluded_dead_board`). Confirmed dead boards are left out by target. |
+| `analytics/feed.py`, `config/feed.yaml`, `config/feed/` | The versioned posting feed for job-search-agent (`gold/feed/`): one JSONL file per target keyed by `posting_key`, `schema.json` and `CHANGELOG.md` copied byte for byte, `manifest.json` (feed 1.2: `quality_gate`, per-target `last_successful_run`, `last_run_outcome` and `board_state`; a dead board's file is removed). Fails closed per target. |
 | `analytics/cadence.py` | Cadence monitoring: replays daily runs as weekly/biweekly schedules (`scripts/cadence_report.py`). |
 | `bayesian/` | Phase 8: diagnostics (ArviZ-equivalent R-hat/ESS), Beta-Binomial posteriors, quality-gate verdicts, skill-share shrinkage, model cards (B0–B1); `evaluation.py` (PSIS-LOO, LOO Brier, reliability) for later sampled models. |
 | `labeling/` | Item-agnostic Phase 7 machinery: `store.py` (`LabelItem` protocol with `key()`/`group()`, schema v2 `LabelRecord` header, append-only JSONL `LabelStore`), `sampling.py` (`sample_rank`, `stratified_heads`), `queue.py` (`build_queue`, `is_queue_head`), `agreement.py` (Beta-Binomial and population-weighted rates), `snapshots.py` (`create_snapshot`, SHA-256 prefix checks). Posting labels (refocus Part E) will add their own item and record types. |
-| `dashboard/` | Read-only `ThreadingHTTPServer` JSON API (`/api/market-intelligence`, `/api/pipeline-operations`, `/api/health`; anything else is a JSON 404) + vanilla JS (`static/app.js`). Views: Market intelligence (default) and Pipeline operations. Reads `configured_gold_root()`. |
-| `scripts/` | CLI entry points (JSON output, non-zero exit on failure). `check_board.py` dry-runs a Greenhouse/Lever/Ashby board before it is added; `verify_project.py` is the gate. `collect_local.ps1` is the laptop scheduled task: it runs `collect_candidates.py --local` (Bronze only, `local_collection.sources` targets) in a dedicated clone under `%LOCALAPPDATA%\jmip\jmip-data-collector`, never `..\jmip-data`, and pushes only `bronze/`, `checkpoints/`, `gold/collection/local/`; the next GitHub run processes it (README "Local Workday watchlist collection"). |
+| `dashboard/` | Read-only `ThreadingHTTPServer` JSON API (`/api/market-intelligence`, `/api/pipeline-operations`, `/api/health`; anything else is a JSON 404) + vanilla JS (`static/app.js`). Views: Market intelligence (default) and Pipeline operations (its Collection view has the Board health panel). Reads `configured_gold_root()`. |
+| `scripts/` | CLI entry points (JSON output, non-zero exit on failure). `check_board.py` dry-runs a Greenhouse/Lever/Ashby board before it is added; `board_status.py` prints board states; `verify_project.py` is the gate. `collect_local.ps1` is the laptop scheduled task: it runs `collect_candidates.py --local` (Bronze only, `local_collection.sources` targets) in a dedicated clone under `%LOCALAPPDATA%\jmip\jmip-data-collector`, never `..\jmip-data`, and pushes only `bronze/`, `checkpoints/`, `gold/collection/local/`; the next GitHub run processes it (README "Local Workday watchlist collection"). |
 | `utils/config.py` | Typed config loader for every YAML file. |
 
 ## Roadmap
@@ -134,9 +135,9 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | New: Market report | Weekly public page from Gold, after B2 |
 
 Candidate next work: the census cohort (Milestone 2 boards, after the 50-board dry run);
-the dead-board rule (design section 9, "Removed and dead boards"); Part E posting labels
-(family, seniority, skills, country) for a first family-accuracy estimate; Part F weekly
-skill shares on a stable panel; review the cadence report after 28 days of daily runs.
+Part E posting labels (family, seniority, skills, country) for a first family-accuracy
+estimate; Part F weekly skill shares on a stable panel; review the cadence report after 28
+days of daily runs.
 
 ## Working style
 
