@@ -544,11 +544,14 @@ def budget_collect(
     registry: ExtractorRegistry,
     boards: TimedBoards,
     run_id: str = "budget-test",
+    run_at: datetime | None = None,
     **kwargs: object,
 ) -> dict[str, object]:
     runner = CandidateCollectionRunner(
         registry, gold_storage=GoldStorage(tmp_path / "gold"), clock=boards.clock
     )
+    if run_at is not None:
+        runner.now = lambda: run_at
     result = runner.run(
         client=httpx.Client(transport=httpx.MockTransport(boards.handler)),
         run_id=run_id,
@@ -839,36 +842,75 @@ def test_probe_only_market_targets_run_after_other_market_targets(
     assert len(summary["probed_targets"]) == 3  # type: ignore[arg-type]
 
 
-def test_budget_stopped_success_without_references_counts_as_failed(
+BUDGET_RUN = datetime(2026, 12, 2, 10, 17, tzinfo=UTC)
+
+
+class ForbiddenWatchBoards(TimedBoards):
+    """Timed boards where the watchlist tenant answers every search with HTTP 403 (no retry)."""
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host.split(".", 1)[0] == WATCH_TENANT and request.method == "POST":
+            self.clock.now += self.search_seconds.get(WATCH_TENANT, 0.0)
+            return httpx.Response(403, json={"error": "forbidden"})
+        return super().handler(request)
+
+
+def test_budget_stop_before_any_answer_records_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    today = datetime.now(UTC).date().isoformat()
+    registry = watch_registry(tmp_path, [], [workday_target(WATCH_NAME, WATCH_TENANT)], monkeypatch)
+    before = {
+        "added_on": None,
+        "first_attempt_on": "2026-11-20",
+        "last_attempt_on": "2026-12-01",
+        "last_success_on": "2026-11-30",
+        "last_nonempty_on": "2026-11-30",
+        "consecutive_failed_or_empty": 1,
+        "consecutive_404s": 0,
+        "last_status": "error",
+    }
+    GoldStorage(tmp_path / "gold").save("collection/board_health", {WATCH_NAME: before})
+    # The first search fails (403, not retried) and uses the whole target budget, so every
+    # other search is cut: no search answered, so the run is not an attempt.
+    boards = ForbiddenWatchBoards(
+        FakeClock(), search_seconds={WATCH_TENANT: BUDGET.target_minutes * 60}
+    )
+    watch = by_target(budget_collect(tmp_path, registry, boards, run_at=BUDGET_RUN))[WATCH_NAME]
+
+    assert watch["budget_stop"] == "watchlist target budget of 10 minutes reached"
+    assert not any(query["succeeded"] for query in watch["queries"])  # type: ignore[attr-defined]
+    assert GoldStorage(tmp_path / "gold").load("collection/board_health")[WATCH_NAME] == before
+
+
+def test_budget_stop_after_answers_counts_as_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    today = BUDGET_RUN.date().isoformat()
     for folder, results in (("empty", {}), ("found", {"Software Engineer": ["R-1"]})):
         root = tmp_path / folder
         registry = watch_registry(root, [], [workday_target(WATCH_NAME, WATCH_TENANT)], monkeypatch)
-        # Each search takes half the target budget, so two searches run and the rest are cut.
+        # Each search takes half the target budget, so two searches answer and the rest are cut.
         boards = TimedBoards(
             FakeClock(), results, search_seconds={WATCH_TENANT: BUDGET.target_minutes * 60 / 2}
         )
-        watch = by_target(budget_collect(root, registry, boards))[WATCH_NAME]
+        watch = by_target(budget_collect(root, registry, boards, run_at=BUDGET_RUN))[WATCH_NAME]
         assert watch["outcome"] == "succeeded"
         assert watch["budget_stop"] == "watchlist target budget of 10 minutes reached"
         entry = GoldStorage(root / "gold").load("collection/board_health")[WATCH_NAME]
+        assert entry["last_status"] == "ok"
+        assert entry["last_success_on"] == today
+        assert entry["last_attempt_on"] == today
+        assert entry["consecutive_404s"] == 0
         if folder == "empty":
-            # Cut before the board really answered: a failed attempt, not an empty success.
+            # The searches answered with nothing before the cut: an empty success.
             assert watch["references_discovered"] == 0
             assert entry["consecutive_failed_or_empty"] == 1
-            assert entry["consecutive_404s"] == 0
-            assert entry["last_success_on"] is None
             assert entry["last_nonempty_on"] is None
-            assert entry["last_status"] == "error"
         else:
-            # With references it still counts as a success with postings.
+            # With references it is a success with postings.
             assert watch["references_discovered"] == 1
             assert entry["consecutive_failed_or_empty"] == 0
-            assert entry["last_success_on"] == entry["last_nonempty_on"] == today
-            assert entry["last_status"] == "ok"
-        assert entry["last_attempt_on"] == today
+            assert entry["last_nonempty_on"] == today
 
 
 def test_watchlist_target_past_the_run_deadline_is_skipped_not_failed(
@@ -1802,9 +1844,9 @@ def cooldown_run(
             {
                 COOLDOWN_TARGETS[position]: {
                     "added_on": None,
-                    # Probed today, so the next probe is not due: the run skips them.
+                    # Probed on the run's date, so the next probe is not due: the run skips them.
                     "first_attempt_on": "2026-11-29",
-                    "last_attempt_on": datetime.now(UTC).date().isoformat(),
+                    "last_attempt_on": BUDGET_RUN.date().isoformat(),
                     "consecutive_failed_or_empty": limit,
                     "consecutive_404s": limit,
                     "last_status": "not_found",
@@ -1819,6 +1861,7 @@ def cooldown_run(
         gold_storage=gold,
         clock=boards.clock,
         sleep=lambda seconds: sleeps.append((seconds, len(started))),
+        now=lambda: BUDGET_RUN,
     )
     # Fix the run order (it otherwise rotates by date) so positions name the same targets.
     monkeypatch.setattr(runner, "_ordered_targets", lambda targets, run_date: list(targets))

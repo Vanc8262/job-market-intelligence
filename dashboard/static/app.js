@@ -225,7 +225,7 @@ function boardHealthBlock(boardStates) {
   const counts = states.counts || {};
   const targets = states.targets || {};
   const names = (items) => (items || []).length ? `<div class="chip-list">${items.map((name) => `<span class="skill-chip">${escapeHtml(name)}</span>`).join("")}</div>` : `<span class="job-meta">None</span>`;
-  const lists = [["Awaiting confirmation", states.awaiting_confirmation, "dead candidates; confirm with dead_since in config"], ["Stale", targets.stale, "failed or found 0 postings on several runs in a row"], ["Suspicious", targets.suspicious, "answers, but with 0 postings for days on end"], ["Dead", targets.dead, "confirmed; out of the feed and market statistics"], ["Revived", states.revived, "dead_since set, but postings came back"]];
+  const lists = [["Awaiting confirmation", states.awaiting_confirmation, "dead candidates; confirm with dead_since in config"], ["Stale", targets.stale, "failed or found 0 postings on several runs in a row"], ["Suspicious", targets.suspicious, "answers, but with 0 postings for days on end"], ["Dead", targets.dead, "confirmed; out of the feed and market statistics"], ["Revived", states.revived, "answered with postings again after being dead or a dead candidate"]];
   return `<section class="intel-block wide">${intelHeading("Board health", "Latest GitHub and laptop runs")}${opsMeta(Object.entries(BOARD_STATE_LABELS).map(([key, label]) => [label, number(counts[key])]))}${marketTable(["List", "Boards", "Meaning"], lists.map(([label, items, detail]) => `<tr><td><strong>${escapeHtml(label)}</strong></td><td>${names(items)}</td><td>${escapeHtml(detail)}</td></tr>`).join(""))}</section>`;
 }
 

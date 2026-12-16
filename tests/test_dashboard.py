@@ -512,8 +512,8 @@ def test_dashboard_assets_show_only_the_market_views() -> None:
     assert 'id="operationsPanel" aria-label="Pipeline operations" hidden>' in index
     for removed_view in ("opportunities", "shortlist", "simulator", "labels"):
         assert f'data-view="{removed_view}"' not in index
-    assert "/app.js?v=market-v28" in index
-    assert "/styles.css?v=market-v28" in index
+    assert "/app.js?v=market-v29" in index
+    assert "/styles.css?v=market-v29" in index
 
 
 @pytest.mark.skipif(

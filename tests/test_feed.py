@@ -41,7 +41,7 @@ from models.job_posting import (
     SourceType,
     WorkplaceType,
 )
-from pipeline.board_health import BOARD_HEALTH_KEY, BOARD_STATES
+from pipeline.board_health import BOARD_HEALTH_KEY, BOARD_STATES, LOCAL_BOARD_HEALTH_KEY
 from processors.requirements import Requirement, RequirementKind
 from storage import GoldStorage, SilverStorage
 from tests.support.targets import COHORT_FIELDS
@@ -1163,3 +1163,62 @@ def test_revived_board_lines_return_with_original_first_seen(
         "example-lever": "ok",
         "example-ok": "ok",
     }
+
+
+@pytest.mark.parametrize("key", [BOARD_HEALTH_KEY, LOCAL_BOARD_HEALTH_KEY])
+@pytest.mark.parametrize("broken", ["bad entry", "bad json"])
+def test_malformed_board_health_file_leaves_gold_and_feed_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str, broken: str
+) -> None:
+    from loguru import logger
+
+    from analytics import SilverToGoldRunner
+
+    secret_name = "example-secret-watch"
+    config = write_targets(
+        tmp_path,
+        monkeypatch,
+        lever_target("example-live"),
+        lever_target("example-dead", dead_since="2026-11-15", dead_reason="board removed"),
+    )
+    silver_store = SilverStorage(config.settings.paths.silver_dir)
+    silver_store.save("lever/a1", silver("a1", target="example-live", source="lever"))
+    silver_store.save("lever/b1", silver("b1", target="example-dead", source="lever"))
+    gold = GoldStorage(config.settings.paths.gold_dir)
+    gold.save("collection/latest", summary(("example-live", True), ("example-dead", True)))
+    if broken == "bad entry":
+        gold.save(key, {"example-live": health_entry(), secret_name: {"last_success_on": "soon"}})
+    else:
+        path = gold.path_for(key, ".json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'{{"{secret_name}": {{"last_status": ', encoding="utf-8")
+
+    records: list[str] = []
+    sink = logger.add(lambda message: records.append(message), serialize=True, level="WARNING")
+    try:
+        gold_result = SilverToGoldRunner(
+            config, silver_storage=silver_store, gold_storage=gold
+        ).run(run_id="gold-broken-health", generated_at=GENERATED_AT)
+        feed_result = build_configured_feed(config, generated_at=GENERATED_AT)
+    finally:
+        logger.remove(sink)
+
+    # The confirmed dead board stays out of both; the unreadable file only loses its entries.
+    assert gold_result.excluded_dead_board == 1
+    assert gold_result.summary()["market_records"] == 1
+    out = tmp_path / "gold" / config.feed.output_dir
+    assert feed_result.failures == []
+    assert [line["job_id"] for line in all_lines(out)] == ["a1"]
+    assert {t["name"]: t["board_state"] for t in manifest(out)["targets"]} == {
+        "example-dead": "dead",
+        "example-live": "ok",
+    }
+    warnings = [json.loads(record) for record in records]
+    unreadable = [
+        warning
+        for warning in warnings
+        if warning["record"]["extra"].get("event") == "board_health_unreadable"
+    ]
+    assert unreadable, "an unreadable board health file is logged"
+    assert all(warning["record"]["level"]["name"] == "WARNING" for warning in unreadable)
+    assert secret_name not in "".join(records)

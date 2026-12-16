@@ -6,7 +6,7 @@ import hashlib
 import os
 import re
 from collections.abc import Iterable
-from datetime import date
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal, Self, TypeVar, cast
@@ -811,8 +811,8 @@ class ExtractorTargetBase(BaseModel):
 
     @model_validator(mode="after")
     def validate_dead_board(self) -> Self:
-        """Reject a dead_since in the future and a dead_reason without dead_since."""
-        if self.dead_since is not None and self.dead_since > date.today():
+        """Reject a dead_since after today (UTC) and a dead_reason without dead_since."""
+        if self.dead_since is not None and self.dead_since > datetime.now(UTC).date():
             raise ValueError(f"target {self.name} dead_since must not be in the future")
         if self.dead_reason is not None and self.dead_since is None:
             raise ValueError(f"target {self.name} dead_reason needs dead_since")

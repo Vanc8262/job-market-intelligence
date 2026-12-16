@@ -8,24 +8,29 @@ thresholds of ``config/collection.yaml`` and a person's ``dead_since`` confirmat
 the states ``ok``, ``stale``, ``suspicious``, ``dead_candidate`` and ``dead``
 (docs/design/2026-12-15-dead-board-rule.md).
 
-An attempt is a run that asked the board; skipped runs record nothing, so they neither extend
-nor reset a streak, while calendar days still count. A *probe-only* board (confirmed ``dead``,
+An attempt is a run that got an answer to judge; skipped runs, and runs the watchlist budget
+stopped before any search or listing answered, record nothing, so they neither extend nor
+reset a streak, while calendar days still count. A *probe-only* board (confirmed ``dead``,
 or answering 404 on ``dead_after_404_runs`` runs in a row) is asked only when its weekly probe
 is due, ``probe_every_days`` after its last attempt; other runs skip it (``skipped:
 disabled``, not a failure). A probe that succeeds with postings revives the board. A changed
-``added_on`` marks a re-added board and resets its entry, so it is collected again at once.
+``added_on`` marks a re-added board and resets its entry, so it is collected again at once;
+readers (Gold, the feed, ``scripts/board_status.py``) see such an entry as fresh without
+writing, and read a malformed file as empty with a warning, so confirmed dead boards stay dead.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import asdict, dataclass, fields
 from datetime import date
-from typing import Literal
+from typing import Literal, get_args
 
 from extractors.registry import ExtractorRegistry
 from storage import GoldStorage
 from utils.config import BoardStatusConfig, Config
+from utils.logger import log_event
 
 BOARD_HEALTH_KEY = "collection/board_health"
 LOCAL_BOARD_HEALTH_KEY = "collection/local/board_health"
@@ -53,6 +58,49 @@ class BoardHealthEntry:
 
 def _day(value: str | None) -> date | None:
     return date.fromisoformat(value) if value is not None else None
+
+
+_DATE_FIELDS = (
+    "added_on",
+    "first_attempt_on",
+    "last_attempt_on",
+    "last_success_on",
+    "last_nonempty_on",
+)
+_STATUSES: tuple[str, ...] = get_args(BoardStatus)
+_KNOWN_FIELDS = frozenset(field.name for field in fields(BoardHealthEntry))
+
+
+def _parse_entry(raw: object, where: str) -> BoardHealthEntry:
+    """Return one validated entry; ``where`` names it in errors (never by target name)."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where} must be a mapping")
+    # Unknown keys (such as an older file's ``disabled_since``) are ignored and missing keys
+    # default, so files written before the board states load unchanged.
+    values = {key: value for key, value in raw.items() if key in _KNOWN_FIELDS}
+    for key in _DATE_FIELDS:
+        value = values.get(key)
+        if value is not None and not _is_iso_date(value):
+            raise ValueError(f"{where}: {key} must be an ISO date (YYYY-MM-DD) or null")
+    for counter in _COUNTERS:
+        value = values.get(counter)
+        if value is None:
+            values[counter] = 0
+        elif isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"{where}: {counter} must be a whole number of 0 or more")
+    status = values.get("last_status")
+    if status is not None and status not in _STATUSES:
+        raise ValueError(f"{where}: last_status must be one of {list(_STATUSES)} or null")
+    return BoardHealthEntry(**values)
+
+
+def _is_iso_date(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
 
 
 def is_revived(entry: BoardHealthEntry, dead_since: date | None) -> bool:
@@ -98,31 +146,53 @@ class BoardHealth:
         *,
         settings: BoardStatusConfig,
         key: str = BOARD_HEALTH_KEY,
+        strict: bool = True,
     ) -> None:
-        """Bind the Gold storage that holds ``collection/board_health.json``."""
+        """Bind the Gold storage that holds ``collection/board_health.json``.
+
+        A malformed file raises ``ValueError`` (the collection run stops before it writes
+        over it); with ``strict`` off it reads as having no entries and logs a warning.
+        """
         self.storage = storage
         self.key = key
         self.settings = settings
-        self.entries: dict[str, BoardHealthEntry] = self._load()
+        try:
+            self.entries: dict[str, BoardHealthEntry] = self._load()
+        except (OSError, ValueError) as exc:
+            if strict:
+                raise
+            # Gold, the feed and the reports must not stop on a bad file: read it as empty,
+            # so every target is ok apart from the confirmed dead ones, and say so.
+            log_event(
+                "WARNING",
+                "Board health file {key} is unreadable, read as having no entries: {error}",
+                component="board_health",
+                event="board_health_unreadable",
+                key=self.key,
+                error=str(exc),
+            )
+            self.entries = {}
 
     def _load(self) -> dict[str, BoardHealthEntry]:
         if not self.storage.exists(self.key):
             return {}
-        payload = self.storage.load(self.key)
+        try:
+            payload = self.storage.load(self.key)
+        except ValueError as exc:
+            where = (
+                f" (line {exc.lineno}, column {exc.colno})"
+                if isinstance(exc, json.JSONDecodeError)
+                else ""
+            )
+            raise ValueError(f"{self.key}.json is not valid JSON{where}") from None
         if not isinstance(payload, dict):
-            raise ValueError("board_health.json must hold a mapping of target names")
-        known = {field.name for field in fields(BoardHealthEntry)}
-        entries: dict[str, BoardHealthEntry] = {}
-        for name, raw in payload.items():
-            if not isinstance(raw, dict):
-                raise ValueError(f"board_health.json entry for {name} must be a mapping")
-            # Unknown keys (such as an older file's ``disabled_since``) are ignored and missing
-            # keys default, so files written before the board states load unchanged.
-            values = {key: value for key, value in raw.items() if key in known}
-            for counter in _COUNTERS:
-                values[counter] = int(values.get(counter) or 0)
-            entries[str(name)] = BoardHealthEntry(**values)
-        return entries
+            raise ValueError(f"{self.key}.json must hold a mapping of target names")
+        # Errors name an entry by its position, never by its target name: the file holds
+        # private watchlist names, and these messages reach logs and CI output.
+        return {
+            str(name): _parse_entry(raw, f"{self.key}.json entry {index}")
+            for index, (name, raw) in enumerate(payload.items(), start=1)
+        }
 
     def probe_only(self, target_name: str, added_on: date | None, dead_since: date | None) -> bool:
         """Return whether a target is asked only by its weekly probe.
@@ -169,6 +239,18 @@ class BoardHealth:
         else:
             entry.consecutive_failed_or_empty += 1
             entry.consecutive_404s = entry.consecutive_404s + 1 if status == "not_found" else 0
+        return entry
+
+    def view(self, target_name: str, added_on: date | None) -> BoardHealthEntry:
+        """Return a target's entry as the next run would see it, without changing the record.
+
+        An entry recorded under another ``added_on`` belongs to the board before it was
+        re-added, so it reads as a fresh entry.
+        """
+        configured = added_on.isoformat() if added_on is not None else None
+        entry = self.entries.get(target_name)
+        if entry is None or entry.added_on != configured:
+            return BoardHealthEntry(added_on=configured)
         return entry
 
     def state(self, target_name: str, run_date: date, dead_since: date | None) -> BoardState:
@@ -221,22 +303,29 @@ class BoardHealth:
         return entry
 
 
-def _configured_boards(
-    config: Config, gold_storage: GoldStorage, registry: ExtractorRegistry | None
-) -> Iterator[tuple[str, BoardHealth, date | None]]:
-    """Yield every configured target with the board health record it lives in.
+def configured_board_entries(
+    config: Config,
+    gold_storage: GoldStorage,
+    *,
+    registry: ExtractorRegistry | None = None,
+) -> Iterator[tuple[str, BoardHealthEntry, date | None]]:
+    """Yield every configured target with its entry, as the next run sees it, and dead_since.
 
     Every target of the extractor registry (public and watchlist, enabled or not) is listed.
-    Local targets read ``collection/local/board_health``, the rest ``collection/board_health``;
-    a missing file holds no entries.
+    Local targets read ``collection/local/board_health``, the rest ``collection/board_health``.
+    A missing file holds no entries, and so does an unreadable or malformed one (a warning
+    without target names is logged), so confirmed dead boards stay dead. An entry recorded
+    under another ``added_on`` reads as fresh (see :meth:`BoardHealth.view`); nothing is
+    written.
     """
     registry = registry or ExtractorRegistry(config=config)
     settings = config.collection.board_status
-    shared = BoardHealth(gold_storage, settings=settings, key=BOARD_HEALTH_KEY)
-    local = BoardHealth(gold_storage, settings=settings, key=LOCAL_BOARD_HEALTH_KEY)
+    shared = BoardHealth(gold_storage, settings=settings, key=BOARD_HEALTH_KEY, strict=False)
+    local = BoardHealth(gold_storage, settings=settings, key=LOCAL_BOARD_HEALTH_KEY, strict=False)
     for name in registry.configured_names:
         health = local if registry.is_local(name) else shared
-        yield name, health, registry.target(name).dead_since
+        target = registry.target(name)
+        yield name, health.view(name, target.added_on), target.dead_since
 
 
 def configured_board_states(
@@ -251,9 +340,12 @@ def configured_board_states(
     A target with no board health entry is ``ok``, or ``dead`` when its ``dead_since`` is set.
     The registry defaults to the one built from ``config``.
     """
+    settings = config.collection.board_status
     return {
-        name: health.state(name, as_of, dead_since)
-        for name, health, dead_since in _configured_boards(config, gold_storage, registry)
+        name: evaluate(entry, settings, as_of, dead_since)
+        for name, entry, dead_since in configured_board_entries(
+            config, gold_storage, registry=registry
+        )
     }
 
 
@@ -268,12 +360,13 @@ def dead_targets(
     Revival compares only dates already recorded with ``dead_since``, so no ``as_of`` is
     needed. Gold leaves these targets out of market records and the feed out of its files.
     """
-    dead: set[str] = set()
-    for name, health, dead_since in _configured_boards(config, gold_storage, registry):
-        entry = health.entries.get(name) or BoardHealthEntry()
-        if dead_since is not None and not is_revived(entry, dead_since):
-            dead.add(name)
-    return dead
+    return {
+        name
+        for name, entry, dead_since in configured_board_entries(
+            config, gold_storage, registry=registry
+        )
+        if dead_since is not None and not is_revived(entry, dead_since)
+    }
 
 
 __all__ = [
@@ -284,6 +377,7 @@ __all__ = [
     "BoardHealthEntry",
     "BoardState",
     "BoardStatus",
+    "configured_board_entries",
     "configured_board_states",
     "dead_targets",
     "evaluate",

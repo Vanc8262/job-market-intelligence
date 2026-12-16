@@ -262,17 +262,21 @@ search or a slow retry stops mid-search (recorded as skipped, not failed), and n
 longer than `max_retry_wait_seconds` (60, `settings.yaml`) whatever `Retry-After` asks. A
 partly cut target still counts as succeeded for board health and the lifecycle: the postings
 it fetched are current and are not aged. The feed manifest marks it `partial` and does not
-advance its `last_successful_run`. A cut target that found no references at all counts as a
-failed attempt in board health: the board never really answered.
+advance its `last_successful_run`. For board health, a target cut after its searches answered
+is a normal success (an empty one when they found nothing); a target cut before any search or
+listing answered is not an attempt, so board health records nothing for it.
 
 **Board health.** Every run gives each target a board state (the dead-board rule,
 `docs/design/2026-12-15-dead-board-rule.md`). `gold/collection/board_health.json` keeps each
 target's dates (first, last, last successful and last non-empty attempt) and its streaks of
 failed-or-empty runs and of HTTP 404 runs; the laptop run keeps its own copy under
-`collection/local/`. An attempt is a run that asked the board: a skipped target (budget,
-throttle stop, waiting for its probe) neither extends nor resets a streak, but calendar days
-still count. A success counts even when the budget cut it, unless it found no references
-(then it is a failed attempt). The thresholds are in `board_status` in `collection.yaml`:
+`collection/local/`. An attempt is a run that got an answer from the board: a skipped target
+(budget, throttle stop, waiting for its probe) neither extends nor resets a streak, and neither
+does a target the watchlist budget stopped before any search or listing answered; calendar
+days still count. A target cut after its searches answered is a success (empty if it found no
+references). Entries written before the board states existed start their 14-day and 7-day
+clocks at their first run after the change. The thresholds are in `board_status` in
+`collection.yaml`:
 
 | State | When |
 | --- | --- |
@@ -282,12 +286,20 @@ still count. A success counts even when the budget cut it, unless it found no re
 | `dead_candidate` | `dead_after_days` (14) days since the last successful collect, or `dead_after_404_runs` (3) straight 404 (board not found) runs |
 | `dead` | a person confirmed it with `dead_since` |
 
-A dead candidate is only listed: it stays collected and in the feed until a person decides.
-To confirm a dead board, add `dead_since: YYYY-MM-DD` (not in the future) and an optional short
-`dead_reason` to its target, in `config/extractors.yaml` for a public board or in jmip-data
-`config/watchlist.yaml` for a private one. A dead board's postings leave the market summaries
-(the Gold manifest counts them as `excluded_dead_board`) and its feed file is removed; Bronze
-and Silver keep them.
+A dead candidate is listed for a person to decide; it is never dropped on its own. A 14-day
+candidate keeps being collected in full; a 404 candidate is probed weekly (below). Both stay in
+the feed until a person confirms. To confirm a dead board, add `dead_since: YYYY-MM-DD` (not
+after today, UTC) and an optional short `dead_reason` to its target, in
+`config/extractors.yaml` for a public board or in jmip-data `config/watchlist.yaml` for a
+private one. Set `dead_since` on or after the board's last non-empty date (`last_nonempty_on`
+in `scripts/board_status.py`); an earlier date counts the board as revived at once. A watchlist
+dead candidate shows only as `watchlist#<hash>`: find its target in the private jmip-data
+`config/watchlist.yaml` (and `gold/collection/board_health.json`, or the `local/` copy, which
+hold the real names); `utils.config.watchlist_label(name)` gives a name's label. A
+`dead_since` on a watchlist entry that shares a public board's route is ignored: the public
+target wins, so confirm that board in `config/extractors.yaml`. A dead board's postings leave
+the market summaries (the Gold manifest counts them as `excluded_dead_board`) and its feed file
+is removed; Bronze and Silver keep them.
 
 A confirmed dead board, or a 404 dead candidate, is probed: it is asked once every
 `probe_every_days` (7) days, after the other market targets (census boards with their normal
@@ -295,8 +307,12 @@ listing, queried boards with their first query only), and listed as `skipped: di
 `disabled_targets` in between; `probed_targets` lists this run's probes. A probe that finds
 postings (a success with postings dated after `dead_since`) revives the board: it returns to
 `ok` and to Gold and the feed, with no YAML edit. The run summary lists it under `revived` so
-a person can tidy the `dead_since` line. A changed `added_on` resets a target's record, so a re-added board is
-collected again at once.
+a person can tidy the `dead_since` line. A probe that fails (a weekly 404) still counts as a
+failed operation in the run's extraction failure rate, a small share. A changed `added_on`
+resets a target's record, so a re-added board is collected again at once; Gold, the feed and
+`scripts/board_status.py` read the old entry as fresh before that run. If a board health file
+is unreadable or malformed, the collection run stops, while Gold, the feed and the reports read
+it as empty (a warning without target names), so confirmed dead boards stay out.
 
 Each run summary (`collection/latest.json`, and `collection/local/latest.json` for the laptop
 run) carries a `board_states` block: counts per state, the target names per state, and

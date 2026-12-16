@@ -176,14 +176,22 @@ class CandidateTargetOutcome:
         return "succeeded" if self.succeeded else "failed"
 
     @property
-    def board_status(self) -> BoardStatus:
-        """Return the board-health status this attempt records.
+    def board_attempted(self) -> bool:
+        """Return whether board health records this outcome as an attempt.
 
-        A success the watchlist budget cut before any reference was found counts as a failed
-        attempt: the board never really answered, so it is neither an empty answer nor a
-        successful collect.
+        Skipped targets (disabled, or budget-skipped) were never asked. Neither was a target
+        the watchlist budget stopped before any search or listing answered: what it sent
+        failed or was cut, so the board gave no answer to judge. A budget-stopped target
+        whose searches answered is a normal attempt (a success, empty when it found nothing).
         """
-        if self.succeeded and not (self.budget_stop and self.references_discovered == 0):
+        if self.disabled or self.budget_skipped:
+            return False
+        return not (self.budget_stop and not any(query.succeeded for query in self.queries))
+
+    @property
+    def board_status(self) -> BoardStatus:
+        """Return the board-health status this attempt records."""
+        if self.succeeded:
             return "ok"
         return "not_found" if self.not_found else "error"
 
@@ -597,9 +605,9 @@ class CandidateCollectionRunner:
                 probe=probe,
             )
             outcome = replace(outcome, watchlist_only=watchlist_only)
-            # A budget-skipped outcome had every search cut before it was sent: the board was
-            # never asked, so board health records nothing.
-            if not outcome.budget_skipped:
+            # A budget-skipped outcome, or one the budget stopped before any search answered,
+            # gives no answer to judge, so board health records nothing.
+            if outcome.board_attempted:
                 if probe:
                     probed.append(self.registry.log_name(target))
                 entry = health.record(

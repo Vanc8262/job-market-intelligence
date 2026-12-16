@@ -409,3 +409,46 @@ def test_dead_board_postings_leave_every_market_summary(
     assert result.summary()["market_records"] == 1
     # Silver keeps the dead board's posting as it was: nothing rewritten, nothing removed.
     assert {path: path.read_bytes() for path in silver.root.rglob("*.json")} == silver_before
+
+
+def test_fingerprint_changes_when_a_board_dies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def write_targets(file_name: str, **dead: object) -> None:
+        # A new file each time: Config re-reads the targets only when their path changes.
+        target = {**COHORT_FIELDS, "name": "example-lever", "source": "lever", "site": "ex"}
+        path = tmp_path / file_name
+        path.write_text(json.dumps({"targets": [{**target, **dead}]}), encoding="utf-8")
+        monkeypatch.setenv("JMIP_EXTRACTOR_TARGETS_FILE", str(path))
+
+    write_targets("alive.yaml")
+    runner, silver, _gold = build_runner(tmp_path)
+    record = posting(
+        "lever-one",
+        title="Data Engineer",
+        normalized_title="Data Engineer",
+        family="data_engineering",
+        employer="Example Data",
+        location="Remote - United States",
+        region="United States",
+        workplace=WorkplaceType.REMOTE,
+        skills=["Python"],
+        salary=(100_000, 140_000),
+    )
+    record.metadata.target = "example-lever"
+    silver.save("lever/one", record)
+    built_at = datetime(2026, 8, 25, tzinfo=UTC)
+    alive = runner.run(run_id="gold-alive", generated_at=built_at)
+
+    # Same Silver records, but the board is now confirmed dead: different market records.
+    write_targets("dead.yaml", dead_since="2026-08-01")
+    runner, _silver, _gold = build_runner(tmp_path)
+    dead = runner.run(run_id="gold-dead", generated_at=built_at)
+
+    assert alive.summary()["market_records"] == 1
+    assert dead.summary()["market_records"] == 0
+    assert dead.input_fingerprint != alive.input_fingerprint
+    # And the fingerprint stays stable while the dead set does not change.
+    assert runner.run(run_id="gold-dead-2", generated_at=built_at).input_fingerprint == (
+        dead.input_fingerprint
+    )

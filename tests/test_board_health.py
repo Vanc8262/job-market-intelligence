@@ -669,7 +669,8 @@ def test_run_summary_lists_board_states(tmp_path: Path) -> None:
     from utils.config import parse_watchlist, watchlist_label
 
     secret_name = "example-watch-co"
-    today = datetime.now(UTC).date()
+    run_at = datetime(2026, 12, 10, 10, 17, tzinfo=UTC)
+    today = run_at.date()
     public = [
         {**COHORT_FIELDS, "name": name, "source": "lever", "site": site}
         for name, site in [
@@ -738,7 +739,7 @@ def test_run_summary_lists_board_states(tmp_path: Path) -> None:
             },
         },
     )
-    runner = CandidateCollectionRunner(registry, gold_storage=gold)
+    runner = CandidateCollectionRunner(registry, gold_storage=gold, now=lambda: run_at)
     result = runner.run(
         query_names=["data"],
         client=httpx.Client(transport=httpx.MockTransport(StateBoards().handler)),
@@ -1082,7 +1083,13 @@ def test_configured_board_states_merge_the_github_and_local_files(
         "first_attempt_on": "2026-11-20",
     }
     # The GitHub file holds an entry under a local target's name; only the local file counts.
-    gold.save(BOARD_HEALTH_KEY, {"example-lever": four_404s, "example-watch-local": four_404s})
+    gold.save(
+        BOARD_HEALTH_KEY,
+        {
+            "example-lever": {**four_404s, "added_on": str(COHORT_FIELDS["added_on"])},
+            "example-watch-local": four_404s,
+        },
+    )
     gold.save(
         LOCAL_BOARD_HEALTH_KEY,
         {
@@ -1122,3 +1129,129 @@ def test_configured_board_states_merge_the_github_and_local_files(
         "example-public-dead",
         "example-watch-revived",
     }
+
+
+def test_readers_treat_a_readded_board_as_fresh(tmp_path: Path) -> None:
+    import importlib.util
+
+    from pipeline.board_health import BOARD_HEALTH_KEY, configured_board_states, dead_targets
+
+    script = Path(__file__).resolve().parents[1] / "scripts" / "board_status.py"
+    spec = importlib.util.spec_from_file_location("board_status_readded", script)
+    assert spec is not None and spec.loader is not None
+    board_status = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(board_status)
+
+    readded = "2026-12-05"
+    registry = ExtractorRegistry(
+        targets=ExtractorTargetsConfig.model_validate(
+            {
+                "targets": [
+                    {
+                        **COHORT_FIELDS,
+                        "name": name,
+                        "source": "lever",
+                        "site": name.replace("-", ""),
+                        "added_on": readded,
+                        **fields,
+                    }
+                    for name, fields in (
+                        ("example-back", {}),
+                        ("example-confirmed", {"dead_since": "2026-11-20"}),
+                    )
+                ]
+            }
+        ),
+        bronze_storage=BronzeStorage(tmp_path / "bronze"),
+        checkpoint_manager=CheckpointManager(tmp_path / "checkpoints"),
+    )
+    gold = GoldStorage(tmp_path / "gold")
+    old_added = "2026-10-01"
+    gold.save(
+        BOARD_HEALTH_KEY,
+        {
+            # Under its old added_on: a 404 dead candidate.
+            "example-back": {
+                "added_on": old_added,
+                "first_attempt_on": "2026-10-01",
+                "last_attempt_on": "2026-11-20",
+                "last_success_on": "2026-11-10",
+                "last_nonempty_on": "2026-11-10",
+                "consecutive_failed_or_empty": 4,
+                "consecutive_404s": 4,
+                "last_status": "not_found",
+            },
+            # Under its old added_on: postings after dead_since, so revived.
+            "example-confirmed": {
+                "added_on": old_added,
+                "first_attempt_on": "2026-10-01",
+                "last_attempt_on": "2026-11-30",
+                "last_success_on": "2026-11-30",
+                "last_nonempty_on": "2026-11-30",
+                "consecutive_failed_or_empty": 0,
+                "consecutive_404s": 0,
+                "last_status": "ok",
+            },
+        },
+    )
+    path = gold.path_for(BOARD_HEALTH_KEY, ".json")
+    before = path.read_bytes()
+    as_of = date(2026, 12, 6)
+
+    # The re-added board starts fresh: ok, or dead while its dead_since stands.
+    assert configured_board_states(registry.config, gold, as_of, registry=registry) == {
+        "example-back": "ok",
+        "example-confirmed": "dead",
+    }
+    assert dead_targets(registry.config, gold, registry=registry) == {"example-confirmed"}
+    rows = {row["name"]: row for row in board_status.board_status(registry, gold, as_of)["targets"]}
+    assert rows["example-back"]["state"] == "ok"
+    assert rows["example-back"]["consecutive_404s"] == 0
+    assert rows["example-back"]["last_success_on"] is None
+    assert rows["example-confirmed"]["state"] == "dead"
+    assert rows["example-confirmed"]["last_nonempty_on"] is None
+    # Readers never write: the next collection run resets the entries.
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("first_attempt_on", "yesterday"),
+        ("last_attempt_on", 20261201),
+        ("last_success_on", "2026-13-01"),
+        ("last_nonempty_on", ["2026-12-01"]),
+        ("added_on", "soon"),
+        ("last_status", "gone"),
+        ("consecutive_404s", "three"),
+        ("consecutive_failed_or_empty", -1),
+    ],
+)
+def test_board_health_load_rejects_malformed_entries_without_naming_them(
+    tmp_path: Path, field: str, value: object
+) -> None:
+    secret_name = "example-secret-watch"
+    gold = GoldStorage(tmp_path / "gold")
+    gold.save(
+        "collection/board_health",
+        {"example-fine": {"last_status": "ok"}, secret_name: {field: value}},
+    )
+
+    with pytest.raises(ValueError) as error:
+        BoardHealth(gold, settings=SETTINGS)
+
+    assert secret_name not in str(error.value)
+    assert field in str(error.value)
+
+
+def test_board_health_load_rejects_bad_json_and_non_mappings(tmp_path: Path) -> None:
+    gold = GoldStorage(tmp_path / "gold")
+    path = gold.path_for("collection/board_health", ".json")
+    path.parent.mkdir(parents=True)
+    path.write_text('{"example-secret-watch": {', encoding="utf-8")
+    with pytest.raises(ValueError, match="board_health"):
+        BoardHealth(gold, settings=SETTINGS)
+    gold.save("collection/board_health", {"example-secret-watch": ["not", "a", "mapping"]})
+    with pytest.raises(ValueError) as error:
+        BoardHealth(gold, settings=SETTINGS)
+    assert "example-secret-watch" not in str(error.value)

@@ -41,9 +41,12 @@ health file; readers merge them by target):
 Definitions:
 
 - A *successful collect* is a target outcome of `succeeded` (the listing answered); a
-  budget-stopped (partial) success counts. Runs where the target was `skipped` (budget,
-  throttle stop before any request, waiting for a probe, deadline) are not attempts: they
-  neither extend nor reset a streak, but calendar days still count toward 14.
+  budget-stopped (partial) success whose searches answered before the cut counts.
+- Runs where the target was `skipped` (budget, throttle stop before any request, waiting for
+  a probe, deadline) are not attempts, and neither is a run the watchlist budget stopped
+  before any search or listing answered (no search in the outcome succeeded): board health
+  records nothing for them, so they neither extend nor reset a streak, but calendar days still
+  count toward 14.
 - *Empty* means a successful collect with 0 references found.
 - A board that succeeds again with postings returns to ok automatically, including a
   confirmed dead board (revival: a success with postings dated after `dead_since`). Revival

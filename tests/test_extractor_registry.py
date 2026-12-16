@@ -1,5 +1,6 @@
 """Tests for configuration-driven extractor construction."""
 
+import time
 from pathlib import Path
 
 import httpx
@@ -677,12 +678,12 @@ def test_watchlist_query_name_clash_is_rejected(
 
 
 def test_dead_since_in_the_future_is_rejected() -> None:
-    from datetime import date, timedelta
+    from datetime import UTC, date, datetime, timedelta
 
     from utils.config import parse_watchlist
 
     base = {**COHORT_FIELDS, "name": "example-lever", "source": "lever", "site": "example"}
-    today = date.today()
+    today = datetime.now(UTC).date()
     confirmed = ExtractorTargetsConfig.model_validate(
         {"targets": [{**base, "dead_since": today.isoformat(), "dead_reason": "board removed"}]}
     )
@@ -712,3 +713,34 @@ def test_dead_reason_needs_dead_since() -> None:
         ExtractorTargetsConfig.model_validate(
             {"targets": [{**base, "dead_since": "2026-12-01", "dead_reason": "x" * 201}]}
         )
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset (POSIX)")
+def test_dead_since_future_check_uses_the_utc_date(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    base = {**COHORT_FIELDS, "name": "example-lever", "source": "lever", "site": "example"}
+    utc_today = datetime.now(UTC).date()
+    # A local zone whose date differs from the UTC date right now: 12 hours behind before
+    # noon UTC (local yesterday), 14 hours ahead after (local tomorrow). POSIX TZ names
+    # invert the sign.
+    behind = datetime.now(UTC).hour < 12
+    monkeypatch.setenv("TZ", "Etc/GMT+12" if behind else "Etc/GMT-14")
+    time.tzset()
+    try:
+        if behind:
+            # The UTC date is today, though the local calendar has not reached it yet.
+            parsed = ExtractorTargetsConfig.model_validate(
+                {"targets": [{**base, "dead_since": utc_today.isoformat()}]}
+            )
+            assert parsed.targets[0].dead_since == utc_today
+        else:
+            # The local calendar has reached tomorrow, but the UTC date has not.
+            tomorrow = (utc_today + timedelta(days=1)).isoformat()
+            with pytest.raises(ValidationError, match="dead_since"):
+                ExtractorTargetsConfig.model_validate(
+                    {"targets": [{**base, "dead_since": tomorrow}]}
+                )
+    finally:
+        monkeypatch.undo()
+        time.tzset()

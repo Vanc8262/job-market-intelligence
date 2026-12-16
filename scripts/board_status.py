@@ -26,13 +26,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from extractors.registry import ExtractorRegistry
-from pipeline.board_health import (
-    BOARD_HEALTH_KEY,
-    LOCAL_BOARD_HEALTH_KEY,
-    BoardHealth,
-    BoardHealthEntry,
-    configured_board_states,
-)
+from pipeline.board_health import configured_board_entries, evaluate
 from storage import GoldStorage
 from utils.config import Config
 
@@ -42,19 +36,17 @@ def board_status(
 ) -> dict[str, object]:
     """Return the states, dates and counters of every configured target, sorted by name."""
     config = registry.config
-    states = configured_board_states(config, gold_storage, as_of, registry=registry)
     settings = config.collection.board_status
-    shared = BoardHealth(gold_storage, settings=settings, key=BOARD_HEALTH_KEY)
-    local = BoardHealth(gold_storage, settings=settings, key=LOCAL_BOARD_HEALTH_KEY)
     rows: list[dict[str, object]] = []
-    for name, state in states.items():
-        health = local if registry.is_local(name) else shared
-        entry = health.entries.get(name) or BoardHealthEntry()
-        dead_since = registry.target(name).dead_since
+    # An unreadable board health file reads as empty (with a warning on stderr), and an entry
+    # from before a board was re-added reads as fresh, exactly as Gold and the feed read them.
+    for name, entry, dead_since in configured_board_entries(
+        config, gold_storage, registry=registry
+    ):
         rows.append(
             {
                 "name": registry.log_name(name),
-                "state": state,
+                "state": evaluate(entry, settings, as_of, dead_since),
                 "last_success_on": entry.last_success_on,
                 "last_nonempty_on": entry.last_nonempty_on,
                 "consecutive_failed_or_empty": entry.consecutive_failed_or_empty,

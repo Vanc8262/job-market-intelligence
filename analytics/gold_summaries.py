@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -119,7 +120,7 @@ class SilverToGoldRunner:
         dead = dead_targets(self.config, self.gold_storage)
         market = [record for record in not_watchlist if record.metadata.target not in dead]
         excluded_dead_board = len(not_watchlist) - len(market)
-        fingerprint = self._input_fingerprint(analyzed)
+        fingerprint = self._input_fingerprint(analyzed, dead)
         context: dict[str, object] = {
             "run_id": active_run_id,
             "generated_at": built_at.isoformat(),
@@ -219,7 +220,8 @@ class SilverToGoldRunner:
         }
 
     @staticmethod
-    def _input_fingerprint(records: list[JobPosting]) -> str:
+    def _input_fingerprint(records: list[JobPosting], dead: Iterable[str]) -> str:
+        """Hash the analyzed records and the dead targets: equal hashes, equal market records."""
         identities = sorted(
             (
                 {
@@ -231,7 +233,7 @@ class SilverToGoldRunner:
             ),
             key=lambda item: str(item["job_id"]),
         )
-        return stable_json_hash({"records": identities})
+        return stable_json_hash({"records": identities, "dead_targets": sorted(dead)})
 
     def _skills_summary(
         self, records: list[JobPosting], context: dict[str, object]
