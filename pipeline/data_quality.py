@@ -129,6 +129,7 @@ class DataQualityGateway:
         duplicates = len(self._current_duplicates(scored, market_records))
         operational = collection_summary or self._latest_collection_summary()
         thresholds = self.quality.thresholds
+        skill_records = self._skill_scope_records(market_records)
 
         metrics = [
             self._minimum_metric(
@@ -176,9 +177,9 @@ class DataQualityGateway:
                 "skill_coverage",
                 sum(
                     bool(record.skills.explicit or record.skills.inferred)
-                    for record in market_records
+                    for record in skill_records
                 ),
-                len(market_records),
+                len(skill_records),
                 thresholds.skill_coverage,
             ),
             self._maximum_metric(
@@ -216,7 +217,9 @@ class DataQualityGateway:
                 blocking=False,
             )
         )
-        bayesian = self._bayesian_assessment(metrics, market_records)
+        bayesian = self._bayesian_assessment(
+            metrics, market_records, {"skill_coverage": skill_records}
+        )
         verdicts: dict[str, str] = {}
         if bayesian is not None:
             for check in cast(list[dict[str, object]], bayesian["checks"]):
@@ -267,8 +270,18 @@ class DataQualityGateway:
         )
         return result
 
+    def _skill_scope_records(self, market_records: list[JobPosting]) -> list[JobPosting]:
+        """Return the market records skill_coverage counts (``skill_coverage_scope``)."""
+        if self.quality.skill_coverage_scope == "all":
+            return market_records
+        technical = set(self.config.collection.technical_families)
+        return [record for record in market_records if record.position.family in technical]
+
     def _bayesian_assessment(
-        self, metrics: list[QualityMetric], records: list[JobPosting]
+        self,
+        metrics: list[QualityMetric],
+        records: list[JobPosting],
+        records_by_metric: Mapping[str, list[JobPosting]] | None = None,
     ) -> dict[str, object] | None:
         """Phase 8 B1: posterior probability that each rate meets its threshold."""
         settings = self.bayesian.quality_gate
@@ -294,7 +307,7 @@ class DataQualityGateway:
             if predicate is not None:
                 totals: Counter[str] = Counter()
                 hits: Counter[str] = Counter()
-                for record in records:
+                for record in (records_by_metric or {}).get(metric.name, records):
                     employer = record.company.normalized_name or record.company.name
                     totals[employer] += 1
                     hits[employer] += int(predicate(record))

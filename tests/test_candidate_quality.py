@@ -724,3 +724,79 @@ def test_watchlist_postings_leave_the_quality_gate(tmp_path: Path) -> None:
     reported = json.dumps(result.bayesian).lower()
     assert "other co" in reported  # ordinary employers are reported, so the absence means something
     assert "example watch co" not in json.dumps(result.bayesian).lower()
+
+
+def skill_scope_postings(silver: SilverStorage) -> None:
+    """Two technical postings with skills, two non-technical postings without any."""
+    for index, (family, skills) in enumerate(
+        [
+            ("data_engineering", ["Python"]),
+            ("software_engineering", ["Go"]),
+            ("sales", []),
+            ("operations", []),
+        ]
+    ):
+        posting = quality_posting(f"scope-{index}")
+        posting = posting.model_copy(
+            update={
+                "position": posting.position.model_copy(update={"family": family}),
+                "skills": SkillInfo(inferred=skills),
+                "company": CompanyInfo(name=f"Board {index}", normalized_name=f"Board {index}"),
+            }
+        )
+        silver.save(f"fixture/scope-{index}", posting)
+
+
+def test_skill_coverage_counts_every_market_posting_by_default(tmp_path: Path) -> None:
+    gateway, silver, _ = build_quality_gateway(tmp_path)
+    skill_scope_postings(silver)
+
+    result = gateway.run(collection_summary=collection_summary())
+
+    metric = {metric.name: metric for metric in result.metrics}["skill_coverage"]
+    assert (metric.numerator, metric.denominator) == (2, 4)
+    assert metric.passed is False
+
+
+def test_technical_skill_coverage_leaves_non_technical_families_out(tmp_path: Path) -> None:
+    gateway, silver, gold = build_quality_gateway(tmp_path)
+    gateway.quality = gateway.quality.model_copy(update={"skill_coverage_scope": "technical"})
+    skill_scope_postings(silver)
+
+    result = gateway.run(collection_summary=collection_summary())
+
+    metrics = {metric.name: metric for metric in result.metrics}
+    assert (metrics["skill_coverage"].numerator, metrics["skill_coverage"].denominator) == (2, 2)
+    assert metrics["skill_coverage"].passed is True
+    # Every other coverage metric still counts all four market postings.
+    assert metrics["description_coverage"].denominator == 4
+    checks = {
+        check["name"]: check for check in gold.load("data_quality/latest")["bayesian"]["checks"]
+    }
+    # Per-employer groups come from the same scope: only the two technical boards.
+    assert checks["skill_coverage"]["trials"] == 2
+    assert checks["skill_coverage"]["by_employer"]["prior"]["groups"] == 2
+    assert checks["description_coverage"]["by_employer"]["prior"]["groups"] == 4
+
+
+def test_technical_skill_coverage_fails_without_technical_postings(tmp_path: Path) -> None:
+    gateway, silver, _ = build_quality_gateway(tmp_path)
+    gateway.quality = gateway.quality.model_copy(update={"skill_coverage_scope": "technical"})
+    for index in range(2):
+        posting = quality_posting(f"sales-{index}")
+        posting = posting.model_copy(
+            update={"position": posting.position.model_copy(update={"family": "sales"})}
+        )
+        silver.save(f"fixture/sales-{index}", posting)
+
+    result = gateway.run(collection_summary=collection_summary())
+
+    metric = {metric.name: metric for metric in result.metrics}["skill_coverage"]
+    assert metric.denominator == 0
+    assert metric.passed is False
+
+
+def test_configured_skill_coverage_scope_is_technical() -> None:
+    from utils.config import Config
+
+    assert Config().data_quality.skill_coverage_scope == "technical"

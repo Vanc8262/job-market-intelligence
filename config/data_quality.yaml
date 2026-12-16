@@ -1,5 +1,9 @@
 description_minimum_characters: 50
 require_collection_summary: true
+# skill_coverage counts only market postings in a technical family (collection.yaml): census
+# boards bring whole boards whose sales and operations postings rarely name skills. The 50-board
+# dry run (2026-12-16) measured 0.48 over all postings, 0.78 over technical ones.
+skill_coverage_scope: technical
 thresholds:
   minimum_records: 50
   valid_title_coverage: 0.99
