@@ -492,6 +492,10 @@ class DataQualityConfig(BaseModel):
 
     description_minimum_characters: int = Field(default=50, ge=1)
     require_collection_summary: bool = True
+    # Which market records skill_coverage counts: every one ("all"), or only those in a
+    # collection.yaml technical family ("technical"). Census boards list whole boards (sales,
+    # operations) whose postings rarely name skills, so the gate measures where skills matter.
+    skill_coverage_scope: Literal["all", "technical"] = "all"
     thresholds: DataQualityThresholds = Field(default_factory=DataQualityThresholds)
 
 
