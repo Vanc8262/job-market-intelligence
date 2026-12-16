@@ -8,9 +8,12 @@ Usage:
 
 Downloads the whole board once, parses and normalizes every posting from that one response,
 and prints JSON: ``{source, token, answers, http_status, posting_count, us_posting_count,
-passed, reasons}``. Exits 1 when the board does not answer, has no postings, or has no US
-postings. A US posting is ``processors.market.is_us_market``: a stated or matched United
-States; a country filled from ``default_country`` does not count. Storage and checkpoints
+us_technical_posting_count, passed, reasons}``. Exits 1 when the board does not answer, has no
+postings, or has no US postings. A US posting is ``processors.market.is_us_market``: a stated or
+matched United States; a country filled from ``default_country`` does not count.
+``us_technical_posting_count`` counts US postings whose normalized role family is one of
+``technical_families`` in ``config/collection.yaml``; it is informational and never changes
+``passed`` or ``reasons``. Storage and checkpoints
 are throwaway temporary directories, so nothing is written to Bronze, Silver, Gold, or the
 configured checkpoint directory.
 """
@@ -38,6 +41,7 @@ from processors.market import is_us_market
 from processors.normalizer import JobPostingNormalizer
 from storage import BronzeStorage
 from utils.checkpoint import CheckpointManager
+from utils.config import Config
 
 SOURCES = ("greenhouse", "lever", "ashby")
 
@@ -79,6 +83,7 @@ def check_board(
         "http_status": None,
         "posting_count": 0,
         "us_posting_count": 0,
+        "us_technical_posting_count": 0,
         "passed": False,
         "reasons": [],
     }
@@ -95,8 +100,11 @@ def check_board(
                 return result
             result["answers"] = True
             result["http_status"] = 200
-            normalizer = JobPostingNormalizer()
+            config = Config()
+            technical_families = set(config.collection.technical_families)
+            normalizer = JobPostingNormalizer(config)
             us_count = 0
+            us_technical_count = 0
             for reference in references:
                 try:
                     posting = normalizer.normalize(
@@ -104,9 +112,12 @@ def check_board(
                     )
                 except Exception:  # noqa: BLE001 - one unparsable posting must not hide the rest
                     continue
-                us_count += is_us_market(posting)
+                if is_us_market(posting):
+                    us_count += 1
+                    us_technical_count += posting.position.family in technical_families
             result["posting_count"] = len(references)
             result["us_posting_count"] = us_count
+            result["us_technical_posting_count"] = us_technical_count
             if not references:
                 reasons.append("no postings")
             elif us_count == 0:
