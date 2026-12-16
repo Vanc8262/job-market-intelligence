@@ -193,7 +193,7 @@ any working directory.
 | --- | --- |
 | `config/extractors.yaml` | Company targets, identifiers, enablement, and order; every target needs `cohort` (YYYY-MM-label), `added_on`, `industry` (from `collection.yaml` `industries`) and `size_band` (`<200`, `200-1k`, `1k-10k`, `10k+`) |
 | `config/sources.yaml` | Source endpoints, access policies, rate limits, volatile fields, and enablement |
-| `config/collection.yaml` | Technical families, census vs queried sources, named market queries, per-target caps, `disable_after_404s`, `watchlist_budget`, industries |
+| `config/collection.yaml` | Technical families, census vs queried sources, named market queries, per-target caps, `board_status` thresholds (dead-board rule), `watchlist_budget`, industries |
 | `config/titles.yaml` | Title families (`family_rules`), aliases, and seniority normalization |
 | `config/skills.yaml` | Skill taxonomy, aliases, and `ambiguous` rules (R, C, Go, Excel, …) |
 | `config/requirements.yaml` | How requirement lines are found in a posting and classified (boilerplate, concepts, fields of study, traits, synonyms) |
@@ -262,21 +262,61 @@ search or a slow retry stops mid-search (recorded as skipped, not failed), and n
 longer than `max_retry_wait_seconds` (60, `settings.yaml`) whatever `Retry-After` asks. A
 partly cut target still counts as succeeded for board health and the lifecycle: the postings
 it fetched are current and are not aged. The feed manifest marks it `partial` and does not
-advance its `last_successful_run`.
+advance its `last_successful_run`. A cut target that found no references at all counts as a
+failed attempt in board health: the board never really answered.
 
-**Board health.** `gold/collection/board_health.json` counts each target's straight HTTP 404
-runs. After `disable_after_404s` (3) the board is disabled: later runs list it as
-`skipped: disabled` and under `disabled_targets` in the run summary, and its postings are not
-retired. To re-enable a board, a human bumps its `added_on` in `extractors.yaml` (or deletes
-its entry from `board_health.json`).
+**Board health.** Every run gives each target a board state (the dead-board rule,
+`docs/design/2026-12-15-dead-board-rule.md`). `gold/collection/board_health.json` keeps each
+target's dates (first, last, last successful and last non-empty attempt) and its streaks of
+failed-or-empty runs and of HTTP 404 runs; the laptop run keeps its own copy under
+`collection/local/`. An attempt is a run that asked the board: a skipped target (budget,
+throttle stop, waiting for its probe) neither extends nor resets a streak, but calendar days
+still count. A success counts even when the budget cut it, unless it found no references
+(then it is a failed attempt). The thresholds are in `board_status` in `collection.yaml`:
+
+| State | When |
+| --- | --- |
+| `ok` | none of the below |
+| `stale` | `stale_after_runs` (3) straight attempts failed or found 0 postings |
+| `suspicious` | the board answers, but with 0 postings for `suspicious_zero_days` (7) days or more; never dead on this alone |
+| `dead_candidate` | `dead_after_days` (14) days since the last successful collect, or `dead_after_404_runs` (3) straight 404 (board not found) runs |
+| `dead` | a person confirmed it with `dead_since` |
+
+A dead candidate is only listed: it stays collected and in the feed until a person decides.
+To confirm a dead board, add `dead_since: YYYY-MM-DD` (not in the future) and an optional short
+`dead_reason` to its target, in `config/extractors.yaml` for a public board or in jmip-data
+`config/watchlist.yaml` for a private one. A dead board's postings leave the market summaries
+(the Gold manifest counts them as `excluded_dead_board`) and its feed file is removed; Bronze
+and Silver keep them.
+
+A confirmed dead board, or a 404 dead candidate, is probed: it is asked once every
+`probe_every_days` (7) days, after the other market targets (census boards with their normal
+listing, queried boards with their first query only), and listed as `skipped: disabled` under
+`disabled_targets` in between; `probed_targets` lists this run's probes. A probe that finds
+postings (a success with postings dated after `dead_since`) revives the board: it returns to
+`ok` and to Gold and the feed, with no YAML edit. The run summary lists it under `revived` so
+a person can tidy the `dead_since` line. A changed `added_on` resets a target's record, so a re-added board is
+collected again at once.
+
+Each run summary (`collection/latest.json`, and `collection/local/latest.json` for the laptop
+run) carries a `board_states` block: counts per state, the target names per state, and
+`revived`; watchlist boards appear only as `watchlist#<hash>`. Pipeline operations shows the
+merged block (Collection view, "Board health"), with the dead candidates as "Awaiting
+confirmation". `scripts/board_status.py` prints every configured target's state, dates and
+counters as JSON (`--as-of YYYY-MM-DD` evaluates another day):
+
+```powershell
+.\.venv\Scripts\python.exe scripts\board_status.py
+```
 
 **Posting feed.** Each collection run (and `scripts/build_feed.py`) writes `gold/feed/` for
 the separate job-search-agent project: `postings/<target>.jsonl` with one line per active
 posting (public fields only, keyed by `posting_key` = `<source>:<target>:<external_id>`),
 `schema.json` and `CHANGELOG.md`, copied byte for byte from `config/feed/schema-<feed_version>.json`
 and `config/feed/CHANGELOG.md`, and `manifest.json` (`feed_version`, `row_count`,
-`schema_hash`, `quality_gate`, and each target's `last_successful_run` and `last_run_outcome`:
-`succeeded`, `partial`, `failed`, `skipped` or null). Settings are in `config/feed.yaml`; a file
+`schema_hash`, `quality_gate`, and each target's `last_successful_run`, `last_run_outcome`
+(`succeeded`, `partial`, `failed`, `skipped` or null) and, since feed 1.2, `board_state`). A
+confirmed dead board's postings file is removed; its manifest entry stays. Settings are in `config/feed.yaml`; a file
 is rewritten only when its bytes change. If any posting of a target fails to become a line,
 that target's published file is left as it was (the run reports the failure), so a bug never
 reads as closures. Changing the line format follows the MAJOR/MINOR rule in that changelog;
@@ -543,11 +583,11 @@ Cadence report from the logged runs:
 | `employers/summary` | Postings per employer, sorted by count, then name |
 | `locations/summary` | Countries, regions, cities, and workplace types |
 | `salaries/summary` | Disclosed pay, annualized |
-| `manifest/latest` | Build time, the path of each dataset, failures, `market_records` and `excluded_watchlist` |
+| `manifest/latest` | Build time, the path of each dataset, failures, `market_records`, `excluded_watchlist` and `excluded_dead_board` |
 
 The five market summaries count market records only: active postings that are not
-duplicate, expired, removed, or on the private watchlist. The feed keeps watchlist
-postings. Gold holds no per-person scores. The posting mart `current_opportunities/` left
+duplicate, expired, removed, on the private watchlist, or from a confirmed dead board. The
+feed keeps watchlist postings. Gold holds no per-person scores. The posting mart `current_opportunities/` left
 Gold on 2026-12-04 (nothing read it; job-search-agent reads the feed), and the old
 `gold/resume_relevance/` output left with the resume side on 2026-12-03; the build never
 deletes files, so remove either folder from a data clone by hand.
@@ -558,8 +598,10 @@ deletes files, so remove either folder from a data clone by hand.
   remote or hybrid postings, employers, titles), Skills (shares with credible intervals and
   the family breakdown), Roles, Employers (including remote roles per employer), Locations,
   and Compensation.
-- **Pipeline operations:** read-only freshness, collection (per-target outcome), data
-  quality (rules and Bayesian verdicts), lifecycle, and Gold output views.
+- **Pipeline operations:** read-only freshness, collection (per-target outcome and board
+  health: counts per state, stale, suspicious, dead and revived boards, and the dead
+  candidates awaiting confirmation), data quality (rules and Bayesian verdicts), lifecycle,
+  and Gold output views.
 
 The dashboard is read-only. Its API is `/api/market-intelligence`,
 `/api/pipeline-operations`, and `/api/health` (which reports the Gold manifest's
@@ -592,7 +634,7 @@ in `docs/`; install the optional `docs` extra (`pip install -e ".[docs]"`) first
 | Application and error logs | `logs/jmip.log`, `logs/errors.log` |
 | Extractor checkpoints | `data/checkpoints/` |
 | Latest collection summary | `data/gold/collection/latest.json` |
-| Board health | `data/gold/collection/board_health.json` |
+| Board health | `data/gold/collection/board_health.json` (laptop run: `collection/local/board_health.json`) |
 | Lifecycle state and events | `data/gold/lifecycle/` |
 | Gold build manifest | `data/gold/manifest/latest.json` |
 | Posting feed for job-search-agent | `data/gold/feed/` |
