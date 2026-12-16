@@ -2,7 +2,7 @@
 
 Usage:
 
-  python scripts/check_boards.py config/census/2026-12-panel-candidates.yaml --output out.json
+  python scripts/check_boards.py config/census/candidates.yaml --output out.json
   python scripts/check_boards.py candidates.yaml --output out.json --only acme-greenhouse
 
 The targets file has the shape of ``config/extractors.yaml`` (a top-level ``targets:`` list)

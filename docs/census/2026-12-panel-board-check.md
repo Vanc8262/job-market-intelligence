@@ -1,5 +1,7 @@
 # Census cohort 2026-12-panel: board check
 
+**Status:** approved by Van and enabled in `config/extractors.yaml` on 2026-12-16, after the 50-board dry run (collect run #72: 47 min, 1 of 72 targets failed, +9,665 Bronze files, jmip-data pack 136 to 246 MiB).
+
 Candidate boards for the first census cohort (design `docs/design/2026-11-28-market-refocus-design.md`, "Employers and cohorts"), each dry-run with `scripts/check_board.py` through `scripts/check_boards.py` in the `check-boards` workflow, run [49556897636](https://github.com/Vanc8262/job-market-intelligence/actions/runs/49556897636) on 2026-12-15. Counts are from that one run and move daily.
 
 A board passes `check_board.py` when it answers, lists postings and has at least one US posting. Two more rules decide which passing boards are proposed:

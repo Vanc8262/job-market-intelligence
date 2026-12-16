@@ -110,9 +110,9 @@ Starts when: Tasks 2 and 4 are merged. Tasks 5 to 10 are one PR each, in order.
 | 10 | Quality and country | `country_source` in Silver (R4); gateway metrics `known_country_coverage`, duplicate share, capped boards; `collect.yml` fetch-and-rebase retry before push (R6) and a `targets_file` dispatch input for dry runs | Review Focus 3; gateway threshold tests | Gateway report shows the new metrics |
 
 **Operations after Task 10 (with Van):**
-- [ ] Candidate board list PR: 150 to 300 Greenhouse/Lever/Ashby boards with `industry` and `size_band`, each passing `check_board.py`; Van reviews the list.
-- [ ] 50-board dry run by manual dispatch: record run time, failure rate, Bronze and `.git` growth in the PR. Stop if over 100 minutes estimated for the full cohort.
-- [ ] Enable cohort `2026-12-panel` (target: first week of December 2026). The census clock starts here.
+- [x] Candidate board list PR (#52, 170 boards, 2026-12-16): 150 to 300 Greenhouse/Lever/Ashby boards with `industry` and `size_band`, each passing `check_board.py`; Van reviews the list.
+- [x] 50-board dry run by manual dispatch (collect run #72, 47 min, #54): record run time, failure rate, Bronze and `.git` growth in the PR. Stop if over 100 minutes estimated for the full cohort.
+- [x] Enable cohort `2026-12-panel` (2026-12-16) (target: first week of December 2026). The census clock starts here.
 
 These operations run in parallel with Milestone 3 (Van, 2026-12-01). Milestone 5 still waits on the cohort.
 

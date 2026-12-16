@@ -134,7 +134,8 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | 9 Embeddings | Future; feeds Part E normalization first |
 | New: Market report | Weekly public page from Gold, after B2 |
 
-Candidate next work: the census cohort (Milestone 2 boards, after the 50-board dry run);
+Candidate next work: watch the first runs of census cohort `2026-12-panel` (170 boards,
+enabled 2026-12-16);
 Part E posting labels (family, seniority, skills, country) for a first family-accuracy
 estimate; Part F weekly skill shares on a stable panel; review the cadence report after 28
 days of daily runs.
