@@ -2440,3 +2440,295 @@ def test_an_unusable_local_summary_is_skipped_with_a_warning(tmp_path: Path, bad
     assert "local_summary_ignored" in logged
     assert "WARNING" in logged
     assert str(tmp_path) not in logged
+
+
+# Local run cap (`local_collection.stop_after_minutes`): no local target starts after the cap
+# and a running one stops; the targets it cut run first in the next local run (design
+# 2026-12-03, "Run-time cap").
+
+CAP_TARGETS = [f"example-watch-workday-{index}" for index in range(3)]
+
+
+def cap_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    cap_minutes: float | None,
+    search_seconds: float = 60.0,
+    cooldown_minutes: int = 0,
+    throttled: set[int] | None = None,
+    local: bool = True,
+    run_id: str = "cap-test",
+    only: list[str] | None = None,
+) -> tuple[CandidateCollectionResult, list[str], list[float]]:
+    """Run three Workday watchlist targets whose every search takes ``search_seconds``.
+
+    The run order is fixed to ``CAP_TARGETS`` before the deferred-first step, and the gold
+    folder is shared between calls, so a second call sees the first one's local summary.
+    Returns the result, the targets started in order, and each sleep in seconds.
+    """
+    throttled = throttled or set()
+    registry = watch_registry(
+        tmp_path,
+        [],
+        [workday_target(name, f"examplecap{index}") for index, name in enumerate(CAP_TARGETS)],
+        monkeypatch,
+        local_sources=["workday"] if local else [],
+    )
+    local_collection = registry.config.collection.local_collection.model_copy(
+        update={"stop_after_minutes": cap_minutes, "throttle_cooldown_minutes": cooldown_minutes}
+    )
+    monkeypatch.setattr(
+        registry.config,
+        "_collection",
+        registry.config.collection.model_copy(update={"local_collection": local_collection}),
+    )
+    started: list[str] = []
+    create = registry.create
+
+    def creating(*args: object, **kwargs: object) -> object:
+        extractor = create(*args, **kwargs)  # type: ignore[arg-type]
+        started.append(str(args[0]))
+        if CAP_TARGETS.index(str(args[0])) in throttled:
+            search = extractor.search_jobs  # type: ignore[attr-defined]
+            count = [0]
+
+            def search_jobs(query: str, location: str | None = None) -> list[str]:
+                count[0] += 1
+                found = search(query, location)
+                extractor.throttled_streak = count[0]  # type: ignore[attr-defined]
+                return found  # type: ignore[no-any-return]
+
+            extractor.search_jobs = search_jobs  # type: ignore[attr-defined]
+        return extractor
+
+    monkeypatch.setattr(registry, "create", creating)
+    sleeps: list[float] = []
+    boards = TimedBoards(
+        FakeClock(),
+        {"Software Engineer": ["R-1"]},
+        search_seconds={f"examplecap{index}": search_seconds for index in range(3)},
+    )
+
+    def sleeping(seconds: float) -> None:
+        sleeps.append(seconds)
+        boards.clock.now += seconds
+
+    runner = CandidateCollectionRunner(
+        registry,
+        gold_storage=GoldStorage(tmp_path / "gold"),
+        clock=boards.clock,
+        sleep=sleeping,
+        now=lambda: BUDGET_RUN,
+    )
+    monkeypatch.setattr(
+        runner,
+        "_ordered_targets",
+        lambda targets, run_date: [name for name in CAP_TARGETS if name in targets],
+    )
+    result = runner.run(
+        client=httpx.Client(transport=httpx.MockTransport(boards.handler)),
+        run_id=run_id,
+        local=local,
+        target_names=only,
+    )
+    return result, started, sleeps
+
+
+SEARCHES_PER_TARGET = len(MARKET_QUERIES) + len(WATCH_QUERIES)
+
+
+def test_local_cap_stops_the_running_target_and_skips_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Each search takes a minute; the cap falls inside the first target's searches.
+    result, started, _ = cap_run(tmp_path, monkeypatch, cap_minutes=3)
+
+    reason = "local run budget of 3 minutes reached"
+    assert started == [CAP_TARGETS[0]]
+    first, second, third = result.outcomes
+    assert first.budget_stop == reason
+    assert not first.budget_skipped
+    assert sum(not query.skipped for query in first.queries) == 3
+    for outcome in (second, third):
+        assert outcome.budget_skipped
+        assert outcome.budget_stop == reason
+        assert outcome.outcome == "skipped: budget"
+    summary = result.summary()
+    assert summary["local_run_budget_minutes"] == 3
+    assert summary["deferred_targets"] == CAP_TARGETS
+    assert summary["budget_skipped_targets"] == CAP_TARGETS[1:]
+    # Cut targets are not failures.
+    assert summary["targets_failed"] == 0
+
+
+# The first target's searches end half a minute before the cap; the second starts, is cut
+# after one search, and the third never starts.
+HALF_MINUTE_AFTER_ONE_TARGET = SEARCHES_PER_TARGET + 0.5
+
+
+def test_local_cap_lets_a_finished_target_stand_and_cuts_the_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, started, _ = cap_run(tmp_path, monkeypatch, cap_minutes=HALF_MINUTE_AFTER_ONE_TARGET)
+
+    assert started == CAP_TARGETS[:2]
+    first, second, third = result.outcomes
+    assert first.outcome == "succeeded"
+    assert first.budget_stop is None
+    assert sum(not query.skipped for query in second.queries) == 1
+    assert not second.budget_skipped
+    assert third.budget_skipped
+    assert result.summary()["deferred_targets"] == CAP_TARGETS[1:]
+
+
+def test_local_run_under_the_cap_defers_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, started, _ = cap_run(tmp_path, monkeypatch, cap_minutes=300)
+
+    assert started == CAP_TARGETS
+    assert all(outcome.outcome == "succeeded" for outcome in result.outcomes)
+    summary = result.summary()
+    assert summary["deferred_targets"] == []
+    assert summary["local_run_budget_minutes"] == 300
+
+
+def test_local_run_without_a_cap_is_never_cut(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, started, _ = cap_run(tmp_path, monkeypatch, cap_minutes=None, search_seconds=3600)
+
+    assert started == CAP_TARGETS
+    assert all(outcome.budget_stop is None for outcome in result.outcomes)
+    summary = result.summary()
+    assert summary["local_run_budget_minutes"] is None
+    assert summary["deferred_targets"] == []
+
+
+def test_targets_the_cap_cut_run_first_next_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cap_run(tmp_path, monkeypatch, cap_minutes=HALF_MINUTE_AFTER_ONE_TARGET, run_id="day-1")
+    result, started, _ = cap_run(tmp_path, monkeypatch, cap_minutes=300, run_id="day-2")
+
+    assert started == [CAP_TARGETS[1], CAP_TARGETS[2], CAP_TARGETS[0]]
+    assert result.summary()["deferred_targets"] == []
+
+
+def test_deferred_names_no_longer_selected_are_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    GoldStorage(tmp_path / "gold").save(
+        "collection/local/latest",
+        {"mode": "local", "deferred_targets": ["example-removed", CAP_TARGETS[2], CAP_TARGETS[2]]},
+    )
+    _, started, _ = cap_run(tmp_path, monkeypatch, cap_minutes=300)
+
+    assert started == [CAP_TARGETS[2], CAP_TARGETS[0], CAP_TARGETS[1]]
+
+
+def test_a_subset_run_keeps_earlier_deferred_targets_it_did_not_select(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    GoldStorage(tmp_path / "gold").save(
+        "collection/local/latest",
+        {"mode": "local", "deferred_targets": [CAP_TARGETS[2], CAP_TARGETS[1]]},
+    )
+    result, _, _ = cap_run(tmp_path, monkeypatch, cap_minutes=300, only=[CAP_TARGETS[1]])
+
+    assert [outcome.target_name for outcome in result.outcomes] == [CAP_TARGETS[1]]
+    assert result.summary()["deferred_targets"] == [CAP_TARGETS[2]]
+
+
+@pytest.mark.parametrize(
+    "previous", [None, [1, 2], {"mode": "local"}, {"mode": "local", "deferred_targets": "x"}]
+)
+def test_missing_or_older_local_summary_keeps_the_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, previous: object
+) -> None:
+    if previous is not None:
+        GoldStorage(tmp_path / "gold").save("collection/local/latest", previous)
+    _, started, _ = cap_run(tmp_path, monkeypatch, cap_minutes=300)
+
+    assert started == CAP_TARGETS
+
+
+def test_cooldown_is_skipped_when_the_cap_would_pass_during_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The first target throttles after 4 one-minute searches. With a 14-minute cap, 10 minutes
+    # are left: no wait (no target could start after it), and the next target starts at once.
+    limit = BUDGET.throttled_request_limit
+    result, started, sleeps = cap_run(
+        tmp_path, monkeypatch, cap_minutes=limit + 10, cooldown_minutes=10, throttled={0}
+    )
+
+    assert sleeps == []
+    assert started == CAP_TARGETS[:2]
+    assert result.summary()["throttle_cooldowns"] == 0
+
+
+def test_cooldown_waits_when_the_cap_leaves_room_after_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limit = BUDGET.throttled_request_limit
+    result, started, sleeps = cap_run(
+        tmp_path, monkeypatch, cap_minutes=limit + 10.5, cooldown_minutes=10, throttled={0}
+    )
+
+    assert sleeps == [600.0]
+    assert started == CAP_TARGETS[:2]
+    assert result.summary()["throttle_cooldowns"] == 1
+
+
+def test_a_throttle_streak_reached_at_the_cap_counts_as_the_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The streak and the cap are both reached before the fifth search: the cap wins, so the
+    # target is deferred to the next run and no cool-down is waited.
+    limit = BUDGET.throttled_request_limit
+    result, _, sleeps = cap_run(
+        tmp_path, monkeypatch, cap_minutes=limit, cooldown_minutes=10, throttled={0}
+    )
+
+    assert sleeps == []
+    assert result.outcomes[0].budget_stop == f"local run budget of {limit} minutes reached"
+    summary = result.summary()
+    assert summary["throttle_cooldowns"] == 0
+    assert summary["deferred_targets"] == CAP_TARGETS
+
+
+def test_market_run_ignores_the_local_cap_and_has_no_local_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Not local: the watchlist budget (95 minutes) governs, not the 1-minute local cap.
+    result, started, _ = cap_run(
+        tmp_path, monkeypatch, cap_minutes=1, search_seconds=10, local=False
+    )
+
+    assert started == CAP_TARGETS
+    summary = result.summary()
+    assert "local_run_budget_minutes" not in summary
+    assert "deferred_targets" not in summary
+    assert all(outcome.budget_stop is None for outcome in result.outcomes)
+
+
+def test_local_cap_config_loads_and_rejects_non_positive() -> None:
+    assert LocalCollectionConfig().stop_after_minutes is None
+    assert Config().collection.local_collection.stop_after_minutes == 300
+    for bad in (0, -5):
+        with pytest.raises(ValueError):
+            LocalCollectionConfig(stop_after_minutes=bad)
+
+
+def test_local_cli_prints_deferred_targets_as_labels() -> None:
+    from scripts.collect_candidates import redacted_local_summary
+
+    printed = redacted_local_summary(
+        {"mode": "local", "deferred_targets": [CAP_TARGETS[0]], "local_run_budget_minutes": 300},
+        lambda name: "watchlist#" + str(len(name)),
+    )
+
+    assert printed["deferred_targets"] == ["watchlist#" + str(len(CAP_TARGETS[0]))]
+    assert printed["local_run_budget_minutes"] == 300

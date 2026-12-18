@@ -636,6 +636,10 @@ class LocalCollectionConfig(BaseModel):
     # Minutes the local run waits after a target stopped on the throttled-request streak
     # before it starts the next target; 0 means no cool-down.
     throttle_cooldown_minutes: int = Field(default=0, ge=0)
+    # Minutes after the local run starts past which no local target starts and a running one
+    # stops, so the laptop script can still commit and push before its task time limit. The
+    # targets it cut go first in the next local run. None means no cap.
+    stop_after_minutes: float | None = Field(default=None, gt=0)
 
 
 class BoardStatusConfig(BaseModel):

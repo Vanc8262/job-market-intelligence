@@ -84,6 +84,26 @@ the target's `watchlist#<hash>` label and the minutes) and its summary records
 `throttle_cooldowns` (count) and `throttle_cooldown_minutes` (the setting). GitHub runs never
 wait.
 
+Run-time cap (added 2026-12-18): `local_collection.stop_after_minutes` (300). Evidence: with
+all 14 boards on (stage 3) the laptop runs took 4 h 33 min (Dec 13), 4 h 0 min (Dec 14),
+about 7 h (Dec 15 and 17) and 4 h 3 min (Dec 18), mostly in HTTP 429 retries. The task's time
+limit (4 h, then 6 h) stopped `collect_local.ps1` on Dec 13, 15 and 17 before it committed,
+so those runs saved nothing (Dec 13 was pushed by hand). Rule, local run only: once the cap
+has passed since the collection started, no local target starts (it is recorded as
+`skipped: budget`, reason `local run budget of 300 minutes reached`) and a running one stops
+before its next request, keeping what it already fetched. The cap is checked before the
+throttled streak, so a target that reaches both at once counts as cut by the cap. No
+throttle cool-down is waited when the cap would pass during it. A target cut mid-way whose
+answered searches found nothing is recorded in board health as an empty attempt, as with any
+budget stop; it runs first the next day. The summary records `local_run_budget_minutes`
+and `deferred_targets` (targets the cap kept from starting or stopped mid-way, in run order).
+The next local run reads `deferred_targets` from `collection/local/latest` and starts with
+them, then the usual date-rotated order, so the same boards are not cut day after day; names
+no longer selected, or a summary without the key, are ignored; a `--target` subset run keeps
+the earlier deferred targets it did not select in its own `deferred_targets`. Omit the key for no cap. The
+cap sits an hour under the task's 6-hour limit, leaving room for an in-flight request's
+retries and the commit and push. GitHub runs ignore it (they keep `watchlist_budget`).
+
 Why Bronze only: the GitHub run checks out jmip-data, runs ~100 minutes, then rebases its
 commit and pushes. If the laptop pushed Silver, lifecycle state, Gold or feed files in that
 window, the rebase would conflict on shared files and the GitHub run would fail to save. The
@@ -141,7 +161,8 @@ under `%LOCALAPPDATA%\jmip\jmip-data-collector`.
   `collect.yml`. Its log goes to `logs/` (git-ignored), naming boards only as
   `watchlist#<hash>`.
 - README section with the `Register-ScheduledTask` command: daily at 1 PM ET (moved to 10 AM ET on 2026-12-12), "run as soon as
-  possible after a missed start", only when on network, stop after 2 hours.
+  possible after a missed start", only when on network, stop after 2 hours (raised to 4 hours,
+  then to 6 hours on 2026-12-13; see "Run-time cap").
 
 ### 8. Privacy
 
