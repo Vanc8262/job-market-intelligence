@@ -504,7 +504,7 @@ Get-Content "$env:LOCALAPPDATA\jmip\jmip-data-collector\gold\collection\local\la
 ```
 
 Then register the daily task (10:00 AM local time; runs as soon as possible after a missed
-start; only with a network; stops after 4 hours):
+start; only with a network; on battery too; stops after 6 hours):
 
 ```powershell
 $root = (Get-Location).Path
@@ -513,26 +513,33 @@ $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
   -WorkingDirectory $root
 $trigger = New-ScheduledTaskTrigger -Daily -At 10:00AM
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable `
-  -ExecutionTimeLimit (New-TimeSpan -Hours 4)
+  -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 6)
 Register-ScheduledTask -TaskName 'JMIP local collection' -Action $action `
   -Trigger $trigger -Settings $settings
 ```
 
-The 4-hour limit exists because the local run is deliberately slow: `local_collection.rate_limit_per_minute`
+The 6-hour limit exists because the local run is deliberately slow: `local_collection.rate_limit_per_minute`
 in `config/collection.yaml` (10, one request every 6 s) replaces Workday's 30 per minute, which drew
 many HTTP 429 retries. Expect about 8 minutes per board (77 requests); omit the key to use each
 source's own rate. After a board stops on the throttled streak (4 throttled requests in a row)
 the run waits `local_collection.throttle_cooldown_minutes` (10) before the next board, because
 Workday throttles the laptop's address across employers for a while. With retries, budget about
-14 minutes per board plus 10 per throttle stop: 14 boards take about 3.3 hours, so they fit the
-4-hour limit only if no more than about 4 boards throttle. To raise the limit on an already registered task:
+14 minutes per board plus 10 per throttle stop. In practice 14 boards took 4 to 7 hours
+(2026-12-13 to 12-18), and a run the task limit stops is lost: the script never reaches its
+commit. So the run has its own cap, `local_collection.stop_after_minutes` (300): after 5 hours
+no board starts and a running one stops, the script commits and pushes what it has, and the
+boards the cap cut (`deferred_targets` in `gold/collection/local/latest.json`) go first the next
+day. Keep the cap about an hour under the task limit. To change the limit on an already
+registered task (this keeps its other settings):
 
 ```powershell
-Set-ScheduledTask -TaskName 'JMIP local collection' -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4))
+$task = Get-ScheduledTask -TaskName 'JMIP local collection'
+$task.Settings.ExecutionTimeLimit = 'PT6H'
+Set-ScheduledTask -InputObject $task
 ```
 
 The task ran at 1:00 PM until 2026-12-12, when it moved to 10:00 AM so that a 14-board run
-(about 3.3 hours) ends in the early afternoon. To change the time of an already registered task:
+ends in the afternoon. To change the time of an already registered task:
 
 ```powershell
 Set-ScheduledTask -TaskName 'JMIP local collection' -Trigger (New-ScheduledTaskTrigger -Daily -At 10:00AM)

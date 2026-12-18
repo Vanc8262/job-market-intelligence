@@ -102,6 +102,7 @@ _LOCAL_NAME_LISTS = {
     "disabled_targets",
     "probed_targets",
     "budget_skipped_targets",
+    "deferred_targets",
     "local_targets",
 }
 

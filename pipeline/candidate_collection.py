@@ -45,6 +45,15 @@ def _run_budget_reason(config: WatchlistBudgetConfig) -> str:
     return f"watchlist run budget of {_number(config.stop_after_minutes)} minutes reached"
 
 
+# Where the local run saves its summary; the next local run reads ``deferred_targets`` there.
+_LOCAL_LATEST_KEY = "collection/local/latest"
+
+
+def _local_run_budget_reason(minutes: float) -> str:
+    """Return the reason recorded when the local run's time cap has passed."""
+    return f"local run budget of {_number(minutes)} minutes reached"
+
+
 def _throttle_reason(config: WatchlistBudgetConfig) -> str:
     """Return the reason recorded when a target hit the throttled-request streak."""
     return f"{config.throttled_request_limit} throttled requests in a row"
@@ -66,11 +75,14 @@ class _WatchlistBudget:
         extractor: BaseExtractor,
         *,
         clock_limits: bool = True,
+        local_run_minutes: float | None = None,
     ) -> None:
         self.config = config
-        # False in the local run: the run deadline and per-target minutes do not apply, only
-        # the throttled-request streak does.
+        # False in the local run: the watchlist run deadline and per-target minutes do not
+        # apply, only the throttled-request streak and the local run cap do.
         self.clock_limits = clock_limits
+        # The local run's own cap (``local_collection.stop_after_minutes``); None: no cap.
+        self.local_run_minutes = local_run_minutes
         self.clock = clock
         self.run_started = run_started
         self.target_started = clock()
@@ -92,6 +104,11 @@ class _WatchlistBudget:
                     f"watchlist target budget of {_number(self.config.target_minutes)} "
                     "minutes reached"
                 )
+        elif (
+            self.local_run_minutes is not None
+            and self.clock() - self.run_started >= self.local_run_minutes * 60
+        ):
+            return _local_run_budget_reason(self.local_run_minutes)
         if self.extractor.throttled_streak >= self.config.throttled_request_limit:
             return _throttle_reason(self.config)
         return None
@@ -308,6 +325,10 @@ class CandidateCollectionResult:
     # configured minutes of each; the minutes are None outside local mode.
     throttle_cooldowns: int = 0
     throttle_cooldown_minutes: int | None = None
+    # The local run's time cap in minutes (None: no cap, or not a local run).
+    local_run_budget_minutes: float | None = None
+    # Earlier deferred targets a --target subset run did not select; they stay deferred.
+    carried_deferred: list[str] = field(default_factory=list)
     # "market" for the GitHub run, "local" for the laptop run of local targets.
     mode: str = "market"
 
@@ -333,6 +354,21 @@ class CandidateCollectionResult:
     def budget_skipped_targets(self) -> list[str]:
         """Return watchlist-only targets the run budget kept from being collected."""
         return [outcome.target_name for outcome in self.outcomes if outcome.budget_skipped]
+
+    @property
+    def deferred_targets(self) -> list[str]:
+        """Return local targets the local run cap kept from starting or stopped mid-way.
+
+        The next local run starts with them, in this order (see ``run``). Earlier deferred
+        targets a ``--target`` subset run did not select follow, so they keep their place.
+        """
+        cut: list[str] = []
+        if self.local_run_budget_minutes is not None:
+            reason = _local_run_budget_reason(self.local_run_budget_minutes)
+            cut = [
+                outcome.target_name for outcome in self.outcomes if outcome.budget_stop == reason
+            ]
+        return [*cut, *(name for name in self.carried_deferred if name not in cut)]
 
     @property
     def capped_targets(self) -> list[str]:
@@ -442,10 +478,19 @@ class CandidateCollectionResult:
             if self.throttle_cooldown_minutes is not None
             else {}
         )
+        local_budget = (
+            {
+                "local_run_budget_minutes": self.local_run_budget_minutes,
+                "deferred_targets": self.deferred_targets,
+            }
+            if self.mode == "local"
+            else {}
+        )
         return {
             "mode": self.mode,
             **rate,
             **cooldown,
+            **local_budget,
             "run_id": self.run_id,
             "profile_name": self.profile_name,
             "started_at": self.started_at.isoformat(),
@@ -545,10 +590,13 @@ class CandidateCollectionRunner:
         )
         probe_only = {name for name in selected if self._probe_only(health, name)}
         targets = self._probes_after_market(self._ordered_targets(selected, run_date), probe_only)
+        previous_deferred = self._previous_deferred() if local else []
+        targets = self._deferred_first(targets, previous_deferred)
         request_rate = self.profile.local_collection.rate_limit_per_minute if local else None
         cooldown_minutes = (
             self.profile.local_collection.throttle_cooldown_minutes if local else None
         )
+        local_run_minutes = self.profile.local_collection.stop_after_minutes if local else None
         cooldowns = 0
         queried_limit = per_target_limit or self.profile.per_target_limit.queried
         census_limit = per_target_limit or self.profile.per_target_limit.census
@@ -585,7 +633,22 @@ class CandidateCollectionRunner:
             if watchlist_only and not local and self._run_budget_spent(run_started):
                 outcomes.append(
                     replace(
-                        self._budget_skipped_outcome(target, active_run_id),
+                        self._budget_skipped_outcome(
+                            target, active_run_id, _run_budget_reason(self.profile.watchlist_budget)
+                        ),
+                        watchlist_only=watchlist_only,
+                    )
+                )
+                continue
+            if (
+                local_run_minutes is not None
+                and self._minutes_left(run_started, local_run_minutes) <= 0
+            ):
+                outcomes.append(
+                    replace(
+                        self._budget_skipped_outcome(
+                            target, active_run_id, _local_run_budget_reason(local_run_minutes)
+                        ),
                         watchlist_only=watchlist_only,
                     )
                 )
@@ -601,6 +664,7 @@ class CandidateCollectionRunner:
                 full_scope=full_scope,
                 run_started=run_started if watchlist_only else None,
                 clock_limits=not local,
+                local_run_minutes=local_run_minutes,
                 request_rate=request_rate,
                 probe=probe,
             )
@@ -654,7 +718,13 @@ class CandidateCollectionRunner:
                 )
             ):
                 # Workday throttles the laptop's address across employers for a while, so a
-                # board started at once would be cut too (2026-12-08 run).
+                # board started at once would be cut too (2026-12-08 run). No wait when the
+                # local run cap would pass during it: no target could start afterwards.
+                if (
+                    local_run_minutes is not None
+                    and self._minutes_left(run_started, local_run_minutes) <= cooldown_minutes
+                ):
+                    continue
                 log_event(
                     "WARNING",
                     "Throttled target {target}: waiting {minutes} minutes before the next",
@@ -690,6 +760,9 @@ class CandidateCollectionRunner:
             request_rate_per_minute=request_rate,
             throttle_cooldowns=cooldowns,
             throttle_cooldown_minutes=cooldown_minutes,
+            local_run_budget_minutes=local_run_minutes,
+            # A --target subset run keeps the earlier deferred targets it did not select.
+            carried_deferred=[name for name in previous_deferred if name not in selected],
         )
         summary = result.summary()
         # ``latest`` keeps the per-reference evidence lifecycle reads; the archived run keeps
@@ -781,14 +854,42 @@ class CandidateCollectionRunner:
         shift = run_date.toordinal() % len(group)
         return group[shift:] + group[:shift]
 
+    def _previous_deferred(self) -> list[str]:
+        """Return the previous local run's ``deferred_targets`` (``collection/local/latest``).
+
+        A missing summary, or an older one without the key, gives an empty list.
+        """
+        if not self.gold_storage.exists(_LOCAL_LATEST_KEY):
+            return []
+        previous = self.gold_storage.load(_LOCAL_LATEST_KEY)
+        deferred = previous.get("deferred_targets") if isinstance(previous, dict) else None
+        if not isinstance(deferred, list):
+            return []
+        return list(dict.fromkeys(name for name in deferred if isinstance(name, str)))
+
+    @staticmethod
+    def _deferred_first(targets: list[str], deferred: list[str]) -> list[str]:
+        """Move the targets the previous local run's cap cut to the front, in that run's order.
+
+        So a board the cap cut yesterday is not cut again today. Names not selected now are
+        left out of the order (a subset run carries them over in its summary).
+        """
+        first = [name for name in deferred if name in targets]
+        return first + [name for name in targets if name not in first]
+
+    def _minutes_left(self, run_started: float, minutes: float) -> float:
+        """Return the minutes left before a cap of ``minutes`` since the run started."""
+        return minutes - (self.clock() - run_started) / 60
+
     def _run_budget_spent(self, run_started: float) -> bool:
         """Return whether the watchlist run budget has passed since collection started."""
         budget = self.profile.watchlist_budget
         return self.clock() - run_started >= budget.stop_after_minutes * 60
 
-    def _budget_skipped_outcome(self, target_name: str, run_id: str) -> CandidateTargetOutcome:
+    def _budget_skipped_outcome(
+        self, target_name: str, run_id: str, reason: str
+    ) -> CandidateTargetOutcome:
         target = self.registry.target(target_name)
-        reason = _run_budget_reason(self.profile.watchlist_budget)
         log_event(
             "WARNING",
             "Skipping target {target}: {reason}",
@@ -847,6 +948,7 @@ class CandidateCollectionRunner:
         full_scope: bool = False,
         run_started: float | None = None,
         clock_limits: bool = True,
+        local_run_minutes: float | None = None,
         request_rate: int | None = None,
         probe: bool = False,
     ) -> CandidateTargetOutcome:
@@ -881,6 +983,7 @@ class CandidateCollectionRunner:
                     run_started,
                     extractor,
                     clock_limits=clock_limits,
+                    local_run_minutes=local_run_minutes,
                 )
                 # Also checked before every HTTP attempt, so a paginated search or a slow
                 # retry stops mid-request; market targets never get this hook.

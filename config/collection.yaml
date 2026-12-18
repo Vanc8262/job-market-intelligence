@@ -1,4 +1,4 @@
-version: 6
+version: 7
 # Families that count as technical roles in market estimates. Each must exist in
 # titles.yaml `families`; changing this list breaks trend continuity.
 technical_families: [software_engineering, data_science, machine_learning, data_engineering,
@@ -51,10 +51,16 @@ watchlist_budget:
 # this long before the next one (0: never). On 2026-12-08 Workday throttled the laptop's
 # address across employers: four boards in a row stopped at once with 0 postings. See
 # docs/design/2026-12-03-local-workday-watchlist.md ("Throttle cool-down").
+# stop_after_minutes: after this many minutes no local target starts and a running one stops,
+# so the laptop script still commits and pushes inside its 6-hour task limit. The targets it
+# cut run first in the next local run. 14 boards took 4-7 hours on 2026-12-13 to 12-18, and the
+# runs past the task limit (Dec 13, 15, 17) were stopped before they could save anything.
+# Omit it for no cap. See the design doc ("Run-time cap").
 local_collection:
   sources: [workday]
   rate_limit_per_minute: 10
   throttle_cooldown_minutes: 10
+  stop_after_minutes: 300
 # Industry labels a target may carry (extractors.yaml and the private watchlist). Each
 # target's `industry` must be one of these.
 industries: [software, fintech, financial_services, healthcare, biotech_pharma,
