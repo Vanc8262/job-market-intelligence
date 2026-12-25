@@ -101,7 +101,7 @@ def test_script_guards_a_stalled_collection_by_the_wall_clock(text: str) -> None
     assert "return 124" in body
     # The guard counts from the script's start and the data is still saved after it fires.
     assert "$ScriptStarted.AddMinutes($CollectTimeoutMinutes)" in text
-    assert text.index("Invoke-Collection $python") < text.index("    Save-Data\n")
+    assert text.index("Invoke-Collection $python") < text.index("    Save-Data ($collectCode")
 
 
 def test_guard_sits_between_the_run_cap_and_the_task_limit(text: str) -> None:
@@ -121,8 +121,23 @@ def test_script_writes_a_step_log_and_git_never_prompts(text: str) -> None:
     assert "$env:GIT_TERMINAL_PROMPT = '0'" in text
     assert "$env:GCM_INTERACTIVE = 'never'" in text
     # Prompts are off before the first git command touches the network.
-    assert text.index("GIT_TERMINAL_PROMPT") < text.index(
-        "'fetch', '-q', 'origin', 'main')\n    Invoke"
-    )
+    assert text.index("GIT_TERMINAL_PROMPT") < text.index("$GitNetwork + @('fetch'")
     for step in ("Collection started.", "Collection ended with exit code", "Pushed on attempt"):
         assert step in text
+
+
+def test_a_stopped_collection_drops_cut_short_json_before_committing(text: str) -> None:
+    assert "function Remove-InvalidJson" in text
+    body = text[text.index("function Remove-InvalidJson") : text.index("function Save-Data")]
+    assert "ConvertFrom-Json" in body
+    assert "'checkout', '-q', '--', $path" in body
+    assert "Remove-Item -LiteralPath $full" in body
+    assert "Save-Data ($collectCode -eq 124)" in text
+    save = text[text.index("function Save-Data") :]
+    assert save.index("Remove-InvalidJson $changes") < save.index("Test-AllowedChange $_")
+
+
+def test_git_network_calls_give_up_on_a_dead_connection(text: str) -> None:
+    assert "'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=60'" in text
+    assert text.count("$GitNetwork + @('fetch'") == 2
+    assert text.count("$GitNetwork + @('push'") == 1

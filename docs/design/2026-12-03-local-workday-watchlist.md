@@ -110,7 +110,11 @@ Standby, reason Lid, for about 2 and 3.5 hours). The collection hit the cap and 
 and the transcript, written only at the end, could not show where it stalled. So
 `collect_local.ps1` now waits for Python by the wall clock and stops it (process tree) past
 `-CollectTimeoutMinutes` (330, counted from the script's start: above the 300-minute cap,
-under the 6-hour task limit), then saves the Bronze files already written as usual; git runs
+under the 6-hour task limit), then drops any changed JSON file that no longer parses (Python's
+writes are not atomic, and a cut-short Bronze, checkpoint or board-health file would fail every
+later run: a tracked file is restored, a new one deleted) and saves the rest; fetch and push use
+`http.lowSpeedLimit=1000`/`http.lowSpeedTime=60` so a connection that died in sleep fails within a
+minute; git runs
 with `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never` so a sign-in problem fails the push
 instead of waiting; and every step is appended at once, with its time, to
 `logs/collect_local_<date>_steps.log` (no board names). A stopped collection may leave no new

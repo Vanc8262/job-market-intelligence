@@ -21,8 +21,10 @@
   Stall guard: collect_candidates.py stops itself at local_collection.stop_after_minutes (300),
   but a closed lid suspends the laptop mid-run, and on 2026-12-23 and 12-24 the run never
   reached its commit after waking (the task limit stopped it). So the script waits for Python by
-  the wall clock and, past -CollectTimeoutMinutes (330) since the script started, stops it and
-  saves the Bronze files already written. Git never prompts (GIT_TERMINAL_PROMPT=0,
+  the wall clock and, past -CollectTimeoutMinutes (330) since the script started, stops it,
+  drops any changed JSON file the stop cut short (it would fail every later run), and saves the
+  rest. Fetch and push give up on a dead connection after a minute
+  (http.lowSpeedLimit/lowSpeedTime). Git never prompts (GIT_TERMINAL_PROMPT=0,
   GCM_INTERACTIVE=never): a sign-in problem fails the push instead of hanging the task.
 
   Step log: logs\collect_local_<date>_steps.log gets one line per step with the time, written
@@ -50,6 +52,8 @@ $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $AllowedPrefixes = @('bronze/', 'checkpoints/', 'gold/collection/local/')
 $ScriptStarted = Get-Date
 $StepLog = $null
+# A connection that died while the laptop slept fails within a minute instead of hanging.
+$GitNetwork = @('-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=60')
 $DataIdentity = @('-c', 'user.name=Vanc8262', '-c', 'user.email=86838787+Vanc8262@users.noreply.github.com')
 
 function Write-Step([string]$Message) {
@@ -174,12 +178,54 @@ function Test-AllowedChange([string]$Line) {
     return $false
 }
 
-function Save-Data {
+function Remove-InvalidJson([string[]]$Changes) {
+    # After the guard stopped Python, a file it was writing may be cut short. A broken Bronze,
+    # checkpoint or board-health file would fail every later run, so drop it: restore a tracked
+    # file, delete a new one. Returns how many were dropped (names stay out of the logs).
+    $dropped = 0
+    foreach ($line in $Changes) {
+        if ($line.Length -lt 4) { continue }
+        $path = $line.Substring(3)
+        if ($path.StartsWith('"') -and $path.EndsWith('"') -and $path.Length -ge 2) {
+            $path = $path.Substring(1, $path.Length - 2)
+        }
+        if (-not $path.EndsWith('.json', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        $full = Join-Path $DataDir ($path -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $full)) { continue }
+        try {
+            $null = Get-Content -LiteralPath $full -Raw -Encoding UTF8 | ConvertFrom-Json
+            continue
+        }
+        catch { }
+        if ($line.StartsWith('??')) {
+            Remove-Item -LiteralPath $full -Force
+        }
+        else {
+            Invoke-Checked 'git' @('-C', $DataDir, 'checkout', '-q', '--', $path)
+        }
+        $dropped++
+    }
+    return $dropped
+}
+
+function Save-Data([bool]$CollectionStopped = $false) {
     $changes = Get-GitText @('-c', 'core.quotepath=false', 'status', '--porcelain', '-uall')
     $changes = @($changes | Where-Object { $_ -and $_.Trim().Length -gt 0 })
     if ($changes.Count -eq 0) {
         Write-Host 'No data changes.'
         return
+    }
+    if ($CollectionStopped) {
+        $dropped = Remove-InvalidJson $changes
+        Write-Step "Checked changed JSON files after the stop; dropped $dropped cut-short file(s)."
+        if ($dropped -gt 0) {
+            $changes = Get-GitText @('-c', 'core.quotepath=false', 'status', '--porcelain', '-uall')
+            $changes = @($changes | Where-Object { $_ -and $_.Trim().Length -gt 0 })
+            if ($changes.Count -eq 0) {
+                Write-Host 'No data changes.'
+                return
+            }
+        }
     }
     $outside = @($changes | Where-Object { -not (Test-AllowedChange $_) })
     if ($outside.Count -gt 0) {
@@ -194,9 +240,9 @@ function Save-Data {
     # Another push (the GitHub run, a local sync) may land first: rebase onto it and retry.
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         $ok = $false
-        if ((Invoke-Native 'git' @('-C', $DataDir, 'fetch', '-q', 'origin', 'main')) -eq 0) {
+        if ((Invoke-Native 'git' (@('-C', $DataDir) + $GitNetwork + @('fetch', '-q', 'origin', 'main'))) -eq 0) {
             if ((Invoke-Native 'git' (@('-C', $DataDir) + $DataIdentity + @('rebase', '-q', 'origin/main'))) -eq 0) {
-                if ((Invoke-Native 'git' @('-C', $DataDir, 'push', '-q', 'origin', 'HEAD:main')) -eq 0) {
+                if ((Invoke-Native 'git' (@('-C', $DataDir) + $GitNetwork + @('push', '-q', 'origin', 'HEAD:main'))) -eq 0) {
                     $ok = $true
                 }
             }
@@ -235,7 +281,7 @@ try {
         Invoke-Checked 'git' @('clone', '-q', $Remote, $DataDir)
     }
     # Safe: only this script writes in this clone (Assert-SafeDataDir refused any other folder).
-    Invoke-Checked 'git' @('-C', $DataDir, 'fetch', '-q', 'origin', 'main')
+    Invoke-Checked 'git' (@('-C', $DataDir) + $GitNetwork + @('fetch', '-q', 'origin', 'main'))
     Invoke-Checked 'git' @('-C', $DataDir, 'reset', '--hard', '-q', 'origin/main')
     Invoke-Checked 'git' @('-C', $DataDir, 'clean', '-fdq')
     Write-Step 'Data clone reset to origin/main.'
@@ -250,7 +296,7 @@ try {
         Write-Host "collect_candidates.py --local exited with $collectCode; saving what was collected."
     }
 
-    Save-Data
+    Save-Data ($collectCode -eq 124)
 
     if ($collectCode -ne 0) {
         throw "Local collection reported a failure (exit code $collectCode)."
