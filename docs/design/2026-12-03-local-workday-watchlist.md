@@ -104,6 +104,19 @@ the earlier deferred targets it did not select in its own `deferred_targets`. Om
 cap sits an hour under the task's 6-hour limit, leaving room for an in-flight request's
 retries and the commit and push. GitHub runs ignore it (they keep `watchlist_budget`).
 
+Stall guard (added 2026-12-25): on 2026-12-23 and 12-24 the lid was closed mid-run (Modern
+Standby, reason Lid, for about 2 and 3.5 hours). The collection hit the cap and finished
+(15:02 and 15:38), but no commit followed before the task limit stopped the script at 16:00,
+and the transcript, written only at the end, could not show where it stalled. So
+`collect_local.ps1` now waits for Python by the wall clock and stops it (process tree) past
+`-CollectTimeoutMinutes` (330, counted from the script's start: above the 300-minute cap,
+under the 6-hour task limit), then saves the Bronze files already written as usual; git runs
+with `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never` so a sign-in problem fails the push
+instead of waiting; and every step is appended at once, with its time, to
+`logs/collect_local_<date>_steps.log` (no board names). A stopped collection may leave no new
+`collection/local/latest`; its Bronze versions are still pushed and the next local summary
+covers those boards again.
+
 Why Bronze only: the GitHub run checks out jmip-data, runs ~100 minutes, then rebases its
 commit and pushes. If the laptop pushed Silver, lifecycle state, Gold or feed files in that
 window, the rebase would conflict on shared files and the GitHub run would fail to save. The

@@ -85,3 +85,44 @@ def test_script_warns_but_does_not_fail_off_master(text: str) -> None:
         text.index("function Assert-ProjectBranch") : text.index("function Test-AllowedChange")
     ]
     assert "throw" not in body
+
+
+def test_script_guards_a_stalled_collection_by_the_wall_clock(text: str) -> None:
+    # 2026-12-23 and 12-24: a closed lid suspended the run and it never reached its commit.
+    assert "[int]$CollectTimeoutMinutes = 330" in text
+    assert "function Invoke-Collection" in text
+    body = text[text.index("function Invoke-Collection") : text.index("function Get-FullPath")]
+    assert "Start-Process" in body
+    assert "-RedirectStandardOutput" in body
+    assert "-RedirectStandardError" not in body
+    assert "$null = $proc.Handle" in body
+    assert "(Get-Date) -ge $Deadline" in body
+    assert "'/T', '/F'" in body
+    assert "return 124" in body
+    # The guard counts from the script's start and the data is still saved after it fires.
+    assert "$ScriptStarted.AddMinutes($CollectTimeoutMinutes)" in text
+    assert text.index("Invoke-Collection $python") < text.index("    Save-Data\n")
+
+
+def test_guard_sits_between_the_run_cap_and_the_task_limit(text: str) -> None:
+    from utils.config import Config
+
+    cap = Config().collection.local_collection.stop_after_minutes
+    guard = int(re.search(r"\[int\]\$CollectTimeoutMinutes = (\d+)", text).group(1))  # type: ignore[union-attr]
+    task_limit_minutes = 6 * 60
+    assert cap is not None
+    assert cap < guard < task_limit_minutes - 15
+
+
+def test_script_writes_a_step_log_and_git_never_prompts(text: str) -> None:
+    assert "function Write-Step" in text
+    assert "collect_local_{0}_steps.log" in text
+    assert "Add-Content -LiteralPath $StepLog" in text
+    assert "$env:GIT_TERMINAL_PROMPT = '0'" in text
+    assert "$env:GCM_INTERACTIVE = 'never'" in text
+    # Prompts are off before the first git command touches the network.
+    assert text.index("GIT_TERMINAL_PROMPT") < text.index(
+        "'fetch', '-q', 'origin', 'main')\n    Invoke"
+    )
+    for step in ("Collection started.", "Collection ended with exit code", "Pushed on attempt"):
+        assert step in text
