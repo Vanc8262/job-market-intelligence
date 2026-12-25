@@ -489,7 +489,12 @@ them out and lists them as `local_targets` in its collection summary.
 refuses to run against it. Each run resets the clone to `origin/main`, runs
 `collect_candidates.py --local`, commits only `bronze/`, `checkpoints/` and
 `gold/collection/local/` (anything else changed: it stops without committing), and pushes with
-up to 3 rebase retries. The transcript is `logs\collect_local_<date>.log`; error text from git and Python goes to the
+up to 3 rebase retries. If the collection is still running 330 minutes after the script started
+(`-CollectTimeoutMinutes`; for example the lid was closed and the laptop slept), the script stops it, drops any data file the stop cut short, and still
+saves the rest; fetch and push give up on a dead connection after a minute, and git never waits at a
+sign-in prompt (with a saved GitHub sign-in nothing changes; a lost one now fails the run, shown in the step log). Each step's time goes to
+`logs\collect_local_<date>_steps.log` as it happens, so a run the task limit stopped still shows where it got to.
+The transcript is `logs\collect_local_<date>.log`; error text from git and Python goes to the
 console and to `logs\jmip.log` / `logs\errors.log`, not the transcript. The task runs only
 while you are logged on (intended: it uses your git sign-in). The script warns (and still runs)
 when this project checkout is not on `master`, because lifecycle matches the collected data to Silver
