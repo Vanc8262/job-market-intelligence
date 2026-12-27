@@ -37,10 +37,12 @@ to Phase 9.
   bronze/silver/gold/checkpoints there.
 - GitHub Actions `collect.yml` runs collection daily at **10:17 UTC** (120-minute timeout)
   and pushes to jmip-data (deploy key secret `JMIP_DATA_DEPLOY_KEY`). GitHub's own cron
-  starts hours late, so a daily scheduled task in the Claude project starts the workflow by
-  `workflow_dispatch` (`count_for_cadence=true`) at 10:17 UTC; the cron stays as a backup
-  that stops early when today's collection is already in jmip-data. Keep that schedule
-  unless asked. `quality.yml` runs the verify gate on push and PR, with the `bayes` extra
+  starts hours late, so since 2026-12-21 a cron-job.org job starts the workflow by
+  `workflow_dispatch` (`count_for_cadence=true`) at 10:17 UTC with a fine-grained token
+  (this repo, Actions read/write). The Claude-project scheduled task that did this before is
+  paused (2026-12-27). The cron stays as a backup that stops early when today's collection
+  is already in jmip-data. Keep that schedule unless asked; if runs start late again, check
+  the cron-job.org job and its token first. `quality.yml` runs the verify gate on push and PR, with the `bayes` extra
   installed.
 
 ## Commands
