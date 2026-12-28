@@ -111,6 +111,8 @@ def build_snapshot(
         schema_version="1",
         built_at=now,
         built_by=built_by,
+        gold_generated_at=sections.gold_generated_at(gold_root),
+        stale_after_hours=config.dashboard.stale_after_hours,
         issues=issues,
         limits=config.dashboard.limits,
         overview=overview,

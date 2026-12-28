@@ -176,6 +176,57 @@ def test_pipeline_green(tmp_path: Path, config: Config) -> None:
     assert pipeline.lifecycle_events == {"discovered": 24, "removed": 10}
     assert pipeline.board_counts["ok"] == 3
     assert (pipeline.excluded_watchlist, pipeline.excluded_inactive) == (100, 50)
+    assert pipeline.excluded_dead_board == 7
+    assert pipeline.decision_basis == "rules"
+    assert pipeline.run_history is None  # the workflow adds GitHub runs later
+
+
+def test_quality_metric_mapping(tmp_path: Path, config: Config) -> None:
+    pipeline = sections.build_pipeline(write_gold(tmp_path), config, NOW)
+    assert [metric.model_dump() for metric in pipeline.quality] == [
+        {
+            "name": "minimum_records",
+            "value": 1000.0,
+            "threshold": 50.0,
+            "comparison": "minimum",
+            "blocking": True,
+            "numerator": 1000,
+            "denominator": None,
+            "passed": True,
+            "verdict": None,
+        },
+        {
+            "name": "salary_coverage",
+            "value": 0.124,
+            "threshold": None,
+            "comparison": "informational",
+            "blocking": False,
+            "numerator": 124,
+            "denominator": 1000,
+            "passed": True,
+            "verdict": "estimate",
+        },
+    ]
+
+
+@pytest.mark.parametrize("verdict", ["pass", "fail", "uncertain"])
+def test_bayesian_verdict_is_matched_by_name(tmp_path: Path, config: Config, verdict: str) -> None:
+    def edit(gold: dict[str, dict[str, Any]]) -> None:
+        checks = [{"name": "minimum_records", "verdict": verdict}]
+        gold_part(gold, "quality")["bayesian"] = {"checks": checks}
+
+    pipeline = sections.build_pipeline(write_gold(tmp_path, edit), config, NOW)
+    assert [metric.verdict for metric in pipeline.quality] == [verdict, None]
+
+
+def test_quality_without_bayesian_block_or_basis(tmp_path: Path, config: Config) -> None:
+    def edit(gold: dict[str, dict[str, Any]]) -> None:
+        del gold_part(gold, "quality")["bayesian"]
+        del gold_part(gold, "quality")["decision_basis"]
+
+    pipeline = sections.build_pipeline(write_gold(tmp_path, edit), config, NOW)
+    assert [metric.verdict for metric in pipeline.quality] == [None, None]
+    assert pipeline.decision_basis is None
 
 
 def _one_failed(gold: dict[str, dict[str, Any]]) -> None:

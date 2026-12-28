@@ -7,6 +7,8 @@
     "jmip_commit": "0000000",
     "data_commit": "1111111"
   },
+  "gold_generated_at": "2026-12-27T11:25:00Z",
+  "stale_after_hours": 26,
   "issues": [],
   "limits": {
     "overview.lead": [
@@ -400,28 +402,69 @@
         "name": "Quality gate",
         "status": "passed",
         "finished_at": "2026-12-27T11:20:00Z",
-        "detail": "2 of 2 checks passed"
+        "detail": "3 of 3 checks passed"
       }
     ],
     "quality_passed": true,
     "quality": [
       {
-        "name": "valid_title_coverage",
-        "value": 1.0,
-        "threshold": 0.99,
-        "passed": true
-      },
-      {
-        "name": "records",
+        "name": "minimum_records",
         "value": 1180.0,
         "threshold": 50.0,
-        "passed": true
+        "comparison": "minimum",
+        "blocking": true,
+        "numerator": 1180,
+        "denominator": null,
+        "passed": true,
+        "verdict": null
+      },
+      {
+        "name": "skill_coverage",
+        "value": 0.8056,
+        "threshold": 0.5,
+        "comparison": "minimum",
+        "blocking": true,
+        "numerator": 290,
+        "denominator": 360,
+        "passed": true,
+        "verdict": "pass"
+      },
+      {
+        "name": "salary_coverage",
+        "value": 0.2,
+        "threshold": null,
+        "comparison": "informational",
+        "blocking": false,
+        "numerator": 236,
+        "denominator": 1180,
+        "passed": true,
+        "verdict": "estimate"
+      }
+    ],
+    "decision_basis": "rules",
+    "run_history": [
+      {
+        "run_id": "1000000027",
+        "started_at": "2026-12-27T10:17:00Z",
+        "finished_at": "2026-12-27T11:20:00Z",
+        "conclusion": "success",
+        "url": "https://github.com/example/example/actions/runs/1000000027"
+      },
+      {
+        "run_id": "1000000026",
+        "started_at": "2026-12-26T10:17:00Z",
+        "finished_at": "2026-12-26T11:20:00Z",
+        "conclusion": "failure",
+        "url": "https://github.com/example/example/actions/runs/1000000026"
       }
     ],
     "lifecycle_events": {
-      "new": 42,
-      "updated": 17,
-      "closed": 23
+      "changed": 17,
+      "discovered": 42,
+      "missing": 20,
+      "reactivated": 4,
+      "removed": 23,
+      "superseded": 1
     },
     "board_counts": {
       "ok": 4,
@@ -434,10 +477,15 @@
       {
         "target": "example-greenhouse",
         "state": "stale"
+      },
+      {
+        "target": "watchlist#0a1b2c3d",
+        "state": "stale"
       }
     ],
     "excluded_watchlist": 12,
     "excluded_inactive": 168,
+    "excluded_dead_board": 0,
     "next_run_at": "2026-12-28T10:17:00Z"
   },
   "project": {
@@ -446,25 +494,29 @@
         "name": "Example collection",
         "status": "done",
         "progress": 1.0,
-        "note": null
+        "note": null,
+        "date": "2026-12-16"
       },
       {
         "name": "Example labels",
         "status": "in_progress",
         "progress": 0.24,
-        "note": null
+        "note": null,
+        "date": null
       },
       {
         "name": "Example review",
         "status": "waiting",
         "progress": null,
-        "note": "Waiting for more labels"
+        "note": "Waiting for more labels",
+        "date": null
       },
       {
         "name": "Example trends",
         "status": "not_started",
         "progress": null,
-        "note": null
+        "note": null,
+        "date": null
       }
     ],
     "labels_done": 120,

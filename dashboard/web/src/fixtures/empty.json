@@ -7,6 +7,8 @@
     "jmip_commit": "0000000",
     "data_commit": "1111111"
   },
+  "gold_generated_at": null,
+  "stale_after_hours": 26,
   "issues": [
     "Section overview could not be built: no data in this fixture.",
     "Section skills could not be built: no data in this fixture.",

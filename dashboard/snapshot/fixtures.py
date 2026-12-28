@@ -7,8 +7,9 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 from dashboard.snapshot.models import (
     SECTION_NAMES,
@@ -28,6 +29,7 @@ from dashboard.snapshot.models import (
     ProjectItem,
     QualityMetric,
     Roles,
+    RunSummary,
     SkillByFamily,
     Skills,
     SkillShare,
@@ -39,6 +41,7 @@ from utils.config import Config
 
 _BUILT_AT = datetime(2026, 12, 27, 11, 26, 13, tzinfo=UTC)
 _MARKET = 1000
+_GOLD_AT = datetime(2026, 12, 27, 11, 25, tzinfo=UTC)
 
 
 def _group(label: str, postings: int, total: int = _MARKET) -> CountShare:
@@ -195,6 +198,39 @@ def _locations_pay() -> LocationsPay:
     )
 
 
+def _metric(
+    name: str,
+    comparison: Literal["minimum", "maximum", "informational"],
+    numerator: int,
+    denominator: int | None,
+    threshold: float | None,
+    verdict: Literal["pass", "estimate"] | None,
+) -> QualityMetric:
+    value = numerator if denominator is None else numerator / denominator
+    return QualityMetric(
+        name=name,
+        value=round(value, 4),
+        threshold=threshold,
+        comparison=comparison,
+        blocking=comparison != "informational",
+        numerator=numerator,
+        denominator=denominator,
+        passed=True,
+        verdict=verdict,
+    )
+
+
+def _run(day: int, conclusion: Literal["success", "failure"]) -> RunSummary:
+    started = datetime(2026, 12, day, 10, 17, tzinfo=UTC)
+    return RunSummary(
+        run_id=f"10000000{day}",
+        started_at=started,
+        finished_at=started + timedelta(minutes=63),
+        conclusion=conclusion,
+        url=f"https://github.com/example/example/actions/runs/10000000{day}",
+    )
+
+
 def _pipeline() -> Pipeline:
     finished = datetime(2026, 12, 27, 11, 20, tzinfo=UTC)
     return Pipeline(
@@ -212,21 +248,34 @@ def _pipeline() -> Pipeline:
                 ("Lifecycle", "0 failures"),
                 ("Gold", "1,000 market records, 0 invalid records"),
                 ("Feed", "1,012 postings in the feed"),
-                ("Quality gate", "2 of 2 checks passed"),
+                ("Quality gate", "3 of 3 checks passed"),
             )
         ],
         quality_passed=True,
         quality=[
-            QualityMetric(name="valid_title_coverage", value=1.0, threshold=0.99, passed=True),
-            QualityMetric(name="records", value=1180.0, threshold=50.0, passed=True),
+            _metric("minimum_records", "minimum", 1180, None, 50.0, None),
+            _metric("skill_coverage", "minimum", 290, 360, 0.5, "pass"),
+            _metric("salary_coverage", "informational", 236, 1180, None, "estimate"),
         ],
-        lifecycle_events={"new": 42, "updated": 17, "closed": 23},
-        # Two stale boards, one of them the watchlist board watchlist#0a1b2c3d, which is
-        # counted here and not listed below.
+        decision_basis="rules",
+        run_history=[_run(27, "success"), _run(26, "failure")],
+        lifecycle_events={
+            "changed": 17,
+            "discovered": 42,
+            "missing": 20,
+            "reactivated": 4,
+            "removed": 23,
+            "superseded": 1,
+        },
+        # The two stale boards include a watchlist board, listed only by its hash.
         board_counts={"ok": 4, "stale": 2, "suspicious": 0, "dead_candidate": 0, "dead": 0},
-        boards_to_watch=[BoardWatch(target="example-greenhouse", state="stale")],
+        boards_to_watch=[
+            BoardWatch(target="example-greenhouse", state="stale"),
+            BoardWatch(target="watchlist#0a1b2c3d", state="stale"),
+        ],
         excluded_watchlist=12,
         excluded_inactive=168,
+        excluded_dead_board=0,
         next_run_at=datetime(2026, 12, 28, 10, 17, tzinfo=UTC),
     )
 
@@ -234,15 +283,34 @@ def _pipeline() -> Pipeline:
 def _project() -> Project:
     return Project(
         items=[
-            ProjectItem(name="Example collection", status="done", progress=1.0, note=None),
-            ProjectItem(name="Example labels", status="in_progress", progress=0.24, note=None),
+            ProjectItem(
+                name="Example collection",
+                status="done",
+                progress=1.0,
+                note=None,
+                date=date(2026, 12, 16),
+            ),
+            ProjectItem(
+                name="Example labels",
+                status="in_progress",
+                progress=0.24,
+                note=None,
+                date=None,
+            ),
             ProjectItem(
                 name="Example review",
                 status="waiting",
                 progress=None,
                 note="Waiting for more labels",
+                date=None,
             ),
-            ProjectItem(name="Example trends", status="not_started", progress=None, note=None),
+            ProjectItem(
+                name="Example trends",
+                status="not_started",
+                progress=None,
+                note=None,
+                date=None,
+            ),
         ],
         labels_done=120,
         labels_target=500,
@@ -255,6 +323,8 @@ def full_fixture() -> Snapshot:
         schema_version="1",
         built_at=_BUILT_AT,
         built_by=_build_info(),
+        gold_generated_at=_GOLD_AT,
+        stale_after_hours=Config().dashboard.stale_after_hours,
         issues=[],
         limits=Config().dashboard.limits,
         overview=_overview(),
@@ -273,6 +343,8 @@ def empty_fixture() -> Snapshot:
         schema_version="1",
         built_at=_BUILT_AT,
         built_by=_build_info(),
+        gold_generated_at=None,
+        stale_after_hours=Config().dashboard.stale_after_hours,
         issues=[
             f"Section {name} could not be built: no data in this fixture." for name in SECTION_NAMES
         ],

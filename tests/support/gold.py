@@ -149,6 +149,9 @@ def synthetic_gold() -> dict[str, dict[str, Any]]:
                     "value": 1000.0,
                     "threshold": 50.0,
                     "comparison": "minimum",
+                    "blocking": True,
+                    "numerator": 1000,
+                    "denominator": None,
                     "passed": True,
                 },
                 {
@@ -156,9 +159,15 @@ def synthetic_gold() -> dict[str, dict[str, Any]]:
                     "value": 0.124,
                     "threshold": 0.0,
                     "comparison": "informational",
+                    "blocking": False,
+                    "numerator": 124,
+                    "denominator": 1000,
                     "passed": True,
                 },
             ],
+            "decision_basis": "rules",
+            # minimum_records has no Bayesian check, as in real Gold.
+            "bayesian": {"checks": [{"name": "salary_coverage", "verdict": "estimate"}]},
         },
     }
     outputs = {str(MARKET_SUMMARY_PATHS[name]): payload for name, payload in market.items()}
@@ -198,6 +207,7 @@ def synthetic_gold() -> dict[str, dict[str, Any]]:
             "market_records": 1000,
             "excluded_watchlist": 100,
             "excluded_inactive": 50,
+            "excluded_dead_board": 7,
             "failures": [],
         },
     }

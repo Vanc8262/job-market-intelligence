@@ -460,6 +460,22 @@
           "title": "Boards To Watch",
           "type": "array"
         },
+        "decision_basis": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Decision Basis"
+        },
+        "excluded_dead_board": {
+          "minimum": 0,
+          "title": "Excluded Dead Board",
+          "type": "integer"
+        },
         "excluded_inactive": {
           "minimum": 0,
           "title": "Excluded Inactive",
@@ -520,6 +536,20 @@
           ],
           "title": "Run Finished At"
         },
+        "run_history": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/RunSummary"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run History"
+        },
         "run_started_at": {
           "anyOf": [
             {
@@ -576,11 +606,14 @@
         "stages",
         "quality_passed",
         "quality",
+        "decision_basis",
+        "run_history",
         "lifecycle_events",
         "board_counts",
         "boards_to_watch",
         "excluded_watchlist",
         "excluded_inactive",
+        "excluded_dead_board",
         "next_run_at"
       ],
       "title": "Pipeline",
@@ -634,6 +667,18 @@
       "additionalProperties": false,
       "description": "One phase or part of the project (also an entry of `project_status` in config).",
       "properties": {
+        "date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Date"
+        },
         "name": {
           "title": "Name",
           "type": "string"
@@ -677,7 +722,8 @@
         "name",
         "status",
         "progress",
-        "note"
+        "note",
+        "date"
       ],
       "title": "ProjectItem",
       "type": "object"
@@ -686,9 +732,44 @@
       "additionalProperties": false,
       "description": "One quality gate metric.",
       "properties": {
+        "blocking": {
+          "title": "Blocking",
+          "type": "boolean"
+        },
+        "comparison": {
+          "enum": [
+            "minimum",
+            "maximum",
+            "informational"
+          ],
+          "title": "Comparison",
+          "type": "string"
+        },
+        "denominator": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Denominator"
+        },
         "name": {
           "title": "Name",
           "type": "string"
+        },
+        "numerator": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Numerator"
         },
         "passed": {
           "title": "Passed",
@@ -715,13 +796,35 @@
             }
           ],
           "title": "Value"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "enum": [
+                "pass",
+                "fail",
+                "uncertain",
+                "estimate"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Verdict"
         }
       },
       "required": [
         "name",
         "value",
         "threshold",
-        "passed"
+        "comparison",
+        "blocking",
+        "numerator",
+        "denominator",
+        "passed",
+        "verdict"
       ],
       "title": "QualityMetric",
       "type": "object"
@@ -768,6 +871,71 @@
         "titles"
       ],
       "title": "Roles",
+      "type": "object"
+    },
+    "RunSummary": {
+      "additionalProperties": false,
+      "description": "One earlier run of the collection workflow, as GitHub Actions reports it.",
+      "properties": {
+        "conclusion": {
+          "enum": [
+            "success",
+            "failure",
+            "cancelled",
+            "skipped",
+            "unknown"
+          ],
+          "title": "Conclusion",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished At"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Started At"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Url"
+        }
+      },
+      "required": [
+        "run_id",
+        "started_at",
+        "finished_at",
+        "conclusion",
+        "url"
+      ],
+      "title": "RunSummary",
       "type": "object"
     },
     "SkillByFamily": {
@@ -1050,6 +1218,18 @@
         }
       ]
     },
+    "gold_generated_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Gold Generated At"
+    },
     "issues": {
       "items": {
         "type": "string"
@@ -1131,12 +1311,19 @@
           "type": "null"
         }
       ]
+    },
+    "stale_after_hours": {
+      "exclusiveMinimum": 0,
+      "title": "Stale After Hours",
+      "type": "integer"
     }
   },
   "required": [
     "schema_version",
     "built_at",
     "built_by",
+    "gold_generated_at",
+    "stale_after_hours",
     "issues",
     "limits",
     "overview",

@@ -3,6 +3,7 @@
 import copy
 import json
 from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -185,6 +186,20 @@ def test_bad_values_are_rejected(key, value):
     data[key] = {**data[key], **value} if isinstance(value, dict) else value
     with pytest.raises(ValidationError, match=key):
         DashboardConfig.model_validate(data)
+
+
+def test_project_item_takes_a_date():
+    data = _config_data()
+    data["project_status"][0]["date"] = "2026-12-16"
+    assert DashboardConfig.model_validate(data).project_status[0].date == date(2026, 12, 16)
+
+
+def test_full_fixture_lists_a_watchlist_board_only_by_hash():
+    pipeline = full_fixture().pipeline
+    assert pipeline is not None
+    boards = {board.target: board.state for board in pipeline.boards_to_watch}
+    assert boards["watchlist#0a1b2c3d"] == "stale"
+    assert pipeline.board_counts["stale"] == len(boards)
 
 
 def test_generated_schema_is_sorted_json():

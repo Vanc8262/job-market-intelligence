@@ -39,6 +39,8 @@ def test_full_gold_builds_every_section(tmp_path: Path, config: Config) -> None:
     assert snapshot.issues == []
     assert (snapshot.schema_version, snapshot.built_at, snapshot.built_by) == ("1", NOW, info)
     assert set(snapshot.limits) == set(LIMIT_PLACES)
+    assert snapshot.gold_generated_at == datetime(2026, 12, 27, 11, 25, tzinfo=UTC)
+    assert snapshot.stale_after_hours == config.dashboard.stale_after_hours
     assert snapshot.pipeline is not None and snapshot.pipeline.status == "green"
     assert Snapshot.model_validate_json(serialize(snapshot)) == snapshot
 
@@ -72,6 +74,36 @@ def test_a_missing_section_outside_home_leaves_the_status(tmp_path: Path, config
     snapshot = build_snapshot(write_gold(tmp_path, drop), config, NOW, None)
     assert snapshot.employers is None
     assert snapshot.pipeline is not None and snapshot.pipeline.status == "green"
+
+
+def test_stale_after_hours_comes_from_config(
+    tmp_path: Path, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config.dashboard, "stale_after_hours", 30)
+    assert build_snapshot(write_gold(tmp_path), config, NOW, None).stale_after_hours == 30
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        None,
+        "not json",
+        "[]",
+        "{}",
+        '{"generated_at": 5}',
+        '{"generated_at": "soon"}',
+        '{"generated_at": "2026-12-27T11:25:00"}',
+    ],
+)
+def test_broken_manifest_leaves_no_gold_time(
+    tmp_path: Path, config: Config, text: str | None
+) -> None:
+    gold = write_gold(tmp_path)
+    manifest = gold / OPERATIONS_PATHS["manifest"]
+    manifest.unlink() if text is None else manifest.write_text(text, encoding="utf-8")
+    snapshot = build_snapshot(gold, config, NOW, None)
+    assert snapshot.gold_generated_at is None
+    assert snapshot.employers is not None
 
 
 def test_nothing_to_read(tmp_path: Path, config: Config) -> None:
@@ -140,12 +172,12 @@ def test_local_folders_are_not_named(tmp_path: Path) -> None:
     assert str(Path.home()) not in text and str(tmp_path) not in text
 
 
-@pytest.mark.parametrize("with_label_log", [False, True])
+@pytest.mark.parametrize("label_log_broken", [True, False])
 def test_cli_writes_nothing_without_a_gold_section(
-    tmp_path: Path, config: Config, capsys: pytest.CaptureFixture[str], with_label_log: bool
+    tmp_path: Path, config: Config, capsys: pytest.CaptureFixture[str], label_log_broken: bool
 ) -> None:
     # Project needs no Gold: it is built unless its label log is broken.
-    if not with_label_log:
+    if label_log_broken:
         log = posting_label_store(config).path
         log.parent.mkdir(parents=True)
         log.write_text("not a label\nnot a label\n", encoding="utf-8")

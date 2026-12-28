@@ -7,6 +7,7 @@ negative, and a section that could not be built is ``null`` with a sentence in
 
 from __future__ import annotations
 
+from datetime import date as Date  # noqa: N812 - a field is named `date`
 from typing import Annotated, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
@@ -217,7 +218,14 @@ class QualityMetric(Strict):
     name: str
     value: float | None  # None when the run could not measure it
     threshold: float | None
+    comparison: Literal["minimum", "maximum", "informational"]
+    blocking: bool  # a failed blocking metric fails the quality gate
+    numerator: int | None
+    denominator: int | None
     passed: bool
+    # The advisory Bayesian check of the same name, or None when there is none.
+    # "estimate" is its verdict for informational metrics, which have no threshold to meet.
+    verdict: Literal["pass", "fail", "uncertain", "estimate"] | None
 
 
 class BoardWatch(Strict):
@@ -225,6 +233,16 @@ class BoardWatch(Strict):
 
     target: str
     state: Literal["stale", "suspicious", "dead_candidate", "dead"]
+
+
+class RunSummary(Strict):
+    """One earlier run of the collection workflow, as GitHub Actions reports it."""
+
+    run_id: str
+    started_at: AwareDatetime | None
+    finished_at: AwareDatetime | None
+    conclusion: Literal["success", "failure", "cancelled", "skipped", "unknown"]
+    url: str | None
 
 
 class Pipeline(Strict):
@@ -240,11 +258,14 @@ class Pipeline(Strict):
     stages: list[Stage]
     quality_passed: bool
     quality: list[QualityMetric]
+    decision_basis: str | None  # what decided the gate: "rules" or "bayesian"
+    run_history: list[RunSummary] | None  # None until the workflow passes GitHub's data
     lifecycle_events: dict[str, Count]
     board_counts: dict[str, Count]
     boards_to_watch: list[BoardWatch]
     excluded_watchlist: Count
     excluded_inactive: Count
+    excluded_dead_board: Count
     next_run_at: AwareDatetime | None
 
     @model_validator(mode="after")
@@ -261,6 +282,7 @@ class ProjectItem(Strict):
     status: Literal["done", "in_progress", "waiting", "not_started"]
     progress: Share | None
     note: str | None
+    date: Date | None  # a key date: when it was finished or is due
 
 
 class Project(Strict):
@@ -277,6 +299,8 @@ class Snapshot(Strict):
     schema_version: Literal["1"]
     built_at: AwareDatetime
     built_by: BuildInfo | None
+    gold_generated_at: AwareDatetime | None  # when the Gold data behind the figures was built
+    stale_after_hours: Annotated[int, Field(gt=0)]  # older than this, the site shows amber
     issues: list[str]
     limits: dict[str, list[str]]
     overview: Overview | None

@@ -61,19 +61,24 @@ project_status:
     status: done
     progress: 1.0
     note: null
+    date: null
   - name: "B0–B1 skill shares with intervals"
     status: done
     progress: 1.0
     note: null
+    date: null
   - name: "Part E posting labels"
     status: waiting
     progress: null
     note: "First family estimate needs about 500 labels"
+    date: null
   - name: "Part F weekly skill shares"
     status: not_started
     progress: null
     note: null
+    date: null
   - name: "B2 salary, B4, B5 trends"
     status: not_started
     progress: null
     note: "No rising or falling verdict before B5"
+    date: null

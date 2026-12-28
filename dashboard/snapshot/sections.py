@@ -454,6 +454,23 @@ def _earlier_runs(
     return reasons
 
 
+def gold_generated_at(gold_root: Path) -> datetime | None:
+    """Return when Gold was built, or None when the manifest cannot say."""
+    try:
+        return _time(load_gold_manifest(gold_root).get("generated_at"), "Gold manifest")
+    except Exception:  # the time is extra information; it never fails the export
+        return None
+
+
+def _bayesian_verdicts(quality: Data) -> dict[str, Any]:
+    """Return the advisory verdict of each Bayesian check, by metric name."""
+    if quality.get("bayesian") is None:
+        return {}
+    where = "quality bayesian block"
+    checks = _rows(_object(quality, "bayesian", "quality report"), "checks", where)
+    return {str(_get(check, "name", where)): _get(check, "verdict", where) for check in checks}
+
+
 def build_pipeline(gold_root: Path, config: Config, now: datetime) -> Pipeline:
     """Build the Pipeline section and its status light (design section 3).
 
@@ -527,6 +544,7 @@ def build_pipeline(gold_root: Path, config: Config, now: datetime) -> Pipeline:
         amber.append(feed_amber)
 
     quality_passed = bool(_get(quality, "passed", "quality report"))
+    verdicts = _bayesian_verdicts(quality)
     metrics = [
         QualityMetric(
             name=_get(metric, "name", "quality metric"),
@@ -535,7 +553,12 @@ def build_pipeline(gold_root: Path, config: Config, now: datetime) -> Pipeline:
             threshold=None
             if metric.get("comparison") == "informational"
             else metric.get("threshold"),
+            comparison=_get(metric, "comparison", "quality metric"),
+            blocking=_get(metric, "blocking", "quality metric"),
+            numerator=metric.get("numerator"),
+            denominator=metric.get("denominator"),
             passed=_get(metric, "passed", "quality metric"),
+            verdict=verdicts.get(metric["name"]),
         )
         for metric in _rows(quality, "metrics", "quality report")
     ]
@@ -599,11 +622,14 @@ def build_pipeline(gold_root: Path, config: Config, now: datetime) -> Pipeline:
         stages=stages,
         quality_passed=quality_passed,
         quality=metrics,
+        decision_basis=quality.get("decision_basis"),
+        run_history=None,
         lifecycle_events=dict(_object(lifecycle, "event_counts", "lifecycle output")),
         board_counts=board_counts,
         boards_to_watch=_watched_boards(operations, config)[0],
         excluded_watchlist=_get(manifest, "excluded_watchlist", "Gold manifest"),
         excluded_inactive=_get(manifest, "excluded_inactive", "Gold manifest"),
+        excluded_dead_board=_get(manifest, "excluded_dead_board", "Gold manifest"),
         next_run_at=_next_run(config.dashboard.collection_time_utc, now),
     )
 

@@ -157,7 +157,8 @@ generated from its JSON Schema; a test fails when the committed schema or types 
 models.
 
 Top-level fields: `schema_version` (`"1"`), `built_at`, `built_by` (run id, URL, commit of JMIP
-and of jmip-data), `issues` (sentences), `limits` (notes keyed by place), then one field per
+and of jmip-data), `gold_generated_at` (from the Gold manifest, `null` if unreadable),
+`stale_after_hours` (from config, so the site can turn amber on its own), `issues` (sentences), `limits` (notes keyed by place), then one field per
 section, each `null` with an issue when its builder fails: `overview`, `skills`, `roles`,
 `employers`, `locations_pay`, `pipeline`, `project`.
 
