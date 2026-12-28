@@ -504,6 +504,8 @@ class DashboardConfig(BaseModel):
     heat_families: list[str] = Field(..., min_length=1)
     # Fewest postings a family needs to be named in the Home lead sentence.
     lead_min_family_postings: int = Field(..., ge=1)
+    # Largest snapshot.json the export writes; a bigger one fails the export.
+    max_snapshot_bytes: int = Field(..., gt=0)
     # Posting labels the first family accuracy estimate needs.
     labels_target: int = Field(..., ge=1)
     # "i Limits" sentences for each place in dashboard.snapshot.models.LIMIT_PLACES.

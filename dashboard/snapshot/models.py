@@ -247,6 +247,12 @@ class Pipeline(Strict):
     excluded_inactive: Count
     next_run_at: AwareDatetime | None
 
+    @model_validator(mode="after")
+    def _explained(self) -> Self:
+        if self.status in ("red", "amber") and not self.reasons:
+            raise ValueError(f"a {self.status} status needs at least one reason")
+        return self
+
 
 class ProjectItem(Strict):
     """One phase or part of the project (also an entry of `project_status` in config)."""

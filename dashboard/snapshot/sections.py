@@ -20,9 +20,9 @@ from pathlib import Path
 from typing import Any, Literal, get_args
 
 from dashboard.app import (
+    MARKET_SUMMARY_PATHS,
     OPERATIONS_PATHS,
     load_gold_manifest,
-    load_market_intelligence,
     load_pipeline_operations,
 )
 from dashboard.snapshot.models import (
@@ -83,9 +83,18 @@ def _rows(data: Data, key: str, where: str) -> list[Data]:
     return value
 
 
+def _json_object(path: Path) -> Data:
+    if not path.exists():
+        raise FileNotFoundError(f"Pipeline output not found: {path}")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"Pipeline output must be a JSON object: {path}")
+    return payload
+
+
 def _summary(gold_root: Path, name: str) -> Data:
-    summary: Data = load_market_intelligence(gold_root)["summaries"][name]
-    return summary
+    """Load one market summary, so a broken one only fails the sections that read it."""
+    return _json_object(gold_root / MARKET_SUMMARY_PATHS[name])
 
 
 def _market_records(gold_root: Path) -> int:
@@ -339,12 +348,7 @@ def _operations(gold_root: Path) -> Data:
         return load_pipeline_operations(gold_root)
     outputs: dict[str, Any] = {"collection": None, "board_states": None}
     for name, key in (("quality", "quality"), ("lifecycle", "lifecycle"), ("gold", "manifest")):
-        path = gold_root / OPERATIONS_PATHS[key]
-        if not path.exists():
-            raise FileNotFoundError(f"Pipeline output not found: {path}")
-        outputs[name] = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(outputs[name], dict):
-            raise ValueError(f"Pipeline output must be a JSON object: {path}")
+        outputs[name] = _json_object(gold_root / OPERATIONS_PATHS[key])
     return outputs
 
 
@@ -396,6 +400,46 @@ def _next_run(collection_time_utc: str, now: datetime) -> datetime:
     hour, minute = (int(part) for part in collection_time_utc.split(":"))
     run = now.astimezone(UTC).replace(hour=hour, minute=minute, second=0, microsecond=0)
     return run if run > now else run + timedelta(days=1)
+
+
+def _feed_stage(feed: Data | None) -> tuple[Stage, str | None, str | None]:
+    """Return the Feed stage with its red reason and its amber reason, if any."""
+    if feed is None:
+        stage = Stage(name="Feed", status="unknown", finished_at=None, detail="No feed manifest")
+        return stage, None, "The feed output is missing."
+    finished_at = _time(feed.get("generated_at"), "feed manifest")
+    gate = feed.get("quality_gate")
+    passed = gate.get("passed") if isinstance(gate, dict) else None
+    if not isinstance(passed, bool):
+        detail = "No quality gate result"
+        stage = Stage(name="Feed", status="unknown", finished_at=finished_at, detail=detail)
+        return stage, None, "The feed records no quality gate result."
+    rows = int(_get(feed, "row_count", "feed manifest"))
+    stage = _stage("Feed", not passed, finished_at, f"{rows:,} postings in the feed")
+    red = None if passed else "The feed was built from data that failed the quality gate."
+    return stage, red, None
+
+
+def _earlier_runs(
+    stages: list[Stage], collection: Data | None, outputs: Mapping[str, Data | None]
+) -> list[str]:
+    """Mark stages whose output names another collection run as unknown.
+
+    A partial run leaves the previous run's outputs in place; they must not show as passed.
+    Returns one amber reason per such stage.
+    """
+    run_id = None if collection is None else collection.get("run_id")
+    reasons: list[str] = []
+    for index, stage in enumerate(stages):
+        output = outputs.get(stage.name)
+        named = None if output is None else output.get("collection_run_id")
+        if run_id is None or named is None or named == run_id:
+            continue
+        stages[index] = stage.model_copy(
+            update={"status": "unknown", "detail": "From an earlier run"}
+        )
+        reasons.append(f"{stage.name} output is from an earlier run than the latest collection.")
+    return reasons
 
 
 def build_pipeline(gold_root: Path, config: Config, now: datetime) -> Pipeline:
@@ -461,6 +505,15 @@ def build_pipeline(gold_root: Path, config: Config, now: datetime) -> Pipeline:
     if gold_failures:
         red.append(f"The Gold build could not read {_plural(gold_failures, 'record')}.")
 
+    feed_path = gold_root / config.feed.output_dir / "manifest.json"
+    feed = _json_object(feed_path) if feed_path.exists() else None
+    feed_stage, feed_red, feed_amber = _feed_stage(feed)
+    stages.append(feed_stage)
+    if feed_red:
+        red.append(feed_red)
+    if feed_amber:
+        amber.append(feed_amber)
+
     quality_passed = bool(_get(quality, "passed", "quality report"))
     metrics = [
         QualityMetric(
@@ -485,6 +538,8 @@ def build_pipeline(gold_root: Path, config: Config, now: datetime) -> Pipeline:
     )
     if not quality_passed:
         red.append(f"The quality gate failed: {checks}.")
+    outputs = {"Lifecycle": lifecycle, "Feed": feed, "Quality gate": quality}
+    amber.extend(_earlier_runs(stages, collection, outputs))
 
     if finished_at is not None:
         hours = config.dashboard.stale_after_hours

@@ -208,10 +208,11 @@ def _pipeline() -> Pipeline:
         stages=[
             Stage(name=name, status="passed", finished_at=finished, detail=detail)
             for name, detail in (
-                ("collection", "5 of 6 boards collected"),
-                ("lifecycle", "1,000 active postings"),
-                ("gold", "1,000 market records"),
-                ("feed", "Feed published"),
+                ("Collection", "5 of 6 boards collected"),
+                ("Lifecycle", "0 failures"),
+                ("Gold", "1,000 market records, 0 invalid records"),
+                ("Feed", "1,012 postings in the feed"),
+                ("Quality gate", "2 of 2 checks passed"),
             )
         ],
         quality_passed=True,
@@ -295,13 +296,17 @@ def _build_info() -> BuildInfo:
     )
 
 
+def schema_text() -> str:
+    """Return the JSON Schema of snapshot.json as it is committed."""
+    return json.dumps(Snapshot.model_json_schema(), indent=2, sort_keys=True) + "\n"
+
+
 def generated_contents() -> dict[str, str]:
     """Return the text of each committed generated file, keyed by its repository path."""
-    schema = json.dumps(Snapshot.model_json_schema(), indent=2, sort_keys=True)
     return {
         "dashboard/web/src/fixtures/full.json": full_fixture().model_dump_json(indent=2) + "\n",
         "dashboard/web/src/fixtures/empty.json": empty_fixture().model_dump_json(indent=2) + "\n",
-        "dashboard/web/snapshot.schema.json": schema + "\n",
+        "dashboard/web/snapshot.schema.json": schema_text(),
     }
 
 

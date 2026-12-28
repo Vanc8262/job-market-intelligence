@@ -14,6 +14,8 @@ top_n:
   regions: 30
   cities: 30
   employer_pay: 40
+# The export fails rather than publish a bigger snapshot.json (design section 4).
+max_snapshot_bytes: 1000000
 # Role families shown as heat table columns, in this order.
 heat_families: [data_science, data_engineering, data_analytics, machine_learning,
   software_engineering, infrastructure, security]

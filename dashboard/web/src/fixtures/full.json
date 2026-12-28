@@ -373,28 +373,34 @@
     "targets_failed": 1,
     "stages": [
       {
-        "name": "collection",
+        "name": "Collection",
         "status": "passed",
         "finished_at": "2026-12-27T11:20:00Z",
         "detail": "5 of 6 boards collected"
       },
       {
-        "name": "lifecycle",
+        "name": "Lifecycle",
         "status": "passed",
         "finished_at": "2026-12-27T11:20:00Z",
-        "detail": "1,000 active postings"
+        "detail": "0 failures"
       },
       {
-        "name": "gold",
+        "name": "Gold",
         "status": "passed",
         "finished_at": "2026-12-27T11:20:00Z",
-        "detail": "1,000 market records"
+        "detail": "1,000 market records, 0 invalid records"
       },
       {
-        "name": "feed",
+        "name": "Feed",
         "status": "passed",
         "finished_at": "2026-12-27T11:20:00Z",
-        "detail": "Feed published"
+        "detail": "1,012 postings in the feed"
+      },
+      {
+        "name": "Quality gate",
+        "status": "passed",
+        "finished_at": "2026-12-27T11:20:00Z",
+        "detail": "2 of 2 checks passed"
       }
     ],
     "quality_passed": true,
