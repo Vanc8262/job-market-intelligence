@@ -104,7 +104,7 @@ deploy step skipped while `DASHBOARD_DEPLOY` is not `on`;
 `dashboard/web/scripts/check_dashboard_published.mjs`.
 
 **Task 17. Cloudflare setup with Van**, in this order: account and connection; scoped API token
-and GitHub secrets (Van); D1 database and schema; custom domain on the Cloudflare zone (`workers_dev = false`); first
+and GitHub secrets (Van); D1 database and schema; `workers.dev` address only (`preview_urls = false`, no custom domain); first
 deploy from a run with the gate in place; confirm fail-closed; Van creates his login; private-window checks of the main address,
 `/snapshot.json` and an asset; then `DASHBOARD_DEPLOY=on`. Record the steps that worked in
 `README.md`.

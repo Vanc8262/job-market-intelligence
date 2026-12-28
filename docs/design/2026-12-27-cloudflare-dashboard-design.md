@@ -15,7 +15,7 @@ screen"):
   ([changelog 2026-10-27](https://developers.cloudflare.com/changelog/post/2026-10-27-access-custom-pages/)).
 - **Workers with static assets** for hosting (Van, 2026-12-28), with the Pages fallback only if
   a section 6 rule cannot be met on Workers (checked in build plan Task 13).
-- **Custom domain**, one viewer (Van), and a password format (Van, 2026-12-27): 10 to 12
+- **`*.workers.dev` address** (Van, 2026-12-27, after first choosing a custom domain), one viewer (Van), and a password format (Van, 2026-12-27): 10 to 12
   characters, letters and digits with at least two special characters. See section 6.
 - **Home answers six questions**: (1) which skills are in demand, (2) how skill demand differs
   by role family, (3) which roles are hiring, (4) where the roles are and what they pay,
@@ -206,8 +206,10 @@ Follows the source document's rules, which are kept as acceptance checks:
   least two specials, every character picked with a cryptographic random source. Twelve such
   characters give about 74 bits; ten give about 62, which is why 12 is the default. A
   password typed by hand rather than generated is refused by `logins.mjs`.
-- Only the custom domain serves the site: `workers_dev = false` and `preview_urls = false`, so
-  no `workers.dev` address exists to protect. One viewer (Van) at launch. Only hashes of passwords and
+- Only the Worker's own `<name>.<account>.workers.dev` address serves the site:
+  `workers_dev = true`, `preview_urls = false` (no per-version preview addresses), no routes or
+  custom domains. The post-publish check also tries a version preview address and must be
+  refused. One viewer (Van) at launch. Only hashes of passwords and
   session tokens are stored, in D1. Passwords never pass through chat, GitHub or a Claude
   session.
 - Cookie `__Host-session`, HttpOnly, Secure, SameSite=Lax, 30 days. Sign-in and sign-out only
@@ -266,5 +268,4 @@ To be added to `docs/testing-and-verification.md` in the PRs that build them:
 
 ## 10. Open questions for Van
 
-1. Which domain or subdomain (for example `jmip.<your-domain>`), and is that domain's DNS
-   already on Cloudflare? A Worker custom domain needs the zone on Cloudflare.
+None at the time of writing.
