@@ -17,5 +17,5 @@
     "noEmit": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "scripts/*.d.mts", "vite.config.ts", "vite.snapshot-fixture.ts"]
+  "include": ["src", "scripts/*.d.mts", "vite.config.ts", "vite.snapshot-fixture.ts", "e2e", "playwright.config.ts"]
 }

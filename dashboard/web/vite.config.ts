@@ -8,6 +8,8 @@ export default defineConfig({
   // Fonts and images stay separate files: the site's security policy blocks data: URIs.
   build: { assetsInlineLimit: 0 },
   test: {
+    // Browser tests in e2e/ belong to Playwright.
+    include: ["src/**/*.test.{ts,tsx}"],
     environment: "jsdom",
     setupFiles: ["./src/testing/setup.ts"],
   },
