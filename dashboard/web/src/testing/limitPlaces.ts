@@ -21,7 +21,7 @@ export function placesWithoutNotes(used: string[], limits: Record<string, string
   return used.filter((place) => !limits[place]?.length);
 }
 
-/** Notes that no page shows; the last page task asserts this is empty. */
+/** Notes that no page shows. */
 export function notesWithoutPlace(used: string[], limits: Record<string, string[]>): string[] {
   return Object.keys(limits).filter((place) => !used.includes(place));
 }

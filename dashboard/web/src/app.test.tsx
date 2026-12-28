@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { App } from "./App";
-import { ROUTES } from "./routes";
+import { ROUTES, type RoutePath } from "./routes";
 import { emptySnapshot, fullSnapshot, renderWithSnapshot } from "./testing/render";
 
 describe("shell", () => {
@@ -45,17 +45,18 @@ describe("shell", () => {
 describe("routes", () => {
   it.each(ROUTES)("renders $path with the full and the empty fixture", (route) => {
     const filled = renderWithSnapshot(<App />, { path: route.path, snapshot: fullSnapshot });
-    // A built page is headed by its finding; a page still to come by its question.
-    const findings: Partial<Record<string, string>> = {
+    // A page is headed by its finding.
+    const findings: Record<RoutePath, string> = {
       "/": fullSnapshot.overview!.lead,
       "/skills": "appear in the most market postings",
       "/roles": "is the largest named family",
       "/employers": "has the most postings",
       "/locations-pay": "marked remote or hybrid",
       "/pipeline": "Needs attention",
+      "/project": "of 4 listed items is done",
     };
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      findings[route.path] ?? route.question,
+      findings[route.path],
     );
     expect(screen.queryByText("Not available")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
