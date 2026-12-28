@@ -91,6 +91,9 @@ headers. Unit tests for every section 6 rule, run with Wrangler's local runtime.
 
 **Task 15. Admin command.** `dashboard/web/scripts/logins.mjs` (create, reset, remove, list)
 run by Van on the laptop against D1 through Wrangler; prints generated passwords locally only.
+Passwords: 12 characters by default (`--length 10..12`), letters, digits and at least two
+specials, from `crypto.getRandomValues` with rejection sampling; tests check length, the
+specials rule and that no hand-typed password is accepted.
 
 Milestone 3 review, then PR 3.
 
@@ -101,8 +104,8 @@ deploy step skipped while `DASHBOARD_DEPLOY` is not `on`;
 `dashboard/web/scripts/check_dashboard_published.mjs`.
 
 **Task 17. Cloudflare setup with Van**, in this order: account and connection; scoped API token
-and GitHub secrets (Van); D1 database and schema; first deploy from a run with the gate in
-place; confirm fail-closed; Van creates his login; private-window checks of the main address,
+and GitHub secrets (Van); D1 database and schema; custom domain on the Cloudflare zone (`workers_dev = false`); first
+deploy from a run with the gate in place; confirm fail-closed; Van creates his login; private-window checks of the main address,
 `/snapshot.json` and an asset; then `DASHBOARD_DEPLOY=on`. Record the steps that worked in
 `README.md`.
 

@@ -15,6 +15,8 @@ screen"):
   ([changelog 2026-10-27](https://developers.cloudflare.com/changelog/post/2026-10-27-access-custom-pages/)).
 - **Workers with static assets** for hosting (Van, 2026-12-28), with the Pages fallback only if
   a section 6 rule cannot be met on Workers (checked in build plan Task 13).
+- **Custom domain**, one viewer (Van), and a password format (Van, 2026-12-27): 10 to 12
+  characters, letters and digits with at least two special characters. See section 6.
 - **Home answers six questions**: (1) which skills are in demand, (2) how skill demand differs
   by role family, (3) which roles are hiring, (4) where the roles are and what they pay,
   (5) whether today's data is healthy, (6) where the project stands.
@@ -199,7 +201,13 @@ Follows the source document's rules, which are kept as acceptance checks:
 - The gate runs before every file. Any error, missing database or missing binding refuses;
   it never falls through to the page.
 - The owner generates passwords on the laptop (`logins.mjs`); people never choose them. Random
-  passwords make a salted SHA-256 safe within the 10 ms CPU limit. Only hashes of passwords and
+  passwords make a salted SHA-256 safe within the 10 ms CPU limit. Format (Van, 2026-12-27):
+  12 characters by default (10 allowed), drawn from letters, digits and specials, with at
+  least two specials, every character picked with a cryptographic random source. Twelve such
+  characters give about 74 bits; ten give about 62, which is why 12 is the default. A
+  password typed by hand rather than generated is refused by `logins.mjs`.
+- Only the custom domain serves the site: `workers_dev = false` and `preview_urls = false`, so
+  no `workers.dev` address exists to protect. One viewer (Van) at launch. Only hashes of passwords and
   session tokens are stored, in D1. Passwords never pass through chat, GitHub or a Claude
   session.
 - Cookie `__Host-session`, HttpOnly, Secure, SameSite=Lax, 30 days. Sign-in and sign-out only
@@ -258,5 +266,5 @@ To be added to `docs/testing-and-verification.md` in the PRs that build them:
 
 ## 10. Open questions for Van
 
-1. A custom domain, or the free `*.workers.dev` address?
-2. Anyone besides you who should get a login now?
+1. Which domain or subdomain (for example `jmip.<your-domain>`), and is that domain's DNS
+   already on Cloudflare? A Worker custom domain needs the zone on Cloudflare.
