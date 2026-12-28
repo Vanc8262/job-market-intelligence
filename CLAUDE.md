@@ -64,6 +64,17 @@ to Phase 9.
 .\scripts\collect_local.ps1                                  # laptop task: local Workday watchlist boards (README)
 ```
 
+The web site has its own commands, run in `dashboard\web` (Node 22.22.2 or newer):
+
+```powershell
+npm ci                 # install the pinned packages
+npm run dev            # site with the invented fixture as /snapshot.json
+npm run check          # tsc --noEmit and Vitest; with `npm run build`, required before a web commit
+npm run build          # production build into dist/ (holds no snapshot)
+npm run preview        # serve dist/ with the fixture
+npm run gen:types      # src/snapshot.gen.ts from snapshot.schema.json
+```
+
 How we test and verify correctness, completeness, and data cleanliness (and the checks each
 refocus part must add) is in `docs/testing-and-verification.md`; keep it current when a
 check is added.
@@ -122,6 +133,7 @@ There is no `scripts/run_dashboard.py`; the dashboard is `-m dashboard.app`.
 | `labeling/` | Item-agnostic Phase 7 machinery: `store.py` (`LabelItem` protocol with `key()`/`group()`, schema v2 `LabelRecord` header, append-only JSONL `LabelStore`), `sampling.py` (`sample_rank`, `stratified_heads`), `queue.py` (`build_queue`, `is_queue_head`), `agreement.py` (Beta-Binomial and population-weighted rates), `snapshots.py` (`create_snapshot`, SHA-256 prefix checks). Part E posting labels sit on it: `postings.py` (`PostingItem`, `posting_items`, the `PostingLabel` record with the board as `posting_source`, `validate_answers`, `posting_label_store`, `model_versions`) and `posting_scorecard.py` (family/seniority/country/skill rates, replay, publish rule). Log at `<labels_dir>/postings.jsonl` (rebased into jmip-data); CLI `scripts/posting_labels.py` (`scorecard`, `queue`, `snapshot`). |
 | `dashboard/` | `ThreadingHTTPServer` JSON API (`/api/market-intelligence`, `/api/pipeline-operations`, `/api/health`, `GET /api/posting-labels`; anything else is a JSON 404) + vanilla JS (`static/app.js`). Read-only except two same-origin JSON writes, `POST /api/posting-labels` and `POST /api/posting-labels/withdraw`, handled by `posting_labels.py` (`PostingLabelService`: Silver loading and cache, queue head check under the log lock). Views: Market intelligence (default) and Pipeline operations (with a Labels tab; its Collection view has the Board health panel). Reads `configured_gold_root()`. |
 | `dashboard/snapshot/` | `snapshot.json` for the Cloudflare dashboard (`docs/design/2026-12-27-cloudflare-dashboard-design.md`): `models.py` (the contract), `sections.py` (one builder per section), `export.py` (a failed section is null with an issue; size limit), `fixtures.py` (writes the committed fixtures and JSON Schema under `dashboard/web/`). Settings in `config/dashboard.yaml`. No watchlist name may enter it. |
+| `dashboard/web/` | The Market report site for Cloudflare (design 2026-12-27): React, strict TypeScript, Vite, `HashRouter`. It only formats `snapshot.json` (`src/format.ts`, `src/status.ts`); colours only in `src/theme.css`; shared parts in `src/components/`, one page per file in `src/pages/`; `src/snapshot.gen.ts` is generated, never edited. Invented data only: `src/fixtures/` (written by `dashboard/snapshot/fixtures.py`). Versions are pinned exactly. |
 | `scripts/` | CLI entry points (JSON output, non-zero exit on failure). `check_board.py` dry-runs a Greenhouse/Lever/Ashby board before it is added; `board_status.py` prints board states; `verify_project.py` is the gate. `collect_local.ps1` is the laptop scheduled task: it runs `collect_candidates.py --local` (Bronze only, `local_collection.sources` targets) in a dedicated clone under `%LOCALAPPDATA%\jmip\jmip-data-collector`, never `..\jmip-data`, and pushes only `bronze/`, `checkpoints/`, `gold/collection/local/`; the next GitHub run processes it (README "Local Workday watchlist collection"). |
 | `utils/config.py` | Typed config loader for every YAML file. |
 

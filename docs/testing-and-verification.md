@@ -23,7 +23,7 @@ Checks run at five levels, from cheapest to slowest:
 
 | Level | When it runs | What it catches | Blocks |
 | --- | --- | --- | --- |
-| L1 Verify gate | Before every commit, and on every push and PR (`quality.yml`) | Code bugs, type errors, style, broken dashboard JS | The commit / the PR |
+| L1 Verify gate | Before every commit, and on every push and PR (`quality.yml`) | Code bugs, type errors, style, broken dashboard JS; for the web site, type errors, page test failures and type drift (`quality.yml` job `web`) | The commit / the PR |
 | L2 Per-run quality gateway | Every collection run (`collect.yml`, `check_data_quality.py`) | Bad or missing data in that run | The run is marked failed (data is still saved) |
 | L3 Bayesian checks | Inside L2, and on every sampled model fit | Rates that are probably below threshold; models that did not converge | Advisory by default; a failed diagnostics gate hides a model's numbers |
 | L4 Sampled human labels | When the owner works the review queue | Classifier and taxonomy errors that tests cannot see | Nothing directly; it sets the stated error rate |
@@ -58,6 +58,15 @@ push to `master` and every PR, and also installs the `bayes` extra so the PyMC s
 instead of being skipped. Locally without the extra, the suite reports those tests as skipped.
 As of 2026-12-03 the suite is 451 passed, 2 skipped (1 needs the `bayes` extra for the ArviZ
 cross-check, 1 needs locally built Gold) in about 40 seconds.
+
+The web site in `dashboard/web/` has its own gate, not run by `verify_project.py`. Before a
+commit that touches it, both must pass there; CI runs them in the `web` job of `quality.yml`
+(Node 22, `npm ci`):
+
+```powershell
+npm run check   # tsc --noEmit (strict), then Vitest
+npm run build   # tsc --noEmit, then the production build
+```
 
 The gate is the rule, not a suggestion (CLAUDE.md rule 3): a commit that has not printed
 `All checks passed.` is not ready.
@@ -99,8 +108,10 @@ The gate is the rule, not a suggestion (CLAUDE.md rule 3): a commit that has not
 | Cadence | `test_cadence.py` | Daily runs replayed as weekly and biweekly schedules give the right miss rates |
 | Dashboard | `test_dashboard.py` | Market intelligence, Pipeline operations and health routes (health reads the Gold manifest); every retired route group (opportunities, tracking, candidate profile, reviews and versions, comparisons, requirement labels, the Labels views, B3) answers the JSON 404 (`test_removed_candidate_routes_return_the_json_404`, GET and POST); DNS-rebinding and cross-site write checks; the assets show only the two market views (Market intelligence and Pipeline operations, which has a Labels tab), asset version `?v=market-v30`; the retired `/api/labels*` routes still answer the JSON 404 while `/api/posting-labels` serves Part E; one smoke test over real Gold when it exists |
 | Dashboard snapshot | `test_dashboard_snapshot_models.py` | The `snapshot.json` models round-trip the full and all-null fixtures; unknown fields, other schema versions, unordered intervals and out-of-range shares are rejected; the committed fixtures and JSON Schema under `dashboard/web/` match the models; `config/dashboard.yaml` needs a note for exactly each limits place |
+| Web types | `npm run check` in `dashboard/web/` (`tsc --noEmit`), `src/snapshot.gen.test.ts` | **In place**: strict TypeScript with `noUncheckedIndexedAccess`; `src/snapshot.gen.ts` is regenerated in memory from `snapshot.schema.json` and any drift fails |
+| Web pages and components | `dashboard/web/src/**/*.test.ts(x)` (Vitest, Testing Library) | **In place** (shell and placeholder pages): every route renders with the full and the all-null fixture; the loader refuses another `schema_version`; formatters show a dash for a missing value; the header status rules, including the exact staleness limit; "i Limits" and "Show values" open and close by keyboard; a failing section stays in its own panel; every limits place used in the source has notes; no colour outside `theme.css`; the fixture is served only by the dev and preview servers |
 | Dashboard snapshot sections | `test_dashboard_snapshot_sections.py` | **In place** (section builders): each section's mapping from synthetic Gold; the market denominator is `market_records`; the Home lead sentence; top-N cuts; the green, amber, red and unknown status rules, the Feed stage, outputs of an earlier collection run shown as unknown, and red or amber needing a reason; only public targets and `watchlist#<hash>` boards are named; by-employer pay is left out when Gold pools currencies; missing or malformed input raises; the models reject naive times and non-finite numbers |
-| Dashboard snapshot export | `test_dashboard_snapshot_export.py` | **In place** (design section 9): export from full synthetic Gold and from nothing; a broken input costs only the sections that read it, and a missing Home section turns the status red; every section null-safe; limits keys equal the limits places; watchlist names never appear (ops inputs, feed manifest, label log); issues and CLI errors quote no values read from files (only builder-written and file-not-found messages pass through; other errors show the type only); the CLI writes nothing when no section is built from Gold or the schema write fails; long tails stay under `max_snapshot_bytes` and a bigger snapshot fails; the CLI's files, summary and exit codes. Schema and fixture drift are checked in `test_dashboard_snapshot_models.py`. The web half (every limits place used on a page, generated types) is Planned |
+| Dashboard snapshot export | `test_dashboard_snapshot_export.py` | **In place** (design section 9): export from full synthetic Gold and from nothing; a broken input costs only the sections that read it, and a missing Home section turns the status red; every section null-safe; limits keys equal the limits places; watchlist names never appear (ops inputs, feed manifest, label log); issues and CLI errors quote no values read from files (only builder-written and file-not-found messages pass through; other errors show the type only); the CLI writes nothing when no section is built from Gold or the schema write fails; long tails stay under `max_snapshot_bytes` and a bigger snapshot fails; the CLI's files, summary and exit codes. Schema and fixture drift are checked in `test_dashboard_snapshot_models.py`. Web half: generated types in place (Web types row); every place used on a page has a note (Web pages row); the reverse, every note used, is Planned until the pages are built |
 | Verify gate | `test_verify_project.py` | The retired-word check searches case-insensitively outside `docs/`, `README.md`, `CLAUDE.md` and `.gitignore`, and passes only when git grep finds nothing |
 
 ## 3. L2: the per-run quality gateway

@@ -1,0 +1,358 @@
+/* Every colour of the site is named here (design section 5). */
+:root {
+  --ground: #ffffff;
+  --panel: #f4f5f7;
+  --ink: #16181d;
+  --ink-2: #3a4256;
+  --ink-3: #4a5163;
+  --rule-strong: #16181d;
+  --rule: #d6d9de;
+  --control-border: #8b919c;
+  --accent: #1f4fd8;
+  --accent-strong: #163ba6;
+  --good: #1a8754;
+  --wait-text: #9a5b00;
+  --wait-mark: #b86e00;
+  --failed: #c62828;
+  --unknown: #6b7280;
+  /* Sequential scale of the heat table, low to high, and the text that stays readable on it. */
+  --seq-1: #f3f6fc;
+  --seq-2: #dce6fa;
+  --seq-3: #b4c8f5;
+  --seq-4: #7fa0ec;
+  --seq-5: #2f5bd3;
+  --on-seq-light: #0f1115;
+  --on-seq-dark: #ffffff;
+
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+  --page-width: 1200px;
+  --gap: 40px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 15px/1.5 var(--sans);
+  overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+h1 {
+  font-size: 44px;
+  letter-spacing: -0.01em;
+  max-width: 900px;
+}
+
+h2 {
+  font-size: 24px;
+}
+
+h3 {
+  font-size: 19px;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--accent);
+}
+
+a:hover {
+  color: var(--accent-strong);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.num {
+  font-family: var(--mono);
+}
+
+.label {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.btn {
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  background: var(--ground);
+  color: var(--ink);
+  font: 500 13px var(--sans);
+  cursor: pointer;
+}
+
+/* Header */
+.masthead {
+  border-bottom: 1px solid var(--rule-strong);
+}
+
+.masthead-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: 14px var(--gap);
+}
+
+.brand {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.brand span {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+.pages {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 14px;
+}
+
+.pages a {
+  color: var(--ink-3);
+  text-decoration: none;
+}
+
+.pages a[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+.as-of {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.status-dot {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.status-dot--green {
+  background: var(--good);
+}
+
+.status-dot--amber {
+  background: var(--wait-mark);
+}
+
+.status-dot--red {
+  background: var(--failed);
+}
+
+.status-dot--unknown {
+  border: 1.5px dashed var(--unknown);
+}
+
+/* Layout: sections stack and are separated by rules, not boxed. */
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: var(--gap) var(--gap) 56px;
+}
+
+.section {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule-strong);
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.section-head h2 {
+  margin-top: 6px;
+}
+
+.actions {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* An open panel moves the actions onto their own row, under the heading. */
+.actions:has(.disclosure--open) {
+  flex-basis: 100%;
+}
+
+.cols {
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr));
+  gap: var(--gap);
+}
+
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.issues {
+  padding: 12px 16px;
+  border-left: 4px solid var(--wait-mark);
+  background: var(--panel);
+  font-size: 14px;
+}
+
+.issues .label {
+  color: var(--wait-text);
+}
+
+.issues ul,
+.notes {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.not-available,
+.failed-panel {
+  padding: 16px;
+  border: 1px dashed var(--control-border);
+  color: var(--ink-2);
+}
+
+/* "i Limits" and "Show values": an open panel takes its own full row. */
+.disclosure--open {
+  flex-basis: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.disclosure-panel {
+  margin-top: 8px;
+  padding: 12px 16px;
+  background: var(--panel);
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.values {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.values caption {
+  padding-bottom: 6px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.values th,
+.values td {
+  padding: 6px 10px 6px 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: right;
+}
+
+.values thead th {
+  border-bottom-color: var(--rule-strong);
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.values th:first-child {
+  text-align: left;
+}
+
+.values td {
+  font-family: var(--mono);
+}
+
+/* A wide table scrolls in its own box instead of squeezing its figures. */
+.values td,
+.values thead th {
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  :root {
+    --gap: 16px;
+  }
+
+  h1 {
+    font-size: 30px;
+  }
+
+  /* An open panel moves the actions onto their own row, under the heading. */
+.actions:has(.disclosure--open) {
+  flex-basis: 100%;
+}
+
+.cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wrap {
+    padding-top: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
