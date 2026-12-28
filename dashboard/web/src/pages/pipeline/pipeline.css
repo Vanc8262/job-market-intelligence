@@ -64,12 +64,25 @@
   overflow-wrap: anywhere;
 }
 
+/* The check's name stays in view while the figures scroll. */
+.quality th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--ground);
+}
+
 .quality .failed {
   color: var(--failed);
   font-weight: 600;
 }
 
 @media (max-width: 900px) {
+  .quality th:first-child {
+    min-width: 130px;
+    max-width: 160px;
+  }
+
   .stages li {
     grid-template-columns: minmax(0, 1fr) auto;
   }

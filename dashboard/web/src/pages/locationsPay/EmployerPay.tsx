@@ -10,13 +10,6 @@ const LABEL = "Pay by employer";
 /** How the export's issue begins when it leaves this table out. */
 const WITHHELD = "Pay by employer is not shown";
 
-const amount = (key: "median" | "minimum" | "maximum", label: string): Column<Row> => ({
-  key,
-  label,
-  value: (row) => row[key],
-  cell: (row) => money(row[key], row.currency),
-});
-
 const COLUMNS: Column<Row>[] = [
   {
     key: "employer",
@@ -31,9 +24,13 @@ const COLUMNS: Column<Row>[] = [
     value: (row) => row.postings,
     cell: (row) => count(row.postings),
   },
-  amount("median", "Median"),
-  amount("minimum", "Lowest minimum"),
-  amount("maximum", "Highest maximum"),
+  // No lowest or highest: single stated figures are unchecked and can be extraction mistakes.
+  {
+    key: "median",
+    label: "Median",
+    value: (row) => row.median,
+    cell: (row) => money(row.median, row.currency),
+  },
 ];
 
 export function EmployerPay() {

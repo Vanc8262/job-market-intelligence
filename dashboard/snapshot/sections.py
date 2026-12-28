@@ -568,7 +568,9 @@ def build_pipeline(gold_root: Path, config: Config, now: datetime) -> Pipeline:
         )
         for metric in _rows(quality, "metrics", "quality report")
     ]
-    checks = f"{sum(m.passed for m in metrics)} of {_plural(len(metrics), 'check')} passed"
+    # Reported-only metrics are not checks: there is nothing for them to pass.
+    gates = [m for m in metrics if m.comparison != "informational"]
+    checks = f"{sum(m.passed for m in gates)} of {_plural(len(gates), 'check')} passed"
     stages.append(
         _stage(
             "Quality gate",

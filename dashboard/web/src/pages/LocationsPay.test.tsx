@@ -113,6 +113,15 @@ describe("Locations & pay with the full fixture", () => {
     expect(names()).toEqual(["Sample Analytics", "Example Robotics"]);
   });
 
+  it("shows no lowest or highest pay for an employer", () => {
+    renderWithSnapshot(<LocationsPay />);
+    const table = screen.getByRole("table", { name: "Stated USD pay by employer" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).not.toContainEqual(
+      expect.stringMatching(/Lowest|Highest/),
+    );
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(3);
+  });
+
   it("says why pay by employer is withheld", () => {
     renderWithSnapshot(<LocationsPay />, { snapshot: withData({ employer_pay: [] }, [ISSUE]) });
     expect(

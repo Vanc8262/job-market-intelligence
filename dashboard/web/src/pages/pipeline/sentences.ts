@@ -21,6 +21,11 @@ export const STAGE_WORDS: Record<
   unknown: { light: "unknown", text: "Unknown" },
 };
 
+/** A stage is unknown when its output is from an earlier run than the latest collection. */
+export function fromEarlierRun(stages: Pipeline["stages"], name: string): boolean {
+  return stages.some((stage) => stage.name === name && stage.status === "unknown");
+}
+
 export function stagesTitle(stages: Pipeline["stages"]): string {
   if (stages.length === 0) return "No stage is listed";
   const of = (status: string) => stages.filter((stage) => stage.status === status).length;
@@ -72,7 +77,7 @@ export function boardTotals(counts: Record<string, number>) {
 export function boardsTitle(counts: Record<string, number>): string {
   const { total, other } = boardTotals(counts);
   if (total === 0) return "Board states are not recorded";
-  if (other === 0) return `All ${plural(total, "board")} are OK`;
+  if (other === 0) return total === 1 ? "The one board is OK" : `All ${count(total)} boards are OK`;
   return `${count(other)} of ${plural(total, "board")} ${other === 1 ? "is" : "are"} not OK`;
 }
 
@@ -106,7 +111,8 @@ export function metricThreshold(metric: QualityMetric): string {
 }
 
 /** A reported-only figure is stored as passed, but there was nothing to pass. */
-export function ruleResult({ comparison, passed }: QualityMetric): string {
+export function ruleResult({ comparison, passed, value }: QualityMetric): string {
+  if (value === null) return "Not measured";
   if (comparison === "informational") return "Not a check";
   return passed ? "Passed" : "Failed";
 }

@@ -181,6 +181,8 @@ def test_pipeline_green(tmp_path: Path, config: Config) -> None:
     assert pipeline.excluded_dead_board == 7
     assert pipeline.decision_basis == "rules"
     assert pipeline.run_history is None  # the workflow adds GitHub runs later
+    # salary_coverage is reported only, so it is not counted as a passed check.
+    assert pipeline.stages[-1].detail == "1 of 1 check passed"
 
 
 def test_quality_metric_mapping(tmp_path: Path, config: Config) -> None:
@@ -296,7 +298,7 @@ def _collected_nothing(gold: dict[str, dict[str, Any]]) -> None:
 @pytest.mark.parametrize(
     ("edit", "stage", "reason"),
     [
-        (_quality_failed, "Quality gate", "The quality gate failed: 1 of 2 checks passed."),
+        (_quality_failed, "Quality gate", "The quality gate failed: 0 of 1 check passed."),
         (_lifecycle_failed, "Lifecycle", "The lifecycle stage reported 1 failure."),
         (_gold_failed, "Gold", "The Gold build could not read 1 record."),
         (_collected_nothing, "Collection", "The collection run collected no board."),

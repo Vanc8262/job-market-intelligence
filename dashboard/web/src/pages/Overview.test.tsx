@@ -67,6 +67,18 @@ describe("Overview with the full fixture", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(5);
   });
 
+  it("claims no pass for the latest run when a result is from an earlier one", () => {
+    const run = fullSnapshot.pipeline!;
+    const stages = run.stages.map((stage) =>
+      stage.name === "Quality gate" || stage.name === "Lifecycle"
+        ? { ...stage, status: "unknown" as const }
+        : stage,
+    );
+    const rows = Object.fromEntries(runRows({ ...run, stages }));
+    expect(rows["Quality checks"]).toBe("From an earlier run");
+    expect(rows["New · removed postings"]).toBe("From an earlier run");
+  });
+
   it("gives every status reason and the facts of the run", () => {
     renderWithSnapshot(<HowMade now={new Date("2026-12-29T12:00:00Z")} />);
     const reasons = within(screen.getByRole("list", { name: "Status reasons" }));
@@ -77,7 +89,7 @@ describe("Overview with the full fixture", () => {
     ]);
     expect(runRows(fullSnapshot.pipeline!)).toEqual([
       ["Boards collected", "5 of 6"],
-      ["Quality checks", "3 of 3 passed"],
+      ["Quality checks", "2 of 2 passed"],
       ["New · removed postings", "42 new · 23 removed"],
       ["Board health", "4\u00a0ok\u00a0· 2\u00a0stale"],
       ["Next run", "Dec 28, 5:17 AM ET"],

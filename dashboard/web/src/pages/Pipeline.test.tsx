@@ -49,13 +49,13 @@ describe("Pipeline with the full fixture", () => {
   it("shows each check with its threshold, verdict and whether it blocks", () => {
     renderWithSnapshot(<Pipeline />);
     expect(row(QUALITY, "Minimum records")).toHaveTextContent(
-      "1,1801,180At least 50PassedNo verdictYes",
+      "Passed1,1801,180At least 50No verdictYes",
     );
     expect(row(QUALITY, "Skill coverage")).toHaveTextContent(
-      "80.6%290 of 360At least 50.0%PassedPassYes",
+      "Passed80.6%290 of 360At least 50.0%PassYes",
     );
     expect(row(QUALITY, "Salary coverage")).toHaveTextContent(
-      "20.0%236 of 1,180None: reported onlyNot a checkEstimate onlyNo",
+      "Not a check20.0%236 of 1,180None: reported onlyEstimate onlyNo",
     );
   });
 
@@ -90,7 +90,30 @@ describe("Pipeline when things are wrong or missing", () => {
     expect(
       screen.getByRole("heading", { name: "The quality gate failed" }),
     ).toBeInTheDocument();
-    expect(row(QUALITY, "Minimum records")).toHaveTextContent("FailedNo verdict");
+    expect(row(QUALITY, "Minimum records")).toHaveTextContent("Minimum recordsFailed");
+  });
+
+  it("claims no pass for results that are from an earlier run", () => {
+    const stages = run.stages.map((stage) =>
+      stage.name === "Quality gate" || stage.name === "Lifecycle"
+        ? { ...stage, status: "unknown" as const }
+        : stage,
+    );
+    renderWithSnapshot(<Pipeline />, { snapshot: withRun({ stages }) });
+    for (const name of [
+      "The quality checks are from an earlier run",
+      "The lifecycle counts are from an earlier run",
+    ]) {
+      expect(screen.getByRole("heading", { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("heading", { name: /quality gate passed/ })).not.toBeInTheDocument();
+    expect(screen.getAllByText(/do not describe the latest collection/)).toHaveLength(2);
+  });
+
+  it("says a check without a value was not measured", () => {
+    const quality = [{ ...run.quality[2]!, value: null }];
+    renderWithSnapshot(<Pipeline />, { snapshot: withRun({ quality }) });
+    expect(row(QUALITY, "Salary coverage")).toHaveTextContent("Salary coverageNot measured");
   });
 
   it("says run history is not collected yet and offers no values", () => {
@@ -141,6 +164,7 @@ describe("Pipeline sentences", () => {
     expect(stagesTitle([{ ...run.stages[0]!, status: "unknown" }])).toBe("1 of 1 stage is unknown");
     expect(boardsTitle({})).toBe("Board states are not recorded");
     expect(boardsTitle({ ok: 3 })).toBe("All 3 boards are OK");
+    expect(boardsTitle({ ok: 1 })).toBe("The one board is OK");
   });
 
   it("never rounds a partial share to none or all", () => {

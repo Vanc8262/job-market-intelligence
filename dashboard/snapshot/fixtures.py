@@ -248,7 +248,7 @@ def _pipeline() -> Pipeline:
                 ("Lifecycle", "0 failures"),
                 ("Gold", "1,000 market records, 0 invalid records"),
                 ("Feed", "1,012 postings in the feed"),
-                ("Quality gate", "3 of 3 checks passed"),
+                ("Quality gate", "2 of 2 checks passed"),
             )
         ],
         quality_passed=True,

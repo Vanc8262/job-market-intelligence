@@ -404,7 +404,7 @@
         "name": "Quality gate",
         "status": "passed",
         "finished_at": "2026-12-27T11:20:00Z",
-        "detail": "3 of 3 checks passed"
+        "detail": "2 of 2 checks passed"
       }
     ],
     "quality_passed": true,

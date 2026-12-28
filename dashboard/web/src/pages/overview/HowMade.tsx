@@ -7,6 +7,7 @@ import { count, DASH, dateTime } from "../../format";
 import type { Pipeline } from "../../snapshot";
 import { useSnapshot } from "../../snapshotContext";
 import { headerStatus } from "../../status";
+import { fromEarlierRun } from "../pipeline/sentences";
 import "../facts.css";
 
 const NBSP = "\u00a0";
@@ -16,7 +17,14 @@ const STATES = ["ok", "stale", "suspicious", "dead_candidate", "dead"];
 export function runRows(run: Pipeline): [string, string][] {
   // Without a collection summary the export holds 0 boards and no finish time.
   const collected = run.run_finished_at !== null || run.targets_attempted > 0;
-  const passed = run.quality.filter((metric) => metric.passed).length;
+  // Reported-only figures are not checks: there is nothing for them to pass.
+  const checks = run.quality.filter((metric) => metric.comparison !== "informational");
+  const passed = checks.filter((metric) => metric.passed).length;
+  const quality = fromEarlierRun(run.stages, "Quality gate")
+    ? "From an earlier run"
+    : checks.length > 0
+      ? `${count(passed)} of ${count(checks.length)} passed`
+      : DASH;
   const health = STATES.flatMap((state) => {
     const boards = run.board_counts[state];
     if (boards === undefined || (boards === 0 && state !== "ok")) return [];
@@ -29,11 +37,13 @@ export function runRows(run: Pipeline): [string, string][] {
       "Boards collected",
       collected ? `${count(run.targets_succeeded)} of ${count(run.targets_attempted)}` : DASH,
     ],
+    ["Quality checks", quality],
     [
-      "Quality checks",
-      run.quality.length > 0 ? `${count(passed)} of ${count(run.quality.length)} passed` : DASH,
+      "New · removed postings",
+      fromEarlierRun(run.stages, "Lifecycle")
+        ? "From an earlier run"
+        : `${count(discovered)} new · ${count(removed)} removed`,
     ],
-    ["New · removed postings", `${count(discovered)} new · ${count(removed)} removed`],
     ["Board health", health.length > 0 ? health.join(`${NBSP}· `) : DASH],
     ["Next run", dateTime(run.next_run_at)],
   ];

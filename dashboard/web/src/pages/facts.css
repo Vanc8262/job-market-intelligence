@@ -30,3 +30,9 @@
 .run-facts td {
   text-align: right;
 }
+
+@media (max-width: 900px) {
+  .run-facts th {
+    white-space: normal;
+  }
+}

@@ -1,7 +1,7 @@
 import { count } from "../../format";
 import type { Pipeline } from "../../snapshot";
 import { PipelineSection } from "./PipelineSection";
-import { EVENTS, lifecycleTitle } from "./sentences";
+import { EVENTS, fromEarlierRun, lifecycleTitle } from "./sentences";
 
 /** The known event types in their order, then any the export adds. */
 function rows(run: Pipeline) {
@@ -23,10 +23,17 @@ export function Lifecycle() {
     <PipelineSection
       label="Posting lifecycle"
       question="What changed since the last run?"
-      title={(run) => lifecycleTitle(run.lifecycle_events)}
+      title={(run) =>
+        fromEarlierRun(run.stages, "Lifecycle")
+          ? "The lifecycle counts are from an earlier run"
+          : lifecycleTitle(run.lifecycle_events)
+      }
     >
       {(run) => (
         <>
+          {fromEarlierRun(run.stages, "Lifecycle") && (
+            <p>These counts do not describe the latest collection.</p>
+          )}
           {Object.keys(run.lifecycle_events).length > 0 && (
             <table className="plain">
               <caption className="visually-hidden">Lifecycle events</caption>
