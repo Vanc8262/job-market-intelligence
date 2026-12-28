@@ -7,6 +7,7 @@ import { Section } from "../../components/Section";
 import { ShowValues } from "../../components/ShowValues";
 import { familyLabel, skillLabel, wholePercent } from "../../format";
 import { useSnapshot } from "../../snapshotContext";
+import "../../components/fields.css";
 import { oneSkillTitle } from "./sentences";
 
 const LABEL = "One skill by role family";
@@ -58,7 +59,7 @@ export function ByFamily() {
         </>
       }
     >
-      <div className="skill-pick">
+      <div className="field-row">
         <label htmlFor={selectId}>Skill</label>
         <select
           id={selectId}

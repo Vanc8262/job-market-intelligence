@@ -1,15 +1,13 @@
-import { useId, useState } from "react";
-import { percent } from "../../charts/chartParts";
 import { Limits } from "../../components/Limits";
 import { NotAvailable } from "../../components/NotAvailable";
 import { Section } from "../../components/Section";
+import { ShareBar, SortTable, type Column } from "../../components/SortTable";
 import { count, DASH, interval, share, skillLabel, wholePercent } from "../../format";
-import type { Skills } from "../../snapshot";
+import type { Skills, SkillShare } from "../../snapshot";
 import { useSnapshot } from "../../snapshotContext";
-import { categoryText, COLUMNS, nextSort, sortSkills, type Sort } from "./sort";
+import { categoryText } from "./sort";
 
 const LABEL = "Top skills";
-const SHOWN = 20;
 
 /** Every listed skill with its counted share, interval and how it was found. */
 export function TopSkills() {
@@ -32,24 +30,65 @@ export function TopSkills() {
   );
 }
 
-function SkillTable({ skills }: { skills: Skills }) {
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<Sort>({ key: "postings", descending: true });
-  const [all, setAll] = useState(false);
-  const searchId = useId();
-  const tableId = useId();
-
-  const wanted = search.trim().toLowerCase();
-  const matches = skills.top.filter((row) => row.skill.toLowerCase().includes(wanted));
-  const rows = sortSkills(matches, sort);
-  const shown = all ? rows : rows.slice(0, SHOWN);
+function columns(skills: Skills): Column<SkillShare>[] {
   // One scale for every search and sort, so bars stay comparable.
   const largest = Math.max(0, ...skills.top.map((row) => row.share)) || 1;
+  return [
+    {
+      key: "skill",
+      label: "Skill",
+      text: true,
+      value: (row) => row.skill,
+      cell: (row) => skillLabel(row.skill),
+    },
+    {
+      key: "postings",
+      label: "Postings",
+      value: (row) => row.postings,
+      cell: (row) => count(row.postings),
+    },
+    {
+      key: "share",
+      label: "Share",
+      value: (row) => row.share,
+      cell: (row) => (
+        <>
+          {share(row.share)}
+          <ShareBar share={row.share} largest={largest} />
+        </>
+      ),
+    },
+    {
+      key: "interval",
+      label: `${wholePercent(skills.credible_level)} interval`,
+      sortedAs: "the interval's lower end",
+      value: (row) => row.interval?.low ?? null,
+      cell: (row) => interval(row.interval),
+    },
+    {
+      key: "explicit",
+      label: "Explicit",
+      value: (row) => row.explicit,
+      cell: (row) => count(row.explicit),
+    },
+    {
+      key: "inferred",
+      label: "Inferred",
+      value: (row) => row.inferred,
+      cell: (row) => count(row.inferred),
+    },
+    {
+      key: "categories",
+      label: "Categories",
+      text: true,
+      value: categoryText,
+      cell: (row) => categoryText(row) ?? DASH,
+    },
+  ];
+}
+
+function SkillTable({ skills }: { skills: Skills }) {
   const level = wholePercent(skills.credible_level);
-  const sorted =
-    sort.key === "interval"
-      ? "the interval's lower end"
-      : COLUMNS.find((column) => column.key === sort.key)!.label.toLowerCase();
   // A row without an explicit count leaves the sum unknown, so nothing is claimed about it.
   const explicit = skills.top.reduce<number | null>(
     (sum, row) => (sum === null || row.explicit === null ? null : sum + row.explicit),
@@ -70,74 +109,14 @@ function SkillTable({ skills }: { skills: Skills }) {
           ? "Nearly every count here comes from text matching, and a mention is not a requirement."
           : "A mention of a skill is not a requirement."}
       </p>
-      <div className="skill-search">
-        <label htmlFor={searchId}>Search these skills</label>
-        <input
-          id={searchId}
-          type="search"
-          value={search}
-          aria-controls={tableId}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-        <p role="status" className="note">
-          Showing {count(shown.length)} of {count(rows.length)}{" "}
-          {wanted ? "matching skills" : "skills"}, sorted by {sorted},{" "}
-          {sort.descending ? "descending" : "ascending"}.
-        </p>
-      </div>
-      <div className="table-scroll" role="region" aria-label="Top skills table" tabIndex={0}>
-        <table className="values skill-table" id={tableId}>
-          <caption className="visually-hidden">Skills in the most market postings</caption>
-          <thead>
-            <tr>
-              {COLUMNS.map(({ key, label }) => (
-                <th
-                  key={key}
-                  scope="col"
-                  aria-sort={
-                    sort.key === key ? (sort.descending ? "descending" : "ascending") : undefined
-                  }
-                >
-                  <button type="button" onClick={() => setSort(nextSort(sort, key))}>
-                    {key === "interval" ? `${level} interval` : label}
-                    <span aria-hidden="true">
-                      {sort.key === key ? (sort.descending ? " ▼" : " ▲") : ""}
-                    </span>
-                  </button>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((row) => (
-              <tr key={row.skill}>
-                <th scope="row">{skillLabel(row.skill)}</th>
-                <td>{count(row.postings)}</td>
-                <td>
-                  {share(row.share)}
-                  <span className="skill-track" aria-hidden="true">
-                    <span className="skill-bar" style={{ width: percent(row.share, largest) }} />
-                  </span>
-                </td>
-                <td>{interval(row.interval)}</td>
-                <td>{count(row.explicit)}</td>
-                <td>{count(row.inferred)}</td>
-                <td className="skill-categories">{categoryText(row) ?? DASH}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {rows.length === 0 && (
-        <p>{wanted ? `No listed skill matches “${search.trim()}”.` : "No rows to show."}</p>
-      )}
-      {rows.length > SHOWN && (
-        <div>
-          <button type="button" className="btn" aria-controls={tableId} onClick={() => setAll(!all)}>
-            {all ? `Show the first ${SHOWN}` : `Show all ${count(rows.length)}`}
-          </button>
-        </div>
-      )}
+      <SortTable
+        rows={skills.top}
+        columns={columns(skills)}
+        initial={{ key: "postings", descending: true }}
+        noun="skills"
+        caption="Skills in the most market postings"
+        regionLabel="Top skills table"
+      />
     </>
   );
 }

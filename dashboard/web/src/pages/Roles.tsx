@@ -1,5 +1,25 @@
-import { Placeholder } from "./Placeholder";
+import { Boundary } from "../components/Boundary";
+import { Families } from "./roles/Families";
+import { Lead } from "./roles/Lead";
+import { Seniority } from "./roles/Seniority";
+import { Titles } from "./roles/Titles";
+import "./lead.css";
 
 export function Roles() {
-  return <Placeholder path="/roles" section="roles" />;
+  return (
+    <>
+      <Boundary>
+        <Lead />
+      </Boundary>
+      <Boundary>
+        <Families />
+      </Boundary>
+      <Boundary>
+        <Seniority />
+      </Boundary>
+      <Boundary>
+        <Titles />
+      </Boundary>
+    </>
+  );
 }

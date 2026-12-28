@@ -28,7 +28,9 @@ describe("shell", () => {
     expect(nav.getByRole("link", { name: "Skills" })).toHaveAttribute("aria-current", "page");
     expect(nav.getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
     await userEvent.click(nav.getByRole("link", { name: "Roles" }));
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Which roles");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "is the largest named family",
+    );
   });
 
   it("lists the issues of the empty fixture and dates nothing", () => {
@@ -47,6 +49,8 @@ describe("routes", () => {
     const findings: Partial<Record<string, string>> = {
       "/": fullSnapshot.overview!.lead,
       "/skills": "appear in the most market postings",
+      "/roles": "is the largest named family",
+      "/employers": "has the most postings",
     };
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       findings[route.path] ?? route.question,

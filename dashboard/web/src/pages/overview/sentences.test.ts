@@ -65,7 +65,7 @@ describe("skillSpreadTitle", () => {
 describe("largestFamilyTitle", () => {
   it("names the largest, the tied, or says there is none", () => {
     expect(largestFamilyTitle([group("sales", 10), group("data_science", 25)])).toBe(
-      "Data science is the largest family, at 25% of market postings",
+      "Data science is the largest named family, at 25% of market postings",
     );
     expect(largestFamilyTitle([group("sales", 20), group("data_science", 20)])).toBe(
       "Sales and data science lead, at 20% of market postings each",

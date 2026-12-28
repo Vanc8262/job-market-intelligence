@@ -44,13 +44,16 @@ describe("Overview with the full fixture", () => {
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(headings).toEqual([
       "SQL ranges from 15% of software engineering roles to 55% of data science roles among the families shown",
-      "Software engineering is the largest family, at 38% of market postings",
+      "Software engineering is the largest named family, at 38% of market postings",
       "35% of postings are marked remote or hybrid; 20% state pay",
       "Needs attention",
     ]);
     expect(screen.getAllByRole("button", { name: /^Show values: / })).toHaveLength(3);
     expect(screen.getAllByRole("button", { name: /^i Limits: / })).toHaveLength(5);
-    expect(screen.getByRole("link", { name: "Skills in detail →" })).toHaveAttribute("href", "/skills");
+    expect(screen.getByRole("link", { name: "Skills in detail →" })).toHaveAttribute(
+      "href",
+      "/skills",
+    );
     expect(screen.getByText("$165,000")).toBeInTheDocument();
     expect(screen.getByText(/80.0% of postings state no pay/)).toBeInTheDocument();
     const roles = within(screen.getByRole("list", { name: "Largest role families" }));

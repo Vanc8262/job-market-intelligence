@@ -1,0 +1,20 @@
+/* A labelled search box or picker; colours are theme.css variables. */
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 14px;
+}
+
+.field-row input,
+.field-row select {
+  max-width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 14px var(--sans);
+}

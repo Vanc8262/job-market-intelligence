@@ -58,9 +58,7 @@ describe("Skills with the full fixture", () => {
       "72.0% of them have at least one skill listed or matched. 3 distinct skill names were " +
         "listed by a source or matched from a fixed list.",
     );
-    expect(screen.getByText(/^Share is counted/)).toHaveTextContent(
-      "interval is the posterior's",
-    );
+    expect(screen.getByText(/^Share is counted/)).toHaveTextContent("interval is the posterior's");
     expect(screen.getByText("Advisory.").parentElement).toHaveTextContent(
       "stage B1, version 1, at a 90% credible level",
     );
@@ -115,7 +113,7 @@ describe("Top skills table", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Showing 1 of 1 matching skills");
     await userEvent.clear(search);
     await userEvent.type(search, "zzz");
-    expect(screen.getByText("No listed skill matches “zzz”.")).toBeInTheDocument();
+    expect(screen.getByText("No listed skills match “zzz”.")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Showing 0 of 0 matching skills");
   });
 

@@ -48,7 +48,7 @@ export function largestFamilyTitle(families: CountShare[]): string {
   const top = families.filter((row) => row.postings === most);
   const percent = wholePercent(top[0]!.share);
   if (top.length === 1) {
-    return `${familyLabel(top[0]!.label)} is the largest family, at ${percent} of market postings`;
+    return `${familyLabel(top[0]!.label)} is the largest named family, at ${percent} of market postings`;
   }
   if (top.length === 2) {
     const names = `${familyLabel(top[0]!.label)} and ${familyWords(top[1]!.label)}`;

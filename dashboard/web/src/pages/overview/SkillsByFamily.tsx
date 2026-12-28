@@ -27,9 +27,7 @@ export function SkillsByFamily() {
       title={skillSpreadTitle(rows, skills.families)}
       actions={
         <>
-          <ShowValues
-            {...heatValues(rows, skills.families, undefined, skills.credible_level)}
-          />
+          <ShowValues {...heatValues(rows, skills.families, undefined, skills.credible_level)} />
           <Limits place="overview.skills_by_family" about="skills by role family" />
           <Link to="/skills">Skills in detail →</Link>
         </>
