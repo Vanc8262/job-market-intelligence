@@ -384,3 +384,11 @@ Honest list of what is not checked yet, roughly in the order it will be fixed:
    a dead candidate stays in Silver, Gold and the feed until a person confirms it, by design.
 7. No code-coverage measurement. Not a goal on its own, but a `pytest --cov` report per PR
    would show untested modules after the lift-outs.
+
+## 11. Planned: Cloudflare market dashboard (2026-12-27)
+
+**Planned.** Checks for the dashboard in `docs/design/2026-12-27-cloudflare-dashboard-design.md`
+section 9 (snapshot export and privacy, web pages with full and empty fixtures, the login gate,
+browser layout at 1440 and 390 px, and the post-publish check that signed-out requests are
+refused). Each moves into the sections above, marked **In place**, in the PR that builds it
+(`docs/superpowers/plans/2026-12-27-cloudflare-dashboard-plan.md`).
