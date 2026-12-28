@@ -7,9 +7,13 @@ import "./HeatTable.css";
 const STEPS = ["under 15%", "15–30%", "30–50%", "50–70%", "70% and up"];
 const CAPTION = "Share of each role family's postings that name the skill";
 
-/** The step 1 to 5 of a posterior mean; each step includes its lower bound. */
+/**
+ * The step 1 to 5 of a posterior mean; each step includes its lower bound. It reads the printed
+ * figure (the mean to three decimals), so a cell that shows "30.0%" is shaded as 30%.
+ */
 export function heatStep(mean: number): number {
-  return 1 + [0.15, 0.3, 0.5, 0.7].filter((bound) => mean >= bound).length;
+  const printed = parseFloat(share(mean));
+  return 1 + [15, 30, 50, 70].filter((bound) => printed >= bound).length;
 }
 
 const cellOf = (row: SkillByFamily, family: string) =>

@@ -68,7 +68,7 @@
   background: var(--accent);
 }
 
-/* The interval is a bracket under the bar, so neither hides the other. */
+/* The interval is a bracket under the bar or dot, so neither hides the other. */
 .chart-whisker {
   position: absolute;
   top: 17px;
@@ -79,17 +79,9 @@
   background: linear-gradient(var(--ink), var(--ink)) center / 100% 1.5px no-repeat;
 }
 
-.chart-range {
-  position: absolute;
-  top: 12px;
-  height: 4px;
-  min-width: 2px;
-  background: var(--accent);
-}
-
 .chart-dot {
   position: absolute;
-  top: 9px;
+  top: 4px;
   width: 10px;
   height: 10px;
   margin-left: -5px;

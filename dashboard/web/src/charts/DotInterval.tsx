@@ -27,7 +27,7 @@ export function dotValues(
   };
 }
 
-/** One row per family: a dot at the posterior mean on a line spanning its interval, 0 to 100%. */
+/** One row per family: a dot at the posterior mean above a bracket spanning its interval, 0 to 100%. */
 export function DotInterval({
   rows,
   label = "Share by role family, highest first",
@@ -50,7 +50,7 @@ export function DotInterval({
             <span className="chart-track" aria-hidden="true">
               <Grid ticks={TICKS} />
               <span
-                className="chart-range"
+                className="chart-whisker"
                 style={{ left: percent(row.low, 1), width: percent(row.high - row.low, 1) }}
               />
               <span className="chart-dot" style={{ left: percent(row.mean, 1) }} />
@@ -67,7 +67,8 @@ export function DotInterval({
       </ul>
       <Axis ticks={TICKS} />
       <p className="chart-key">
-        Dot: posterior mean. Line and small figures: {wholePercent(level)} credible interval.
+        Dot: posterior mean. Bracket below it and small figures: {wholePercent(level)} credible
+        interval.
       </p>
     </div>
   );

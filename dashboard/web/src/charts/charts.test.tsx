@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ShowValues } from "../components/ShowValues";
 import { fullSnapshot } from "../testing/render";
 import { niceAxis } from "./chartParts";
@@ -85,8 +85,17 @@ describe("HeatTable", () => {
 
   it("steps at 15, 30, 50 and 70, the lower bound included", () => {
     expect(
-      [0, 0.1499, 0.15, 0.2999, 0.3, 0.4999, 0.5, 0.6999, 0.7, 1].map(heatStep),
+      [0, 0.1494, 0.15, 0.2994, 0.3, 0.4994, 0.5, 0.6994, 0.7, 1].map(heatStep),
     ).toEqual([1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+  });
+
+  it("steps on the printed figure, so shade and number agree", () => {
+    expect([0.14996, 0.29996, 0.49996, 0.69996].map(heatStep)).toEqual([2, 3, 4, 5]);
+    const cell = skills[0]!.cells[0]!;
+    const near = { ...cell, interval: { ...cell.interval, mean: 0.29996 } };
+    render(<HeatTable skills={[{ skill: "Python", cells: [near] }]} families={[cell.family]} />);
+    expect(screen.getByRole("cell")).toHaveTextContent("30.0%");
+    expect(screen.getByRole("cell")).toHaveClass("heat-3");
   });
 
   it("is a table with n per family, intervals, a key and a dash for a missing cell", () => {
@@ -139,14 +148,24 @@ describe("DotInterval", () => {
     expect(texts(container, ".chart-name")).toEqual(["Data science", "Security"]);
     expect(texts(container, ".chart-tick")).toEqual(["0%", "25%", "50%", "75%", "100%"]);
     expect(styles(container, ".chart-dot").map((dot) => dot.left)).toEqual(["77.9%", "20%"]);
-    expect(styles(container, ".chart-range")[0]).toEqual({
+    expect(styles(container, ".chart-whisker")[0]).toEqual({
       left: "74.6%",
       width: "6.6%",
       height: "",
     });
+    expect(screen.getByText(/Bracket below it/)).toBeInTheDocument();
     expect(screen.getByRole("list")).toHaveAccessibleName(/by role family/);
     expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("n 426");
     expect(rows[0]!.label).toBe("Security");
+  });
+
+  it("draws a narrow interval as its own bracket", () => {
+    const { container } = render(
+      <DotInterval rows={[{ label: "Sales", n: 9000, mean: 0.4, low: 0.395, high: 0.405 }]} />,
+    );
+    expect(styles(container, ".chart-whisker")).toEqual([
+      { left: "39.5%", width: "1%", height: "" },
+    ]);
   });
 
   it("gives values in the order drawn, and handles no rows", () => {
@@ -247,16 +266,27 @@ describe("RunBars", () => {
   };
   const short = { ...older, finished_at: "2026-12-26T10:48:30Z" };
 
-  it("draws one bar per run, newest first, with its outcome in words", () => {
-    const { container } = render(<RunBars runs={[unfinished, short, runs[0]!]} />);
+  it("draws one bar per run, oldest to newest, with its outcome in words", () => {
+    const given = [short, runs[0]!, unfinished];
+    const { container } = render(<RunBars runs={given} />);
+    expect(given).toEqual([short, runs[0], unfinished]);
     const items = screen.getAllByRole("listitem");
     expect(items.map((item) => item.textContent)).toEqual([
-      "63 minPassedDec 27",
-      "32 minFailedDec 26",
       "—UnknownDec 25",
+      "32 minFailedDec 26",
+      "63 minPassedDec 27",
     ]);
-    expect(styles(container, ".run-bar").map((bar) => bar.height)).toEqual(["100%", "50%"]);
-    expect(screen.getByRole("list")).toHaveAccessibleName(/newest first/);
+    expect(styles(container, ".run-bar").map((bar) => bar.height)).toEqual(["50%", "100%"]);
+    expect(screen.getByRole("region")).toHaveAccessibleName(/oldest to newest/);
+    expect(screen.getByRole("list")).not.toHaveAccessibleName();
+    expect(screen.getByText(/oldest on the left, newest on the right/)).toBeInTheDocument();
+  });
+
+  it("opens scrolled to the newest run", () => {
+    const width = vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(900);
+    render(<RunBars runs={runs} />);
+    expect(screen.getByRole("region").scrollLeft).toBe(900);
+    width.mockRestore();
   });
 
   it("builds values", () => {
