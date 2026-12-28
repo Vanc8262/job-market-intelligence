@@ -17,6 +17,8 @@ top_n:
 # Role families shown as heat table columns, in this order.
 heat_families: [data_science, data_engineering, data_analytics, machine_learning,
   software_engineering, infrastructure, security]
+# A family needs this many postings to be named in the Home lead sentence.
+lead_min_family_postings: 100
 # The "i Limits" notes: what each figure does not tell the reader. The keys must be
 # exactly LIMIT_PLACES in dashboard/snapshot/models.py.
 limits:
@@ -49,6 +51,8 @@ limits:
   pipeline.status:
     - "Green means the run and its checks passed, not that every posting was read correctly."
     - "A board can answer successfully and still be missing postings."
+# Posting labels the first family accuracy estimate needs (Project page).
+labels_target: 500
 # Hand-kept status of phases and parts (Project page).
 project_status:
   - name: "Census collection, 190+ boards"

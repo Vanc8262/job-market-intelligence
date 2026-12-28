@@ -131,9 +131,9 @@ def _roles() -> Roles:
 
 def _employers() -> Employers:
     rows = [
-        ("Example Robotics", 420, 90, 110),
-        ("Sample Analytics", 300, 120, 60),
-        ("Placeholder Health", 180, 40, 30),
+        ("Example Robotics", 420, 60, 110),
+        ("Sample Analytics", 300, 60, 60),
+        ("Placeholder Health", 180, 20, 30),
         ("Fictional Grid", 100, 10, 0),
     ]
     return Employers(
@@ -185,6 +185,7 @@ def _locations_pay() -> LocationsPay:
         employer_pay=[
             EmployerPay(
                 employer="Example Robotics",
+                currency="USD",
                 postings=110,
                 median=172000.0,
                 minimum=80000.0,

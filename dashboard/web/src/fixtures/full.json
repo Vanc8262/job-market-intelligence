@@ -245,21 +245,21 @@
         "employer": "Example Robotics",
         "postings": 420,
         "share": 0.42,
-        "remote": 90,
+        "remote": 60,
         "salary_listed": 110
       },
       {
         "employer": "Sample Analytics",
         "postings": 300,
         "share": 0.3,
-        "remote": 120,
+        "remote": 60,
         "salary_listed": 60
       },
       {
         "employer": "Placeholder Health",
         "postings": 180,
         "share": 0.18,
-        "remote": 40,
+        "remote": 20,
         "salary_listed": 30
       },
       {
@@ -352,6 +352,7 @@
     "employer_pay": [
       {
         "employer": "Example Robotics",
+        "currency": "USD",
         "postings": 110,
         "median": 172000.0,
         "minimum": 80000.0,

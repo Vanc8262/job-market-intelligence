@@ -7,10 +7,9 @@ negative, and a section that could not be built is ``null`` with a sentence in
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 SECTION_NAMES: tuple[str, ...] = (
     "overview",
@@ -40,9 +39,9 @@ Count = Annotated[int, Field(ge=0)]
 
 
 class Strict(BaseModel):
-    """Base of every snapshot object: unknown fields are errors."""
+    """Base of every snapshot object: unknown fields and non-finite numbers are errors."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
 class Interval(Strict):
@@ -183,6 +182,7 @@ class EmployerPay(Strict):
     """Stated USD pay of one employer."""
 
     employer: str
+    currency: Literal["USD"]
     postings: Count
     median: float
     minimum: float
@@ -207,7 +207,7 @@ class Stage(Strict):
 
     name: str
     status: Literal["passed", "failed", "unknown"]
-    finished_at: datetime | None
+    finished_at: AwareDatetime | None
     detail: str
 
 
@@ -215,7 +215,7 @@ class QualityMetric(Strict):
     """One quality gate metric."""
 
     name: str
-    value: float
+    value: float | None  # None when the run could not measure it
     threshold: float | None
     passed: bool
 
@@ -232,8 +232,8 @@ class Pipeline(Strict):
 
     status: Literal["green", "amber", "red", "unknown"]
     reasons: list[str]
-    run_started_at: datetime | None
-    run_finished_at: datetime | None
+    run_started_at: AwareDatetime | None
+    run_finished_at: AwareDatetime | None
     targets_attempted: Count
     targets_succeeded: Count
     targets_failed: Count
@@ -245,7 +245,7 @@ class Pipeline(Strict):
     boards_to_watch: list[BoardWatch]
     excluded_watchlist: Count
     excluded_inactive: Count
-    next_run_at: datetime | None
+    next_run_at: AwareDatetime | None
 
 
 class ProjectItem(Strict):
@@ -269,7 +269,7 @@ class Snapshot(Strict):
     """The whole of snapshot.json."""
 
     schema_version: Literal["1"]
-    built_at: datetime
+    built_at: AwareDatetime
     built_by: BuildInfo | None
     issues: list[str]
     limits: dict[str, list[str]]

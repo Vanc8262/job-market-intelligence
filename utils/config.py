@@ -502,6 +502,10 @@ class DashboardConfig(BaseModel):
     collection_time_utc: str = Field(..., pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
     top_n: DashboardTopN
     heat_families: list[str] = Field(..., min_length=1)
+    # Fewest postings a family needs to be named in the Home lead sentence.
+    lead_min_family_postings: int = Field(..., ge=1)
+    # Posting labels the first family accuracy estimate needs.
+    labels_target: int = Field(..., ge=1)
     # "i Limits" sentences for each place in dashboard.snapshot.models.LIMIT_PLACES.
     limits: dict[str, Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=1)]]
     # Hand-kept status of phases and parts.

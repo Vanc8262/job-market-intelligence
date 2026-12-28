@@ -143,6 +143,11 @@
       "additionalProperties": false,
       "description": "Stated USD pay of one employer.",
       "properties": {
+        "currency": {
+          "const": "USD",
+          "title": "Currency",
+          "type": "string"
+        },
         "employer": {
           "title": "Employer",
           "type": "string"
@@ -167,6 +172,7 @@
       },
       "required": [
         "employer",
+        "currency",
         "postings",
         "median",
         "minimum",
@@ -700,8 +706,15 @@
           "title": "Threshold"
         },
         "value": {
-          "title": "Value",
-          "type": "number"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
         }
       },
       "required": [
