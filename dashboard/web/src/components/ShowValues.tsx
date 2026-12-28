@@ -20,7 +20,18 @@ export function ShowValues({
   rows: Cell[][];
 }) {
   return (
-    <Disclosure label="Show values" openLabel="Hide values">
+    <Disclosure
+      label={
+        <>
+          Show values<span className="visually-hidden">: {caption}</span>
+        </>
+      }
+      openLabel={
+        <>
+          Hide values<span className="visually-hidden">: {caption}</span>
+        </>
+      }
+    >
       <div className="table-scroll" role="region" aria-label={caption} tabIndex={0}>
         <table className="values">
           <caption>{caption}</caption>

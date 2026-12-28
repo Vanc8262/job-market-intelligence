@@ -32,7 +32,11 @@ export function Disclosure({
         className="btn"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          // Safari does not focus a clicked button, and Escape is heard from the focus.
+          button.current?.focus();
+          setOpen(!open);
+        }}
       >
         {open ? openLabel : label}
       </button>

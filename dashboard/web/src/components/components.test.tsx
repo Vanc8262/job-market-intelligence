@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fullSnapshot, renderWithSnapshot } from "../testing/render";
@@ -16,7 +16,7 @@ describe("Limits", () => {
   it("opens and closes by keyboard", async () => {
     const user = userEvent.setup();
     renderWithSnapshot(<Limits place={place} />);
-    const button = screen.getByRole("button", { name: "Limits" });
+    const button = screen.getByRole("button", { name: "i Limits" });
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText(note)).not.toBeInTheDocument();
 
@@ -39,8 +39,31 @@ describe("Limits", () => {
 
   it("says so when a place has no notes", async () => {
     renderWithSnapshot(<Limits place={"nowhere"} />);
-    await userEvent.click(screen.getByRole("button", { name: "Limits" }));
+    await userEvent.click(screen.getByRole("button", { name: "i Limits" }));
     expect(screen.getByText("No notes are recorded for this figure.")).toBeInTheDocument();
+  });
+});
+
+describe("button names and focus", () => {
+  it("starts each name with the visible words and then says what it is about", async () => {
+    const user = userEvent.setup();
+    renderWithSnapshot(
+      <>
+        <Limits place={"skills.top"} about="Top skills" />
+        <ShowValues caption="Role families" columns={["Family"]} rows={[]} />
+      </>,
+    );
+    expect(screen.getByRole("button", { name: "i Limits: Top skills" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show values: Role families" }));
+    expect(screen.getByRole("button", { name: "Hide values: Role families" })).toBeInTheDocument();
+  });
+
+  it("focuses the button on a click, so Escape works where a click does not focus", () => {
+    renderWithSnapshot(<Limits place={"skills.top"} />);
+    const button = screen.getByRole("button", { name: "i Limits" });
+    // fireEvent does not move focus by itself, like a mouse click in Safari.
+    fireEvent.click(button);
+    expect(button).toHaveFocus();
   });
 });
 
@@ -63,7 +86,7 @@ describe("ShowValues", () => {
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Show values" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Show values: Skills" })).toHaveFocus();
   });
 });
 
@@ -88,6 +111,17 @@ describe("Section and StatusLight", () => {
     expect(screen.getByRole("region", { name: "This one breaks" })).toBeInTheDocument();
     expect(screen.getByText("Still here")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Act" })).toBeInTheDocument();
+  });
+
+  it("keeps a failing action away from the rest of the section", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    renderWithSnapshot(
+      <Section label="One" title="Actions break" actions={<Broken />}>
+        <p>Still here</p>
+      </Section>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("could not be shown");
+    expect(screen.getByText("Still here")).toBeInTheDocument();
   });
 
   it("puts words beside the light", () => {

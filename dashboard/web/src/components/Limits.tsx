@@ -2,13 +2,14 @@ import { useSnapshot } from "../snapshotContext";
 import { Disclosure } from "./Disclosure";
 
 /** "i Limits": what a figure does not say. The notes come from the snapshot. */
-export function Limits({ place }: { place: string }) {
+export function Limits({ place, about }: { place: string; about?: string }) {
   const notes = useSnapshot().limits[place];
   return (
     <Disclosure
       label={
         <>
-          <span aria-hidden="true">i </span>Limits
+          i Limits
+          {about && <span className="visually-hidden">: {about}</span>}
         </>
       }
     >

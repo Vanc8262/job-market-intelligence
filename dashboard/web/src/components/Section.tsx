@@ -21,7 +21,11 @@ export function Section({
           <p className="label">{label}</p>
           <h2 id={headingId}>{title}</h2>
         </div>
-        {actions && <div className="actions">{actions}</div>}
+        {actions && (
+          <div className="actions">
+            <Boundary>{actions}</Boundary>
+          </div>
+        )}
       </div>
       <Boundary>{children}</Boundary>
     </section>

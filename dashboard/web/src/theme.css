@@ -106,6 +106,16 @@ a:hover {
   cursor: pointer;
 }
 
+/* Read by screen readers, not drawn. */
+.visually-hidden {
+  position: absolute;
+  overflow: hidden;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  white-space: nowrap;
+}
+
 /* Header */
 .masthead {
   border-bottom: 1px solid var(--rule-strong);
@@ -333,12 +343,7 @@ a:hover {
     font-size: 30px;
   }
 
-  /* An open panel moves the actions onto their own row, under the heading. */
-.actions:has(.disclosure--open) {
-  flex-basis: 100%;
-}
-
-.cols {
+  .cols {
     grid-template-columns: minmax(0, 1fr);
   }
 
