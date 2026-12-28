@@ -1,0 +1,174 @@
+/* Shared by the chart blocks. Every colour is a variable of theme.css. */
+.chart {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+  container-type: inline-size;
+}
+
+.chart-empty,
+.chart-key {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.chart-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Label, track, figures. The axis uses the same columns so its ticks line up. */
+.chart-row {
+  display: grid;
+  grid-template-columns: minmax(0, 28%) minmax(0, 1fr) 84px;
+  gap: 4px 14px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.chart-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chart-name,
+.chart-n {
+  display: block;
+}
+
+.chart-n {
+  color: var(--ink-3);
+  font: 400 11px var(--mono);
+}
+
+.chart-track {
+  position: relative;
+  grid-column: 2;
+  height: 28px;
+}
+
+.chart-gridline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--rule);
+}
+
+/* The interval is a bracket under the dot, so neither hides the other. */
+.chart-whisker {
+  position: absolute;
+  top: 17px;
+  height: 8px;
+  min-width: 2px;
+  border: solid var(--ink);
+  border-width: 0 1.5px;
+  background: linear-gradient(var(--ink), var(--ink)) center / 100% 1.5px no-repeat;
+}
+
+.chart-dot {
+  position: absolute;
+  top: 4px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border: 2px solid var(--ground);
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.chart-figures {
+  display: flex;
+  flex-direction: column;
+  text-align: right;
+}
+
+.chart-value,
+.chart-interval {
+  display: block;
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+
+.chart-value {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.chart-interval {
+  font-size: 11px;
+}
+
+.chart-figures .chart-interval {
+  color: var(--ink-3);
+}
+
+.chart-axis .chart-track {
+  height: 16px;
+  border-top: 1px solid var(--rule-strong);
+}
+
+.chart-tick {
+  position: absolute;
+  top: 2px;
+  color: var(--ink-3);
+  font: 400 11px var(--mono);
+  transform: translateX(-50%);
+}
+
+.chart-tick:first-child {
+  transform: none;
+}
+
+.chart-tick:last-child {
+  transform: translateX(-100%);
+}
+
+/* Keys and legends */
+.chart-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chart-swatch-item {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-swatch {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 1px solid var(--control-border);
+}
+
+/* A narrow chart puts each label above its bar. */
+@container (max-width: 480px) {
+  .chart-row {
+    grid-template-columns: minmax(0, 1fr) 76px;
+  }
+
+  .chart-label {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+  }
+
+  .chart-track {
+    grid-column: 1;
+  }
+}

@@ -269,7 +269,7 @@ def test_withheld_employer_pay_is_an_issue(tmp_path: Path, config: Config) -> No
         currencies.append({**currencies[0], "currency": "CAD"})
 
     snapshot = build_snapshot(write_gold(tmp_path, add), config, NOW, None)
-    assert snapshot.issues == ["Pay by employer is not shown: Gold mixes currencies per employer."]
+    assert snapshot.issues == ["Pay by employer is not shown: the stored figures mix currencies."]
 
 
 def _long_tails(gold: Gold) -> None:

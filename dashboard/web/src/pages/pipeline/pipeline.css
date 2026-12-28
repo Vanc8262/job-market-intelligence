@@ -1,0 +1,98 @@
+/* Pipeline only; colours are theme.css variables. */
+.stages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stages li {
+  display: grid;
+  grid-template-columns: 9em 7em minmax(0, 1fr) auto;
+  gap: 4px 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* Short tables whose text wraps, so they never need to scroll. */
+.plain {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.plain caption {
+  padding-bottom: 6px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.plain th,
+.plain td {
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.plain thead th {
+  border-bottom-color: var(--rule-strong);
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Figures and their headings stay whole; the text beside them wraps. */
+.plain td.num,
+.plain thead th:nth-child(2) {
+  white-space: nowrap;
+}
+
+.board-cols {
+  --columns: 2;
+  align-items: start;
+}
+
+.watch {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.watch tbody th {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+/* The check's name stays in view while the figures scroll. */
+.quality th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--ground);
+}
+
+.quality .failed {
+  color: var(--failed);
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .quality th:first-child {
+    min-width: 130px;
+    max-width: 160px;
+  }
+
+  .stages li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .stages li span {
+    grid-column: 1 / -1;
+  }
+
+  .stages li .status {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}

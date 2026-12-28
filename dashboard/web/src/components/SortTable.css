@@ -1,0 +1,66 @@
+/* The sortable table; colours are theme.css variables. */
+.sort-table {
+  font-size: 14px;
+}
+
+.sort-table thead button {
+  min-height: 28px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sort-table thead th[aria-sort] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The row's name stays in view while the figures scroll. */
+.sort-table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--ground);
+}
+
+/* Long names wrap inside their column. */
+.sort-table tbody th {
+  overflow-wrap: anywhere;
+}
+
+.table-track,
+.table-bar {
+  display: block;
+  height: 5px;
+}
+
+/* A fixed track beside its figure, so bars share one left edge. */
+.table-track {
+  width: 90px;
+  margin-top: 2px;
+  margin-left: auto;
+}
+
+.table-bar {
+  background: var(--accent);
+}
+
+.sort-table td.sort-text {
+  min-width: 180px;
+  font-family: var(--sans);
+  white-space: normal;
+}
+
+.sort-table .sort-text {
+  text-align: left;
+}
+
+@media (max-width: 900px) {
+  .sort-table th:first-child {
+    min-width: 120px;
+    max-width: 160px;
+  }
+}

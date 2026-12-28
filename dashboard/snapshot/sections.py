@@ -56,6 +56,8 @@ _WATCHLIST_LABEL = re.compile(r"watchlist#[0-9a-f]{8}")
 _UNCLASSIFIED_FAMILY = "other"
 _UNCLASSIFIED_LABEL = "Not classified"
 _PAY_CURRENCY: Literal["USD"] = "USD"
+# The normalizer calls a location onsite when it has no remote or hybrid word.
+_WORKPLACE_LABELS = {"onsite": "Onsite or not stated"}
 
 Data = Mapping[str, Any]
 StageStatus = Literal["passed", "failed", "unknown"]
@@ -125,6 +127,15 @@ def _count_shares(data: Data, key: str, label: str, where: str) -> list[CountSha
     ]
 
 
+def _workplace_rows(locations: Data) -> list[CountShare]:
+    """Return the workplace shares under the labels the site shows."""
+    rows = _count_shares(locations, "workplace_types", "workplace_type", "locations summary")
+    return [
+        row.model_copy(update={"label": _WORKPLACE_LABELS.get(row.label, row.label)})
+        for row in rows
+    ]
+
+
 def _interval(data: Data, where: str) -> Interval:
     return Interval(**{key: _get(data, key, where) for key in ("mean", "low", "high")})
 
@@ -169,12 +180,7 @@ def build_overview(gold_root: Path, config: Config, now: datetime) -> Overview:
     skills = _summary(gold_root, "skills")
     locations = _summary(gold_root, "locations")
     salaries = _summary(gold_root, "salaries")
-    workplace = {
-        row.label: row.share
-        for row in _count_shares(
-            locations, "workplace_types", "workplace_type", "locations summary"
-        )
-    }
+    workplace = {row.label: row.share for row in _workplace_rows(locations)}
     usd: Data = next(
         (
             row
@@ -323,7 +329,7 @@ def build_locations_pay(gold_root: Path, config: Config, now: datetime) -> Locat
     places = "locations summary"
     pay_rows = [] if employer_pay_withheld(gold_root) else _rows(salaries, "employers", where)
     return LocationsPay(
-        workplace=_count_shares(locations, "workplace_types", "workplace_type", places),
+        workplace=_workplace_rows(locations),
         regions=_count_shares(locations, "regions", "region", places)[: top_n.regions],
         cities=_count_shares(locations, "cities", "city", places)[: top_n.cities],
         postings_with_salary=_get(coverage, "postings_with_salary", "salary coverage"),
@@ -562,7 +568,9 @@ def build_pipeline(gold_root: Path, config: Config, now: datetime) -> Pipeline:
         )
         for metric in _rows(quality, "metrics", "quality report")
     ]
-    checks = f"{sum(m.passed for m in metrics)} of {_plural(len(metrics), 'check')} passed"
+    # Reported-only metrics are not checks: there is nothing for them to pass.
+    gates = [m for m in metrics if m.comparison != "informational"]
+    checks = f"{sum(m.passed for m in gates)} of {_plural(len(gates), 'check')} passed"
     stages.append(
         _stage(
             "Quality gate",

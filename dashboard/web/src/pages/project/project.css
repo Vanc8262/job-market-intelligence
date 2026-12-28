@@ -1,0 +1,31 @@
+/* Project only; colours are theme.css variables. */
+.project-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-items li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.label-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 48px;
+  margin: 0;
+}
+
+.label-counts dt {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.label-counts dd {
+  margin: 0;
+  font-size: 28px;
+}

@@ -1,0 +1,31 @@
+/* A run's status reasons and its two-column table of facts. */
+.reasons {
+  margin: 0;
+  font-size: 14px;
+}
+
+.run-facts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.run-facts th,
+.run-facts td {
+  padding: 7px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.run-facts tr:last-child > * {
+  border-bottom: 1px solid var(--rule);
+}
+
+.run-facts th {
+  padding-right: 10px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.run-facts td {
+  text-align: right;
+}

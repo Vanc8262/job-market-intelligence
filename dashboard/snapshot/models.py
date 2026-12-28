@@ -30,7 +30,9 @@ LIMIT_PLACES: tuple[str, ...] = (
     "skills.top",
     "skills.by_family",
     "roles.families",
+    "roles.seniority",
     "employers.list",
+    "locations_pay.places",
     "locations_pay.salary",
     "pipeline.status",
 )

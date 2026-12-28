@@ -1,0 +1,54 @@
+/* Run history */
+.runs {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run {
+  display: flex;
+  min-width: 62px;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.run-duration,
+.run-date {
+  font-family: var(--mono);
+}
+
+.run-date {
+  color: var(--ink-3);
+}
+
+.run-track {
+  display: flex;
+  width: 100%;
+  height: 120px;
+  align-items: flex-end;
+  justify-content: center;
+  border-bottom: 1px solid var(--rule-strong);
+}
+
+.run-bar {
+  width: 22px;
+  min-height: 2px;
+  background: var(--unknown);
+}
+
+.run--success .run-bar {
+  background: var(--good);
+}
+
+.run--failure .run-bar {
+  background: var(--failed);
+}
+
+.run--cancelled .run-bar {
+  background: var(--wait-mark);
+}

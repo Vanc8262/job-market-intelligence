@@ -646,6 +646,24 @@ writes are `POST /api/posting-labels` and `POST /api/posting-labels/withdraw`. T
 binds to `127.0.0.1` by default. It rejects requests whose `Host` is not a local name
 (preventing DNS-rebinding reads) and rejects writes from other origins.
 
+## Market report site
+
+`dashboard/web/` is the site that will be published on Cloudflare
+([design](docs/design/2026-12-27-cloudflare-dashboard-design.md)): seven read-only pages that
+format one file, `snapshot.json`, written by `scripts/export_dashboard_snapshot.py`. It is not
+deployed yet, and the login gate is not built. It needs Node 22.22.2 or newer. In
+`dashboard\web`:
+
+```powershell
+npm ci              # install the pinned packages
+npm run dev         # the site with invented data
+npm run check       # type check and unit tests
+npm run build       # production build into dist/ (holds no snapshot)
+npm run preview     # serve dist/ with the invented data
+npx playwright install chromium   # once, for the browser tests
+npm run e2e         # build, then test every page in Chromium at desktop and phone width
+```
+
 ## Posting labels (Part E)
 
 Posting labels measure how accurate the taxonomy is: the role family, seniority, extracted

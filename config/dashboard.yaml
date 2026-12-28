@@ -35,18 +35,25 @@ limits:
     - "Open postings are not hires or openings: one posting may fill several seats or none."
   overview.where_pay:
     - "The pay figure uses only postings that state pay, so it is not the market's median."
-    - "A posting with several locations or no stated workplace type may not be placed as the employer meant."
+    - "A posting with several locations may not be placed as the employer meant."
+    - "Postings that do not state a workplace count as onsite, shown as Onsite or not stated."
   skills.top:
-    - "Skills are matched from a fixed vocabulary, so a skill outside it is not counted."
+    - "Text matching uses a fixed list, so a skill outside it is counted only when a source lists it."
     - "The interval covers sampling uncertainty only, not extraction mistakes or which boards are collected."
   skills.by_family:
     - "A posting's family comes from its title, and family accuracy has not been measured yet."
     - "Overlapping intervals mean the data does not show a clear difference between families."
   roles.families:
     - "Not classified is titles that match no family rule yet; Part E labels will measure family accuracy."
+  roles.seniority:
+    - "Levels come from words in the job title; an engineer, analyst, developer or scientist title with no other level word counts as Mid."
+    - "A title with “manager”, such as product manager, can count as Manager when the role manages no one."
   employers.list:
     - "Only employers whose boards JMIP collects appear, so this does not rank who hires most."
     - "More open postings can mean a larger board or slower hiring, not more hiring."
+  locations_pay.places:
+    - "In workplace shares, postings that do not state a workplace count as onsite."
+    - "Region and city names are as read from each posting, so one place can be split across names and a row can understate it."
   locations_pay.salary:
     - "Only postings that state pay are counted; most do not, so this is not the market's median."
     - "Figures use the midpoint of the stated range, not the pay anyone was offered."

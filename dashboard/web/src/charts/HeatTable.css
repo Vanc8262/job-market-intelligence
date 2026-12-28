@@ -1,0 +1,77 @@
+/* Heat table. The first column stays in view while the rest scrolls. */
+.heat {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+}
+
+.heat thead th {
+  min-width: 92px;
+  padding: 10px;
+  border-bottom: 1px solid var(--rule-strong);
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: right;
+  vertical-align: bottom;
+}
+
+.heat thead .chart-n {
+  font-weight: 400;
+}
+
+.heat th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 110px;
+  max-width: 180px;
+  padding-left: 0;
+  background: var(--ground);
+  text-align: left;
+}
+
+.heat tbody th {
+  border-bottom: 1px solid var(--rule);
+  font-weight: 600;
+}
+
+.heat tbody th,
+.heat td {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  padding-right: 10px;
+}
+
+.heat td {
+  padding-left: 10px;
+  border-bottom: 1px solid var(--ground);
+  border-left: 1px solid var(--ground);
+  text-align: right;
+}
+
+.heat-1 {
+  background: var(--seq-1);
+  color: var(--on-seq-light);
+}
+
+.heat-2 {
+  background: var(--seq-2);
+  color: var(--on-seq-light);
+}
+
+.heat-3 {
+  background: var(--seq-3);
+  color: var(--on-seq-light);
+}
+
+.heat-4 {
+  background: var(--seq-4);
+  color: var(--on-seq-light);
+}
+
+.heat-5 {
+  background: var(--seq-5);
+  color: var(--on-seq-dark);
+}

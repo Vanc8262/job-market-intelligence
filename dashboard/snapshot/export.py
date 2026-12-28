@@ -100,7 +100,7 @@ def build_snapshot(
                 "market targets."
             )
     if locations_pay is not None and sections.employer_pay_withheld(gold_root):
-        issues.append("Pay by employer is not shown: Gold mixes currencies per employer.")
+        issues.append("Pay by employer is not shown: the stored figures mix currencies.")
 
     built = dict(zip(HOME_SECTIONS, (overview, skills, roles, locations_pay, project), strict=True))
     missing = [name for name, section in built.items() if section is None]
