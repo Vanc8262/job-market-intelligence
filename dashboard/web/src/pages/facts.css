@@ -23,16 +23,9 @@
 .run-facts th {
   padding-right: 10px;
   font-weight: 400;
-  white-space: nowrap;
   text-align: left;
 }
 
 .run-facts td {
   text-align: right;
-}
-
-@media (max-width: 900px) {
-  .run-facts th {
-    white-space: normal;
-  }
 }

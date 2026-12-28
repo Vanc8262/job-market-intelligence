@@ -114,6 +114,21 @@ test("choosing another skill neither scrolls nor moves the focus", async ({ page
   await expectClean(page, watch);
 });
 
+test("the run facts stay inside their column", async ({ page }) => {
+  // Longer board health than the fixture's, as real runs have.
+  const full = JSON.parse(await readFile(new URL("../src/fixtures/full.json", import.meta.url), "utf8"));
+  full.pipeline.board_counts = { ok: 203, stale: 1, suspicious: 1, dead_candidate: 1 };
+  await page.route("**/snapshot.json", (route) => route.fulfill({ json: full }));
+  for (const path of ["/", "/pipeline"]) {
+    await open(page, path);
+    const spill = await page.locator(".run-facts").evaluate((table) => {
+      const section = table.closest("section")!;
+      return table.getBoundingClientRect().right - section.getBoundingClientRect().right;
+    });
+    expect(spill, path).toBeLessThanOrEqual(0.5);
+  }
+});
+
 test("the build holds no snapshot", async () => {
   const dist = fileURLToPath(new URL("../dist", import.meta.url));
   const files = (await readdir(dist, { recursive: true, withFileTypes: true }))
