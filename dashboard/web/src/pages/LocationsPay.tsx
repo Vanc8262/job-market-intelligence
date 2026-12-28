@@ -1,5 +1,30 @@
-import { Placeholder } from "./Placeholder";
+import { Boundary } from "../components/Boundary";
+import { EmployerPay } from "./locationsPay/EmployerPay";
+import { Lead } from "./locationsPay/Lead";
+import { Pay } from "./locationsPay/Pay";
+import { Places } from "./locationsPay/Places";
+import { Workplace } from "./locationsPay/Workplace";
+import "./lead.css";
+import "./locationsPay/locationsPay.css";
 
 export function LocationsPay() {
-  return <Placeholder path="/locations-pay" section="locations_pay" />;
+  return (
+    <>
+      <Boundary>
+        <Lead />
+      </Boundary>
+      <Boundary>
+        <Workplace />
+      </Boundary>
+      <Boundary>
+        <Places />
+      </Boundary>
+      <Boundary>
+        <Pay />
+      </Boundary>
+      <Boundary>
+        <EmployerPay />
+      </Boundary>
+    </>
+  );
 }

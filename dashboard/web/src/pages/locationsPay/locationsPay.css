@@ -1,0 +1,26 @@
+/* Locations & pay only; colours are theme.css variables. */
+.places {
+  --columns: 2;
+  align-items: start;
+}
+
+.places h2 {
+  font-size: 19px;
+}
+
+.pay-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 40px;
+  margin: 0;
+}
+
+.pay-figures dt {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.pay-figures dd {
+  margin: 0;
+  font-size: 28px;
+}

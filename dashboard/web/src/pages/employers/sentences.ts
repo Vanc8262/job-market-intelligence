@@ -5,7 +5,7 @@ import type { EmployerRow, Employers } from "../../snapshot";
 const TOP = 10;
 
 /** The rows the page may show: a watchlist label is never one of them. */
-export function marketEmployers(rows: EmployerRow[]): EmployerRow[] {
+export function marketEmployers<T extends { employer: string }>(rows: T[]): T[] {
   return rows.filter((row) => !row.employer.startsWith("watchlist#"));
 }
 
