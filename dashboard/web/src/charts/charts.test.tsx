@@ -3,10 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ShowValues } from "../components/ShowValues";
 import { fullSnapshot } from "../testing/render";
-import { niceAxis } from "./chartParts";
 import { DotInterval, dotValues } from "./DotInterval";
 import { HeatTable, heatStep, heatValues } from "./HeatTable";
-import { IntervalBars, intervalValues } from "./IntervalBars";
 import { RankBars, rankValues } from "./RankBars";
 import { RunBars, runValues } from "./RunBars";
 import { StackedBar, stackedParts, stackedValues } from "./StackedBar";
@@ -19,66 +17,6 @@ const styles = (container: HTMLElement, selector: string) =>
   }));
 const texts = (container: HTMLElement, selector: string) =>
   [...container.querySelectorAll(selector)].map((element) => element.textContent);
-
-describe("niceAxis", () => {
-  it("starts at zero with round ticks that cover the data", () => {
-    expect(niceAxis(0.216)).toEqual([0, 0.05, 0.1, 0.15, 0.2, 0.25]);
-    expect(niceAxis(0.4)).toEqual([0, 0.1, 0.2, 0.3, 0.4]);
-    expect(niceAxis(0.86)).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1]);
-    expect(niceAxis(0.004)).toEqual([0, 0.01]);
-    expect(niceAxis(0)).toEqual([0, 1]);
-  });
-});
-
-describe("IntervalBars", () => {
-  const rows = [
-    { label: "Python", share: 0.212, low: 0.208, high: 0.216, n: 25666 },
-    { label: "SQL", share: 0.1 },
-  ];
-
-  it("places bars and whiskers on a shared axis from zero", () => {
-    const { container } = render(<IntervalBars rows={rows} label="Top skills" />);
-    expect(texts(container, ".chart-tick")).toEqual(["0%", "5%", "10%", "15%", "20%", "25%"]);
-    expect(styles(container, ".chart-bar").map((bar) => bar.width)).toEqual(["84.8%", "40%"]);
-    expect(styles(container, ".chart-whisker")).toEqual([
-      { left: "83.2%", width: "3.2%", height: "" },
-    ]);
-    const list = screen.getByRole("list", { name: "Top skills" });
-    const [python, sql] = within(list).getAllByRole("listitem");
-    expect(python).toHaveTextContent("Python");
-    expect(python).toHaveTextContent("n 25,666");
-    expect(python).toHaveTextContent("21.2%");
-    expect(python).toHaveTextContent("20.8–21.6");
-    expect(sql).toHaveTextContent("10.0%");
-    expect(sql).not.toHaveTextContent("interval");
-    expect(screen.getByText(/90% credible interval/)).toBeInTheDocument();
-  });
-
-  it("uses a given axis maximum, and never cuts the data off", () => {
-    const wide = render(<IntervalBars rows={rows} max={0.8} />);
-    expect(styles(wide.container, ".chart-bar")[0]!.width).toBe("26.5%");
-    const narrow = render(<IntervalBars rows={rows} max={0.05} />);
-    expect(styles(narrow.container, ".chart-bar")[0]!.width).toBe("84.8%");
-  });
-
-  it("shows a missing share as a dash with no bar, and says when there is nothing", () => {
-    const { container, rerender } = render(<IntervalBars rows={[{ label: "Go", share: null }]} />);
-    expect(container.querySelector(".chart-bar")).toBeNull();
-    expect(container.querySelector(".chart-whisker")).toBeNull();
-    expect(screen.getByRole("listitem")).toHaveTextContent("—");
-    expect(screen.queryByText(/credible interval/)).not.toBeInTheDocument();
-    rerender(<IntervalBars rows={[]} />);
-    expect(screen.getByText("No rows to show.")).toBeInTheDocument();
-  });
-
-  it("builds the exact values", () => {
-    expect(intervalValues(rows, "Top skills").rows).toEqual([
-      ["Python", "21.2%", "20.8–21.6%", 25666],
-      ["SQL", "10.0%", null, null],
-    ]);
-    expect(intervalValues([]).rows).toEqual([]);
-  });
-});
 
 describe("HeatTable", () => {
   const { by_family: skills, families } = fullSnapshot.skills!;

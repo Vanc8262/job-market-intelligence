@@ -6,14 +6,6 @@ export function percent(value: number, top: number): string {
   return `${Math.round((value / top) * 10_000) / 100}%`;
 }
 
-/** Round ticks from zero that cover `largest` (a share), five steps at most. */
-export function niceAxis(largest: number): number[] {
-  if (!(largest > 0)) return [0, 1];
-  const step = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5].find((s) => largest / s <= 5 + 1e-9) ?? 1;
-  const count = Math.max(1, Math.ceil(largest / step - 1e-9));
-  return Array.from({ length: count + 1 }, (_, i) => Math.round(i * step * 100) / 100);
-}
-
 export function NoRows({ text = "No rows to show." }: { text?: string }) {
   return <p className="chart-empty">{text}</p>;
 }

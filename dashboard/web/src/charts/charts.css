@@ -60,15 +60,7 @@
   background: var(--rule);
 }
 
-.chart-bar {
-  position: absolute;
-  top: 4px;
-  left: 0;
-  height: 10px;
-  background: var(--accent);
-}
-
-/* The interval is a bracket under the bar or dot, so neither hides the other. */
+/* The interval is a bracket under the dot, so neither hides the other. */
 .chart-whisker {
   position: absolute;
   top: 17px;
