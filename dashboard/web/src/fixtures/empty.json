@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "built_at": "2026-12-27T11:26:13Z",
+  "built_by": {
+    "run_id": "1000000001",
+    "run_url": "https://github.com/example/example/actions/runs/1000000001",
+    "jmip_commit": "0000000",
+    "data_commit": "1111111"
+  },
+  "issues": [
+    "Section overview could not be built: no data in this fixture.",
+    "Section skills could not be built: no data in this fixture.",
+    "Section roles could not be built: no data in this fixture.",
+    "Section employers could not be built: no data in this fixture.",
+    "Section locations_pay could not be built: no data in this fixture.",
+    "Section pipeline could not be built: no data in this fixture.",
+    "Section project could not be built: no data in this fixture."
+  ],
+  "limits": {
+    "overview.lead": [
+      "This describes postings open on the boards JMIP collects, not the whole US job market.",
+      "It is one day's picture and says nothing about whether demand is rising or falling."
+    ],
+    "overview.skills_by_family": [
+      "A share counts postings that mention a skill; it does not say the skill is required.",
+      "Families with few postings have wider intervals and are pulled toward the overall share."
+    ],
+    "overview.roles": [
+      "Families come from title rules; titles that match no rule yet are Not classified.",
+      "Open postings are not hires or openings: one posting may fill several seats or none."
+    ],
+    "overview.where_pay": [
+      "The pay figure uses only postings that state pay, so it is not the market's median.",
+      "A posting with several locations or no stated workplace type may not be placed as the employer meant."
+    ],
+    "skills.top": [
+      "Skills are matched from a fixed vocabulary, so a skill outside it is not counted.",
+      "The interval covers sampling uncertainty only, not extraction mistakes or which boards are collected."
+    ],
+    "skills.by_family": [
+      "A posting's family comes from its title, and family accuracy has not been measured yet.",
+      "Overlapping intervals mean the data does not show a clear difference between families."
+    ],
+    "roles.families": [
+      "Not classified is titles that match no family rule yet; Part E labels will measure family accuracy."
+    ],
+    "employers.list": [
+      "Only employers whose boards JMIP collects appear, so this does not rank who hires most.",
+      "More open postings can mean a larger board or slower hiring, not more hiring."
+    ],
+    "locations_pay.salary": [
+      "Only postings that state pay are counted; most do not, so this is not the market's median.",
+      "Figures use the midpoint of the stated range, not the pay anyone was offered."
+    ],
+    "pipeline.status": [
+      "Green means the run and its checks passed, not that every posting was read correctly.",
+      "A board can answer successfully and still be missing postings."
+    ]
+  },
+  "overview": null,
+  "skills": null,
+  "roles": null,
+  "employers": null,
+  "locations_pay": null,
+  "pipeline": null,
+  "project": null
+}
