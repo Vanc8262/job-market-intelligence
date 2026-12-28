@@ -1,16 +1,4 @@
 /* Overview only; colours are theme.css variables. */
-.lead {
-  display: flex;
-  max-width: 900px;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.lead-basis {
-  color: var(--ink-2);
-  font-size: 17px;
-}
-
 .figures {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -41,8 +29,7 @@
   font-weight: 500;
 }
 
-.figure-name,
-.note {
+.figure-name {
   color: var(--ink-3);
   font-size: 13px;
 }

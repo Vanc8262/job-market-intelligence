@@ -43,9 +43,13 @@ describe("shell", () => {
 describe("routes", () => {
   it.each(ROUTES)("renders $path with the full and the empty fixture", (route) => {
     const filled = renderWithSnapshot(<App />, { path: route.path, snapshot: fullSnapshot });
-    // The Overview's headline is the day's finding; the other pages are headed by their question.
+    // A built page is headed by its finding; a page still to come by its question.
+    const findings: Partial<Record<string, string>> = {
+      "/": fullSnapshot.overview!.lead,
+      "/skills": "appear in the most market postings",
+    };
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      route.path === "/" ? fullSnapshot.overview!.lead : route.question,
+      findings[route.path] ?? route.question,
     );
     expect(screen.queryByText("Not available")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

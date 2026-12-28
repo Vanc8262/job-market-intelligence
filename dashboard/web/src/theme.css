@@ -325,7 +325,9 @@ a:hover {
   font-weight: 500;
 }
 
+/* Row names keep whole words; a wide table scrolls instead. */
 .values th:first-child {
+  min-width: 150px;
   text-align: left;
 }
 

@@ -6,6 +6,7 @@ import { RoleFamilies } from "./overview/RoleFamilies";
 import { Roadmap } from "./overview/Roadmap";
 import { SkillsByFamily } from "./overview/SkillsByFamily";
 import { WherePay } from "./overview/WherePay";
+import "./lead.css";
 import "./overview/overview.css";
 
 export function Overview() {

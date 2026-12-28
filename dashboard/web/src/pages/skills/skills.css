@@ -1,0 +1,89 @@
+/* Skills only; colours are theme.css variables. */
+.skill-search,
+.skill-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 14px;
+}
+
+.skill-search input,
+.skill-pick select {
+  max-width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 14px var(--sans);
+}
+
+.skill-table {
+  font-size: 14px;
+}
+
+.skill-table thead button {
+  min-height: 28px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.skill-table thead th[aria-sort] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The skill name stays in view while the figures scroll. */
+.skill-table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--ground);
+}
+
+.skill-track,
+.skill-bar {
+  display: block;
+  height: 5px;
+}
+
+/* A fixed track beside its figure, so bars share one left edge. */
+.skill-track {
+  width: 90px;
+  margin-top: 2px;
+  margin-left: auto;
+}
+
+.skill-bar {
+  background: var(--accent);
+}
+
+.skill-table td.skill-categories {
+  min-width: 180px;
+  font-family: var(--sans);
+  text-align: left;
+  white-space: normal;
+}
+
+.skill-table thead th:last-child {
+  text-align: left;
+}
+
+.model-note {
+  padding-top: 16px;
+  border-top: 1px solid var(--rule-strong);
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .skill-table th:first-child {
+    min-width: 120px;
+  }
+}

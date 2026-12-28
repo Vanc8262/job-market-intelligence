@@ -8,6 +8,8 @@ export interface DotRow {
   mean: number;
   low: number;
   high: number;
+  /** Postings in this row that name the thing counted, when the page has it. */
+  naming?: number;
 }
 
 const TICKS = [0, 0.25, 0.5, 0.75, 1];
@@ -20,10 +22,23 @@ export function dotValues(
   name = "Role family",
   level = 0.9,
 ) {
+  const counted = rows.length > 0 && rows.every((row) => row.naming !== undefined);
   return {
     caption,
-    columns: [name, "Share", `${wholePercent(level)} interval`, "n"],
-    rows: byMean(rows).map((row): Cell[] => [row.label, share(row.mean), interval(row), row.n]),
+    columns: [
+      name,
+      "Posterior mean share",
+      `${wholePercent(level)} interval`,
+      ...(counted ? ["Postings naming the skill"] : []),
+      "n",
+    ],
+    rows: byMean(rows).map((row): Cell[] => [
+      row.label,
+      share(row.mean),
+      interval(row),
+      ...(counted ? [row.naming!] : []),
+      row.n,
+    ]),
   };
 }
 

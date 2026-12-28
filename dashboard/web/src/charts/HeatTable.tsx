@@ -29,7 +29,7 @@ export function heatValues(
     caption,
     columns: [
       "Skill and family",
-      "Share",
+      "Posterior mean share",
       `${wholePercent(level)} interval`,
       "Postings naming the skill",
       "Family postings",
@@ -101,7 +101,7 @@ export function HeatTable({
         </table>
       </div>
       <div className="chart-key">
-        <span>Share of the family's postings that name the skill:</span>
+        <span>Posterior mean share of the family's postings that name the skill:</span>
         {STEPS.map((step, index) => (
           <span key={step} className="chart-swatch-item">
             <span className={`chart-swatch heat-${index + 1}`} aria-hidden="true" />

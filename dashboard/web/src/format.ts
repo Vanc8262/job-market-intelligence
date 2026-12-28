@@ -160,6 +160,12 @@ export function skillLabel(skill: string): string {
   return plain ? skill.charAt(0).toUpperCase() + skill.slice(1) : skill;
 }
 
+/** A skill category: "programming_languages" -> "Programming languages", "ai" -> "AI". */
+export function categoryLabel(category: string): string {
+  const words = category.replaceAll("_", " ").replace(/^ai\b/, "AI");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** "data_science" -> "Data science"; the unmatched family is "Not classified". */
 export function familyLabel(family: Maybe<string>): string {
   if (!family) return DASH;
