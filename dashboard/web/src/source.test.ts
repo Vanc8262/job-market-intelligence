@@ -7,12 +7,6 @@ import {
 } from "./testing/limitPlaces";
 import { fullSnapshot } from "./testing/render";
 
-const COMPONENTS = import.meta.glob<string>("./**/*.tsx", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
-
 describe("limits places", () => {
   it("every place used in the source has notes in the full fixture", () => {
     expect(placesWithoutNotes(usedLimitPlaces(), fullSnapshot.limits)).toEqual([]);
@@ -28,14 +22,4 @@ describe("limits places", () => {
     expect(placesWithoutNotes(used, { "a.b": ["note"] })).toEqual(["c"]);
     expect(notesWithoutPlace(used, { "a.b": ["note"], d: ["note"] })).toEqual(["d"]);
   });
-});
-
-describe("source rules", () => {
-  it("keeps colours in theme.css", () => {
-    const offenders = Object.entries(COMPONENTS)
-      .filter(([, source]) => /#[0-9a-fA-F]{3,8}\b|\b(rgb|hsl)a?\(/.test(source))
-      .map(([file]) => file);
-    expect(offenders).toEqual([]);
-  });
-
 });

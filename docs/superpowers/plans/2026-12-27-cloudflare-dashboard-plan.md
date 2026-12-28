@@ -63,7 +63,7 @@ issues banner), `NotAvailable`, `PageBoundary`, `Limits`, `ShowValues`. Generate
 `snapshot.gen.ts`; a test fails when it differs from the schema. Add a Node job to
 `quality.yml`.
 
-**Task 5. Chart blocks.** `IntervalBars` (share with 90% interval), `HeatTable` (plain table,
+**Task 5. Chart blocks.** `HeatTable` (plain table,
 5-step scale, interval under each value), `DotInterval` (one skill by family), `StackedBar`,
 `RankBars`, `RunBars`. Animation off; every block takes a `values` table for Show values.
 

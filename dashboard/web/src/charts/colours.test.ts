@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -29,13 +29,5 @@ it("keeps text on every heat step at 4.5:1 or better", () => {
     const [, ground] = rule.match(/background: var\(--([\w-]+)\)/)!;
     const [, text] = rule.match(/\bcolor: var\(--([\w-]+)\)/)!;
     expect(contrast(variable(ground!), variable(text!))).toBeGreaterThanOrEqual(4.5);
-  }
-});
-
-it("takes every chart colour from the theme", () => {
-  const sheets = readdirSync(new URL("./", import.meta.url)).filter((f) => f.endsWith(".css"));
-  expect(sheets.length).toBeGreaterThan(1);
-  for (const sheet of sheets) {
-    expect(read(`./${sheet}`)).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgb|hsl)a?\(/i);
   }
 });

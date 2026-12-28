@@ -82,9 +82,9 @@ Must be verified in Cloudflare's current docs at setup time (build plan Task 13)
 
 ### Tech stack
 
-As in the source document (React + TypeScript strict + Vite, `HashRouter`, Recharts plus small
-hand-written SVG, bundled fonts, one `theme.css`, Vitest + Testing Library, Playwright,
-Wrangler). Versions are pinned at build time from each package's current release, not copied
+As in the source document (React + TypeScript strict + Vite, `HashRouter`, hand-written
+SVG and HTML charts, bundled fonts, one `theme.css`, Vitest + Testing Library, Playwright,
+Wrangler). Recharts can come with Part F. Versions are pinned at build time from each package's current release, not copied
 from the source document.
 
 Fonts: IBM Plex Sans and IBM Plex Mono through `@fontsource` (bundled; no outside requests).
@@ -113,12 +113,12 @@ has "i Limits"; a missing section shows "Not available" with the reason.
 
 | Page | Question | Contents (from Gold today) |
 | --- | --- | --- |
-| Overview (Home) | The six questions at a glance | Lead sentence generated from data; four figures (market postings and employers, distinct skills, remote or hybrid share, median stated USD pay with disclosure share); skills by role family heat table (top skills x technical families, 90% intervals); role families; where and pay; "How this was made" (run, quality gate, board health, next run); roadmap line |
+| Overview (Home) | The six questions at a glance | Lead sentence generated from data; four figures (market postings and employers, distinct skills, remote or hybrid share, median stated USD pay with disclosure share; the workplace label is "Onsite or not stated", because a posting that names no workplace counts as onsite); skills by role family heat table (top skills x technical families, 90% intervals); role families; where and pay; "How this was made" (run, quality gate, board health, next run); roadmap line |
 | Skills | Which skills, how sure | Top skills table with posting count, share, 90% interval, explicit vs inferred; skill picker showing one skill's share by family (dot + interval); categories; coverage |
 | Roles | Which roles are hiring | Families with counts and shares; "Not classified" shown as its own row, never hidden; seniority mix; top normalized titles with variant counts |
 | Employers | Who is hiring | Market employers by postings, remote count, salary listed. Watchlist employers never appear |
-| Locations & pay | Where, and what it pays | Workplace mix; regions and cities; salary coverage; USD median, range and count; by-employer pay where disclosed. Non-USD currencies listed separately, never converted |
-| Pipeline | Is today's data healthy | Latest run by stage with times; run history (from GitHub Actions at export time, labelled so); quality gate metrics with thresholds; Bayesian gate verdicts; lifecycle events; board health counts and the boards to watch |
+| Locations & pay | Where, and what it pays | Workplace mix; regions and cities; salary coverage; USD median, average and count (no range: single stated figures are unchecked and can be extraction mistakes); by-employer pay where disclosed. Non-USD currencies listed separately, never converted |
+| Pipeline | Is today's data healthy | Latest run by stage with times; run history (arrives with the publishing workflow, build plan Task 16; until then the page says it is not collected); quality gate metrics with thresholds, without intervals (only real checks are counted as passed, not reported-only figures); Bayesian gate verdicts; lifecycle events; board health counts and the boards to watch, without dates |
 | Project | Where the work stands | Phases and parts with status words and progress (from `config/dashboard.yaml` `project_status`); Part E label progress read-only; key dates |
 
 Sign in and signed-out pages: as in mockup B. No data appears before sign-in.
