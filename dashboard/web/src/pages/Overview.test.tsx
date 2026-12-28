@@ -33,7 +33,7 @@ describe("Overview with the full fixture", () => {
     const items = within(figures()).getAllByRole("listitem");
     expect(items.map((item) => item.textContent)).toEqual([
       "1,000market postings · 4 employers",
-      "3distinct skills found",
+      "3distinct skill names, listed by a source or matched in text",
       "35.0%remote or hybrid, of 1,000 postings",
       "$165.0Kmedian stated USD pay (n 180) · 20.0% of postings state pay",
     ]);
@@ -50,7 +50,7 @@ describe("Overview with the full fixture", () => {
     ]);
     expect(screen.getAllByRole("button", { name: /^Show values: / })).toHaveLength(3);
     expect(screen.getAllByRole("button", { name: /^i Limits: / })).toHaveLength(5);
-    expect(screen.getByRole("link", { name: "All 3 skills →" })).toHaveAttribute("href", "/skills");
+    expect(screen.getByRole("link", { name: "Skills in detail →" })).toHaveAttribute("href", "/skills");
     expect(screen.getByText("$165,000")).toBeInTheDocument();
     expect(screen.getByText(/80.0% of postings state no pay/)).toBeInTheDocument();
     const roles = within(screen.getByRole("list", { name: "Largest role families" }));

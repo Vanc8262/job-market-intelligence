@@ -22,7 +22,10 @@ export function HeatAll() {
   return (
     <Section
       label={LABEL}
-      title={`The ${rows.length} most asked-for skills across ${families.length} role families`}
+      title={
+        `The ${rows.length} skills most often named in all market postings, ` +
+        `across ${families.length} role families`
+      }
       actions={
         <>
           <ShowValues {...heatValues(rows, families, undefined, level)} />

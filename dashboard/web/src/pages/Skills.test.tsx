@@ -55,7 +55,8 @@ describe("Skills with the full fixture", () => {
       "Python, SQL and Kubernetes appear in the most market postings",
     );
     expect(screen.getByText(/^1,000 market postings\./)).toHaveTextContent(
-      "72.0% of them have at least one skill listed or matched; 3 distinct skills",
+      "72.0% of them have at least one skill listed or matched. 3 distinct skill names were " +
+        "listed by a source or matched from a fixed list.",
     );
     expect(screen.getByText(/^Share is counted/)).toHaveTextContent(
       "interval is the posterior's",
@@ -133,8 +134,27 @@ describe("Top skills table", () => {
     expect(names()).toEqual(first);
     await userEvent.click(header(column));
     expect(names()).toEqual(second);
-    const sorted = header(column).closest("th");
-    expect(sorted).toHaveAttribute("aria-sort");
+  });
+
+  it.each([
+    [/^Skill/, "ascending", "descending"],
+    [/^Postings/, "ascending", "descending"],
+    [/^Share/, "descending", "ascending"],
+    [/interval/, "descending", "ascending"],
+    [/^Explicit/, "descending", "ascending"],
+    [/^Inferred/, "descending", "ascending"],
+    [/^Categories/, "ascending", "descending"],
+  ])("states the direction of %s in aria-sort", async (column, first, second) => {
+    renderWithSnapshot(<Skills />, { snapshot: withSkills({ top: mixed }) });
+    const th = () => header(column).closest("th");
+    await userEvent.click(header(column));
+    expect(th()).toHaveAttribute("aria-sort", first);
+    await userEvent.click(header(column));
+    expect(th()).toHaveAttribute("aria-sort", second);
+    const others = within(table())
+      .getAllByRole("columnheader")
+      .filter((cell) => cell !== th());
+    for (const cell of others) expect(cell).not.toHaveAttribute("aria-sort");
   });
 
   it("sorts from the keyboard", async () => {
@@ -143,6 +163,39 @@ describe("Top skills table", () => {
     await userEvent.keyboard("{Enter}");
     expect(names()).toEqual(["Alpha", "Beta", "Gamma"]);
     expect(screen.getByRole("status")).toHaveTextContent("sorted by skill, ascending");
+  });
+
+  it("says that the interval sorts by its lower end", async () => {
+    renderWithSnapshot(<Skills />, { snapshot: withSkills({ top: mixed }) });
+    await userEvent.click(header(/interval/));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "sorted by the interval's lower end, descending",
+    );
+  });
+
+  it("keeps Show all while searching and after the search is cleared", async () => {
+    renderWithSnapshot(<Skills />, { snapshot: withSkills({ top: many }) });
+    const search = screen.getByRole("searchbox", { name: "Search these skills" });
+    // Every invented name starts with "skill", so this matches all 25.
+    await userEvent.type(search, "skill");
+    expect(names()).toHaveLength(20);
+    await userEvent.click(screen.getByRole("button", { name: "Show all 25" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Showing 25 of 25 matching skills");
+    await userEvent.type(search, "2");
+    expect(names()).toHaveLength(6);
+    expect(screen.queryByRole("button", { name: /^Show (all|the first)/ })).not.toBeInTheDocument();
+    await userEvent.clear(search);
+    expect(names()).toHaveLength(25);
+  });
+
+  it("says text matching made nearly every count only when it did", () => {
+    const rare = many.map((item) => ({ ...item, explicit: 1, inferred: item.postings - 1 }));
+    const { unmount } = renderWithSnapshot(<Skills />, { snapshot: withSkills({ top: rare }) });
+    expect(screen.getByText(/^Nearly every count/)).toHaveTextContent("not a requirement");
+    unmount();
+    renderWithSnapshot(<Skills />);
+    expect(screen.queryByText(/Nearly every/)).not.toBeInTheDocument();
+    expect(screen.getByText("A mention of a skill is not a requirement.")).toBeInTheDocument();
   });
 
   it("shows 20 rows until asked for all", async () => {
@@ -176,6 +229,33 @@ describe("one skill by family", () => {
     expect(
       screen.getByRole("list", { name: "SQL: share by role family, highest first" }),
     ).toHaveTextContent("55.0%");
+    expect(screen.queryByText(/No family estimate for/)).not.toBeInTheDocument();
+  });
+
+  const symbols = ["C#", "C++"].map((skill) => ({ ...skills.by_family[0]!, skill }));
+  const withSymbols = withSkills({ by_family: [...skills.by_family, ...symbols] });
+  const renderSymbols = (path: string) =>
+    renderWithSnapshot(
+      <>
+        <Skills />
+        <Address />
+      </>,
+      { path, snapshot: withSymbols },
+    );
+
+  it.each(["C++", "C#"])("carries %s through the address and back", async (skill) => {
+    const first = renderSymbols("/skills");
+    await userEvent.selectOptions(select(), skill);
+    const address = screen.getByTestId("address").textContent!;
+    expect(address).toBe(`?skill=${encodeURIComponent(skill)}`);
+    first.unmount();
+    renderSymbols(`/skills${address}`);
+    expect(select()).toHaveValue(skill);
+  });
+
+  it("reads a hand-typed C++", () => {
+    renderSymbols("/skills?skill=C++");
+    expect(select()).toHaveValue("C++");
     expect(screen.queryByText(/No family estimate for/)).not.toBeInTheDocument();
   });
 

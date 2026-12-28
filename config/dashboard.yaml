@@ -38,7 +38,7 @@ limits:
     - "A posting with several locations may not be placed as the employer meant."
     - "Postings that do not state a workplace count as onsite, shown as Onsite or not stated."
   skills.top:
-    - "Skills are matched from a fixed vocabulary, so a skill outside it is not counted."
+    - "Text matching uses a fixed list, so a skill outside it is counted only when a source lists it."
     - "The interval covers sampling uncertainty only, not extraction mistakes or which boards are collected."
   skills.by_family:
     - "A posting's family comes from its title, and family accuracy has not been measured yet."

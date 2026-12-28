@@ -24,10 +24,7 @@ export function TopSkills() {
   return (
     <Section
       label={LABEL}
-      title={
-        `The ${count(skills.top.length)} skills in the most postings, ` +
-        `of ${count(skills.distinct_skills)} found`
-      }
+      title={`The ${count(skills.top.length)} skills named in the most postings`}
       actions={<Limits place="skills.top" about="top skills" />}
     >
       <SkillTable skills={skills} />
@@ -49,7 +46,16 @@ function SkillTable({ skills }: { skills: Skills }) {
   // One scale for every search and sort, so bars stay comparable.
   const largest = Math.max(0, ...skills.top.map((row) => row.share)) || 1;
   const level = wholePercent(skills.credible_level);
-  const sorted = COLUMNS.find((column) => column.key === sort.key)!.label;
+  const sorted =
+    sort.key === "interval"
+      ? "the interval's lower end"
+      : COLUMNS.find((column) => column.key === sort.key)!.label.toLowerCase();
+  // A row without an explicit count leaves the sum unknown, so nothing is claimed about it.
+  const explicit = skills.top.reduce<number | null>(
+    (sum, row) => (sum === null || row.explicit === null ? null : sum + row.explicit),
+    0,
+  );
+  const named = skills.top.reduce((sum, row) => sum + row.postings, 0);
 
   return (
     <>
@@ -58,6 +64,11 @@ function SkillTable({ skills }: { skills: Skills }) {
         postings. The {level} credible interval is the posterior's, so it surrounds the posterior
         mean, which can differ slightly from the share. Explicit: listed as a skill by the source.
         Inferred: matched in the posting's text.
+      </p>
+      <p className="note">
+        {explicit !== null && explicit < named * 0.05
+          ? "Nearly every count here comes from text matching, and a mention is not a requirement."
+          : "A mention of a skill is not a requirement."}
       </p>
       <div className="skill-search">
         <label htmlFor={searchId}>Search these skills</label>
@@ -70,7 +81,7 @@ function SkillTable({ skills }: { skills: Skills }) {
         />
         <p role="status" className="note">
           Showing {count(shown.length)} of {count(rows.length)}{" "}
-          {wanted ? "matching skills" : "skills"}, sorted by {sorted.toLowerCase()},{" "}
+          {wanted ? "matching skills" : "skills"}, sorted by {sorted},{" "}
           {sort.descending ? "descending" : "ascending"}.
         </p>
       </div>

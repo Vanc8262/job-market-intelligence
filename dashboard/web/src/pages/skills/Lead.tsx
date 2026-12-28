@@ -15,8 +15,8 @@ export function Lead() {
       {skills && (
         <p className="lead-basis">
           {count(skills.market_postings)} market postings. {share(skills.coverage_share)} of them
-          have at least one skill listed or matched; {count(skills.distinct_skills)} distinct skills
-          were found. One snapshot, so no trend verdict yet.
+          have at least one skill listed or matched. {count(skills.distinct_skills)} distinct skill
+          names were listed by a source or matched from a fixed list. One snapshot, so no trend verdict yet.
         </p>
       )}
     </section>

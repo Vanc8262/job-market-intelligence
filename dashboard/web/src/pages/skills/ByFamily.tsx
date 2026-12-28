@@ -17,7 +17,10 @@ export function ByFamily() {
   const [params, setParams] = useSearchParams();
   const selectId = useId();
   const asked = params.get("skill");
-  const found = skills?.by_family.find((r) => r.skill.toLowerCase() === asked?.toLowerCase());
+  const named = (name: string | undefined) =>
+    skills?.by_family.find((r) => r.skill.toLowerCase() === name?.toLowerCase());
+  // A hand-typed "C++" arrives as "C  ": an unescaped plus in an address means a space.
+  const found = named(asked ?? undefined) ?? named(asked?.replaceAll(" ", "+"));
   const row = found ?? skills?.by_family[0];
 
   if (!skills || !row) {

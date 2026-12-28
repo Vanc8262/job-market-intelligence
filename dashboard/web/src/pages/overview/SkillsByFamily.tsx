@@ -4,7 +4,6 @@ import { Limits } from "../../components/Limits";
 import { NotAvailable } from "../../components/NotAvailable";
 import { Section } from "../../components/Section";
 import { ShowValues } from "../../components/ShowValues";
-import { count } from "../../format";
 import { useSnapshot } from "../../snapshotContext";
 import { skillSpreadTitle } from "./sentences";
 
@@ -32,7 +31,7 @@ export function SkillsByFamily() {
             {...heatValues(rows, skills.families, undefined, skills.credible_level)}
           />
           <Limits place="overview.skills_by_family" about="skills by role family" />
-          <Link to="/skills">All {count(skills.distinct_skills)} skills →</Link>
+          <Link to="/skills">Skills in detail →</Link>
         </>
       }
     >

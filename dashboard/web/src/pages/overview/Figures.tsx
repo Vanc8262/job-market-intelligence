@@ -12,7 +12,7 @@ export function Figures() {
       value: count(overview.market_postings),
       name: `market postings · ${count(overview.employers)} employers`,
     },
-    { value: count(overview.distinct_skills), name: "distinct skills found" },
+    { value: count(overview.distinct_skills), name: "distinct skill names, listed by a source or matched in text" },
     {
       value: share(overview.remote_or_hybrid_share),
       name: `remote or hybrid, of ${count(overview.market_postings)} postings`,
