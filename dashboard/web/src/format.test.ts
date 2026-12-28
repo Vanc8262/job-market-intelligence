@@ -75,3 +75,11 @@ describe("formatters", () => {
     expect(format.dateTime("not a date")).toBe("—");
   });
 });
+
+describe("longDate", () => {
+  it("names the weekday in New York and dashes a missing moment", () => {
+    expect(format.longDate("2026-12-27T11:25:00Z")).toBe("Sunday, December 27, 2026");
+    expect(format.longDate("2026-12-27T03:00:00Z")).toBe("Saturday, December 26, 2026");
+    expect(format.longDate(null)).toBe("—");
+  });
+});

@@ -1,5 +1,39 @@
-import { Placeholder } from "./Placeholder";
+import { Boundary } from "../components/Boundary";
+import { Figures } from "./overview/Figures";
+import { HowMade } from "./overview/HowMade";
+import { Lead } from "./overview/Lead";
+import { RoleFamilies } from "./overview/RoleFamilies";
+import { Roadmap } from "./overview/Roadmap";
+import { SkillsByFamily } from "./overview/SkillsByFamily";
+import { WherePay } from "./overview/WherePay";
+import "./overview/overview.css";
 
 export function Overview() {
-  return <Placeholder path="/" section="overview" />;
+  return (
+    <>
+      <Boundary>
+        <Lead />
+      </Boundary>
+      <Boundary>
+        <Figures />
+      </Boundary>
+      <Boundary>
+        <SkillsByFamily />
+      </Boundary>
+      <div className="cols overview-cols">
+        <Boundary>
+          <RoleFamilies />
+        </Boundary>
+        <Boundary>
+          <WherePay />
+        </Boundary>
+        <Boundary>
+          <HowMade />
+        </Boundary>
+      </div>
+      <Boundary>
+        <Roadmap />
+      </Boundary>
+    </>
+  );
 }

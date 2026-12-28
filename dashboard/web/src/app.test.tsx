@@ -43,15 +43,19 @@ describe("shell", () => {
 describe("routes", () => {
   it.each(ROUTES)("renders $path with the full and the empty fixture", (route) => {
     const filled = renderWithSnapshot(<App />, { path: route.path, snapshot: fullSnapshot });
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(route.question);
+    // The Overview's headline is the day's finding; the other pages are headed by their question.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      route.path === "/" ? fullSnapshot.overview!.lead : route.question,
+    );
     expect(screen.queryByText("Not available")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     filled.unmount();
 
     renderWithSnapshot(<App />, { path: route.path, snapshot: emptySnapshot });
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(route.question);
-    expect(screen.getByText("Not available")).toBeInTheDocument();
-    expect(screen.getByText("no data in this fixture.")).toBeInTheDocument();
+    // A page with several blocks says it once for each.
+    expect(screen.getAllByText("Not available").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("no data in this fixture.").length).toBeGreaterThan(0);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 

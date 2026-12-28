@@ -1,0 +1,134 @@
+/* Overview only; colours are theme.css variables. */
+.lead {
+  display: flex;
+  max-width: 900px;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lead-basis {
+  color: var(--ink-2);
+  font-size: 17px;
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule-strong);
+  border-bottom: 1px solid var(--rule);
+  list-style: none;
+}
+
+.figures li {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 18px 20px;
+}
+
+.figures li:first-child {
+  padding-left: 0;
+}
+
+.figures li + li {
+  border-left: 1px solid var(--rule);
+}
+
+.figure-value {
+  font-size: 34px;
+  font-weight: 500;
+}
+
+.figure-name,
+.note {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+/* The three columns have no rule of their own and smaller headings. */
+.overview-cols {
+  align-items: start;
+}
+
+.overview-cols .section {
+  padding-top: 0;
+  border-top: 0;
+  gap: 12px;
+}
+
+.overview-cols .section h2 {
+  font-size: 19px;
+}
+
+.pay {
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.pay-value {
+  font-size: 28px;
+}
+
+.reasons {
+  margin: 0;
+  font-size: 14px;
+}
+
+.run-facts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.run-facts th,
+.run-facts td {
+  padding: 7px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.run-facts tr:last-child > * {
+  border-bottom: 1px solid var(--rule);
+}
+
+.run-facts th {
+  padding-right: 10px;
+  font-weight: 400;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.run-facts td {
+  text-align: right;
+}
+
+.roadmap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule-strong);
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.roadmap .not-available {
+  flex: 1 1 100%;
+}
+
+@media (max-width: 900px) {
+  .figures {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .figures li {
+    padding: 12px 0;
+  }
+
+  .figures li + li {
+    border-top: 1px solid var(--rule);
+    border-left: 0;
+  }
+}

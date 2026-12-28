@@ -102,6 +102,19 @@ export function date(value: Maybe<string>): string {
   });
 }
 
+/** "Sunday, December 27, 2026": the New York day of a moment. */
+export function longDate(value: Maybe<string>): string {
+  const parsed = parse(value);
+  if (!parsed) return DASH;
+  return parsed.toLocaleDateString("en-US", {
+    timeZone: TIME_ZONE,
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 /** "Dec 27": the New York day of a moment, or null when unknown. */
 export function shortDate(value: Maybe<string>): string | null {
   const parsed = parse(value);
