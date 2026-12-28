@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from dashboard.app import MARKET_SUMMARY_PATHS, OPERATIONS_PATHS
-from dashboard.snapshot.export import build_snapshot, serialize
+from dashboard.snapshot.export import build_snapshot, describe_error, serialize
 from dashboard.snapshot.fixtures import schema_text
 from dashboard.snapshot.models import LIMIT_PLACES, SECTION_NAMES, BuildInfo, Snapshot
 from labeling.postings import PostingAnswers, PostingItem, PostingLabel, posting_label_store
@@ -94,6 +94,82 @@ def test_invalid_values_are_not_quoted_in_issues(tmp_path: Path, config: Config)
     assert snapshot.issues == [
         "Section employers could not be built: ValidationError: EmployerRow is invalid at remote"
     ]
+
+
+@pytest.mark.parametrize(
+    ("relative", "key"),
+    [(str(OPERATIONS_PATHS["collection"]), "finished_at"), ("feed/manifest.json", "row_count")],
+)
+def test_unreadable_values_are_not_quoted(
+    tmp_path: Path, config: Config, capsys: pytest.CaptureFixture[str], relative: str, key: str
+) -> None:
+    def spoil(gold: Gold) -> None:
+        gold[relative][key] = PRIVATE_NAME
+
+    gold = write_gold(tmp_path / "gold", spoil)
+    snapshot = build_snapshot(gold, config, NOW, None)
+    assert "Section pipeline could not be built: ValueError (details withheld)" in snapshot.issues
+    assert PRIVATE_NAME not in serialize(snapshot)
+    out = tmp_path / "snapshot.json"
+    assert main(["--out", str(out), "--gold-root", str(gold)]) == 0
+    assert PRIVATE_NAME not in capsys.readouterr().out + out.read_text(encoding="utf-8")
+
+
+def test_cli_error_does_not_quote_the_bad_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "scripts.export_dashboard_snapshot.build_snapshot", lambda *args: int(PRIVATE_NAME)
+    )
+    assert main(["--out", str(tmp_path / "out.json"), "--gold-root", str(tmp_path)]) == 1
+    assert json.loads(capsys.readouterr().out) == {"error": "ValueError (details withheld)"}
+
+
+def test_keys_read_from_a_file_are_not_quoted(tmp_path: Path, config: Config) -> None:
+    def spoil(gold: Gold) -> None:
+        gold_part(gold, "lifecycle")["event_counts"] = {PRIVATE_NAME: "many"}
+
+    snapshot = build_snapshot(write_gold(tmp_path, spoil), config, NOW, None)
+    assert snapshot.pipeline is None
+    assert PRIVATE_NAME not in serialize(snapshot)
+
+
+def test_local_folders_are_not_named(tmp_path: Path) -> None:
+    error = FileNotFoundError(f"not found: {Path.home() / 'x'} and {tmp_path / 'y'}")
+    text = describe_error(error, tmp_path)
+    assert str(Path.home()) not in text and str(tmp_path) not in text
+
+
+@pytest.mark.parametrize("with_label_log", [False, True])
+def test_cli_writes_nothing_without_a_gold_section(
+    tmp_path: Path, config: Config, capsys: pytest.CaptureFixture[str], with_label_log: bool
+) -> None:
+    # Project needs no Gold: it is built unless its label log is broken.
+    if not with_label_log:
+        log = posting_label_store(config).path
+        log.parent.mkdir(parents=True)
+        log.write_text("not a label\nnot a label\n", encoding="utf-8")
+    out, schema = tmp_path / "snapshot.json", tmp_path / "schema.json"
+    out.write_text("previous", encoding="utf-8")
+    args = ["--out", str(out), "--schema-out", str(schema), "--gold-root", str(tmp_path / "no")]
+    assert main(args) == 1
+    assert json.loads(capsys.readouterr().out) == {
+        "error": "SnapshotInputError: No section could be built from the Gold folder; "
+        "no snapshot was written."
+    }
+    assert out.read_text(encoding="utf-8") == "previous" and not schema.exists()
+
+
+def test_cli_failed_schema_write_leaves_no_snapshot(
+    tmp_path: Path, config: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("", encoding="utf-8")
+    out = tmp_path / "snapshot.json"
+    args = ["--out", str(out), "--schema-out", str(blocker / "schema.json")]
+    assert main([*args, "--gold-root", str(write_gold(tmp_path / "gold"))]) == 1
+    assert list(json.loads(capsys.readouterr().out)) == ["error"]
+    assert not out.exists()
 
 
 def test_private_names_never_reach_the_snapshot(tmp_path: Path, config: Config) -> None:

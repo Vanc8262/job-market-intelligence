@@ -61,25 +61,37 @@ Data = Mapping[str, Any]
 StageStatus = Literal["passed", "failed", "unknown"]
 
 
+class SnapshotInputError(ValueError):
+    """An input problem whose message is safe to publish.
+
+    The message may name inputs, keys, paths and limits, never a value read from a file.
+    The export withholds the text of other errors, which may quote the bad value.
+    """
+
+
+class MissingInputError(SnapshotInputError, KeyError):
+    """A required value is not in its input."""
+
+
 def _get(data: Data, key: str, where: str) -> Any:  # noqa: ANN401
     """Return a required, non-null value, naming the input when it is missing."""
     value = data.get(key)
     if value is None:
-        raise KeyError(f"{where} has no '{key}'")
+        raise MissingInputError(f"{where} has no '{key}'")
     return value
 
 
 def _object(data: Data, key: str, where: str) -> Data:
     value = _get(data, key, where)
     if not isinstance(value, dict):
-        raise ValueError(f"{where} '{key}' must be an object")
+        raise SnapshotInputError(f"{where} '{key}' must be an object")
     return value
 
 
 def _rows(data: Data, key: str, where: str) -> list[Data]:
     value = _get(data, key, where)
     if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
-        raise ValueError(f"{where} '{key}' must be a list of objects")
+        raise SnapshotInputError(f"{where} '{key}' must be a list of objects")
     return value
 
 
@@ -88,7 +100,7 @@ def _json_object(path: Path) -> Data:
         raise FileNotFoundError(f"Pipeline output not found: {path}")
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
-        raise ValueError(f"Pipeline output must be a JSON object: {path}")
+        raise SnapshotInputError(f"Pipeline output must be a JSON object: {path}")
     return payload
 
 
@@ -126,7 +138,7 @@ def _lead(skills: Data, config: Config) -> str:
     where = "skills summary"
     rows = _rows(skills, "skills", where)
     if not rows:
-        raise ValueError("skills summary lists no skills")
+        raise SnapshotInputError("skills summary lists no skills")
     skill = str(_get(rows[0], "skill", where))
     # "market postings", not "US technical": Gold's market is every active public posting.
     lead = f"{skill} is asked for in {_percent(_get(rows[0], 'posting_share', where))} "
@@ -380,10 +392,10 @@ def pipeline_dropped_names(gold_root: Path, config: Config) -> int:
 
 def _time(value: object, where: str) -> datetime:
     if not isinstance(value, str):
-        raise ValueError(f"{where} has no time")
+        raise SnapshotInputError(f"{where} has no time")
     parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is None:
-        raise ValueError(f"{where} time has no UTC offset")
+        raise SnapshotInputError(f"{where} time has no UTC offset")
     return parsed
 
 

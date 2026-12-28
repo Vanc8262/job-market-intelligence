@@ -6,9 +6,12 @@ Usage:
   python scripts/export_dashboard_snapshot.py --out PATH --schema-out PATH --gold-root PATH \
       --run-id ID --run-url URL --jmip-commit SHA --data-commit SHA
 
-Prints one JSON summary. Exit 0 when the file was written, even with sections missing (the
-page shows them as Not available); exit 1 with ``{"error": ...}`` when nothing usable was
-written. See docs/design/2026-12-27-cloudflare-dashboard-design.md.
+Prints one JSON object. Exit 0 when ``--out`` was written: at least one section was built
+from Gold, and any missing section shows on the page as Not available. Exit 1 with
+``{"error": ...}`` and no new ``--out`` when no section could be built from Gold (Project,
+which reads no Gold, does not count) or on any other failure. ``--schema-out`` is written
+first, so a failed schema write leaves no new snapshot.
+See docs/design/2026-12-27-cloudflare-dashboard-design.md.
 """
 
 # ruff: noqa: E402
@@ -29,6 +32,7 @@ from dashboard.app import configured_gold_root
 from dashboard.snapshot.export import build_snapshot, describe_error, serialize
 from dashboard.snapshot.fixtures import schema_text
 from dashboard.snapshot.models import SECTION_NAMES, BuildInfo
+from dashboard.snapshot.sections import SnapshotInputError
 from utils.config import Config
 
 
@@ -49,7 +53,7 @@ def _build_info(args: argparse.Namespace) -> BuildInfo | None:
     if args.run_id is None:
         return None
     if args.run_url is None:
-        raise ValueError("--run-id needs --run-url")
+        raise SnapshotInputError("--run-id needs --run-url")
     return BuildInfo(
         run_id=args.run_id,
         run_url=args.run_url,
@@ -71,15 +75,20 @@ def main(argv: list[str] | None = None) -> int:
         built_by = _build_info(args)
         gold_root = args.gold_root or configured_gold_root()
         snapshot = build_snapshot(gold_root, Config(), datetime.now(UTC), built_by)
+        built = [name for name in SECTION_NAMES if getattr(snapshot, name) is not None]
+        # Project needs no Gold, so it builds even from a wrong --gold-root.
+        if not set(built) - {"project"}:
+            raise SnapshotInputError(
+                "No section could be built from the Gold folder; no snapshot was written."
+            )
         text = serialize(snapshot)
-        _write(args.out, text)
         if args.schema_out is not None:
             _write(args.schema_out, schema_text())
+        _write(args.out, text)
     except Exception as exc:  # every failure is reported as JSON with exit 1
-        # The workflow log is public: describe_error never quotes a rejected value.
+        # The workflow log is public: describe_error withholds text that may quote data.
         print(json.dumps({"error": describe_error(exc, gold_root)}))
         return 1
-    built = [name for name in SECTION_NAMES if getattr(snapshot, name) is not None]
     summary = {
         "out": str(args.out),
         "bytes": len(text.encode("utf-8")),

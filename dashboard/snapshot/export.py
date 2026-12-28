@@ -26,16 +26,33 @@ def serialize(snapshot: Snapshot) -> str:
 
 
 def describe_error(exc: Exception, gold_root: Path) -> str:
-    """Say what failed without any data value or folder of the building machine."""
+    """Say what failed without any data value or folder of the building machine.
+
+    The text is published (the page and a public workflow log), so a message passes only
+    from a SnapshotInputError or a FileNotFoundError, which name inputs and paths. Any
+    other message may quote the value it rejected, so only the type is reported.
+    """
+    name = type(exc).__name__
     if isinstance(exc, ValidationError):
-        # Pydantic's own message quotes the rejected values.
-        fields = sorted({".".join(str(part) for part in e["loc"]) for e in exc.errors()})
+        # Only the model's field: deeper parts of a location can be keys read from a file.
+        fields = sorted({str(e["loc"][0]) for e in exc.errors() if e["loc"]})
         return f"ValidationError: {exc.title} is invalid at {', '.join(fields) or 'the root'}"
-    message = str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc)
-    for root in (str(gold_root.resolve()), str(gold_root)):
-        if root != ".":
-            message = message.replace(root, "gold")
-    return f"{type(exc).__name__}: {message}"
+    if not isinstance(exc, sections.SnapshotInputError | FileNotFoundError):
+        return f"{name} (details withheld)"
+    message = str(exc.args[0]) if isinstance(exc, KeyError) else str(exc)
+    return f"{name}: {_without_local_folders(message, gold_root)}"
+
+
+def _without_local_folders(message: str, gold_root: Path) -> str:
+    """Write the Gold folder as ``gold``, the working folder as ``.`` and home as ``~``."""
+    folders: list[tuple[str, str]] = []
+    if gold_root != Path():
+        folders += [(str(gold_root.resolve()), "gold"), (str(gold_root), "gold")]
+    folders += [(str(Path.cwd()), "."), (str(Path.home()), "~")]
+    for folder, label in folders:
+        if folder != Path(folder).anchor:
+            message = message.replace(folder, label)
+    return message
 
 
 def _section[Section](
@@ -63,7 +80,7 @@ def _mark_missing_home_sections(pipeline: Pipeline, missing: list[str]) -> Pipel
 def build_snapshot(
     gold_root: Path, config: Config, now: datetime, built_by: BuildInfo | None
 ) -> Snapshot:
-    """Build the snapshot; raises ValueError when it is larger than the configured limit."""
+    """Build the snapshot; raises SnapshotInputError when it is larger than the configured limit."""
     issues: list[str] = []
     args = (gold_root, config, now, issues)
     overview = _section("overview", sections.build_overview, *args)
@@ -107,5 +124,7 @@ def build_snapshot(
     size = len(serialize(snapshot).encode("utf-8"))
     limit = config.dashboard.max_snapshot_bytes
     if size > limit:
-        raise ValueError(f"snapshot.json is {size} bytes, over max_snapshot_bytes {limit}")
+        raise sections.SnapshotInputError(
+            f"snapshot.json is {size} bytes, over max_snapshot_bytes {limit}"
+        )
     return snapshot
