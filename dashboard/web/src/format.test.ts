@@ -83,3 +83,12 @@ describe("longDate", () => {
     expect(format.longDate(null)).toBe("—");
   });
 });
+
+describe("skillLabel", () => {
+  it("capitalises plain words and phrases only", () => {
+    const names = ["statistics", "machine learning", "dbt", "iOS", "SQL", "iOS development"];
+    expect(names.map(format.skillLabel)).toEqual(
+      ["Statistics", "Machine learning", "dbt", "iOS", "SQL", "iOS development"],
+    );
+  });
+});

@@ -122,7 +122,7 @@ def _roles() -> Roles:
             _group("data_science", 120),
             _group("security", 100),
         ],
-        unclassified=_group("other", 400),
+        unclassified=_group("Not classified", 400),
         seniority=[_group("senior", 430), _group("mid", 420), _group("entry", 150)],
         distinct_titles=620,
         titles=[
@@ -157,7 +157,7 @@ def _employers() -> Employers:
 def _locations_pay() -> LocationsPay:
     return LocationsPay(
         workplace=[
-            _group("onsite", 500),
+            _group("Onsite or not stated", 500),
             _group("hybrid", 200),
             _group("remote", 150),
             _group("unknown", 150),

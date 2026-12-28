@@ -8,6 +8,7 @@ import type { Pipeline } from "../../snapshot";
 import { useSnapshot } from "../../snapshotContext";
 import { headerStatus } from "../../status";
 
+const NBSP = "\u00a0";
 const STATES = ["ok", "stale", "suspicious", "dead_candidate", "dead"];
 
 /** The figures of the run; anything the export does not have is a dash, never a zero. */
@@ -18,7 +19,8 @@ export function runRows(run: Pipeline): [string, string][] {
   const health = STATES.flatMap((state) => {
     const boards = run.board_counts[state];
     if (boards === undefined || (boards === 0 && state !== "ok")) return [];
-    return [`${count(boards)} ${state.replace("_", " ")}`];
+    // No-break spaces keep a state and its number on one line.
+    return [`${count(boards)} ${state.replace("_", " ")}`.replaceAll(" ", NBSP)];
   });
   const { discovered, removed } = run.lifecycle_events;
   return [
@@ -31,7 +33,7 @@ export function runRows(run: Pipeline): [string, string][] {
       run.quality.length > 0 ? `${count(passed)} of ${count(run.quality.length)} passed` : DASH,
     ],
     ["New · removed postings", `${count(discovered)} new · ${count(removed)} removed`],
-    ["Board health", health.length > 0 ? health.join(" · ") : DASH],
+    ["Board health", health.length > 0 ? health.join(`${NBSP}· `) : DASH],
     ["Next run", dateTime(run.next_run_at)],
   ];
 }

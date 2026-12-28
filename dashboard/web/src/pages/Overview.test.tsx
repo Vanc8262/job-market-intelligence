@@ -22,8 +22,14 @@ describe("Overview with the full fixture", () => {
     );
     expect(screen.getByText("Snapshot · Sunday, December 27, 2026")).toBeInTheDocument();
     expect(screen.getByText(/^Based on 1,000 market postings from 4 employers'/)).toHaveTextContent(
-      "posterior means with 90% credible intervals; one snapshot, so no trend verdict yet.",
+      "Skill shares by role family are posterior means with 90% credible intervals; " +
+        "other shares are counted. One snapshot, so no trend verdict yet.",
     );
+    expect(
+      screen.getByText(
+        "Python: 310 of 1,000 market postings, 31.0% (90% credible interval 29.0–33.0%).",
+      ),
+    ).toBeInTheDocument();
     const items = within(figures()).getAllByRole("listitem");
     expect(items.map((item) => item.textContent)).toEqual([
       "1,000market postings · 4 employers",
@@ -37,9 +43,9 @@ describe("Overview with the full fixture", () => {
     renderWithSnapshot(<Overview />);
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(headings).toEqual([
-      "SQL ranges from 15% of software engineering roles to 55% of data science roles",
+      "SQL ranges from 15% of software engineering roles to 55% of data science roles among the families shown",
       "Software engineering is the largest family, at 38% of market postings",
-      "Onsite is the most common workplace, at 50%; 20% of postings state pay",
+      "35% of postings are marked remote or hybrid; 20% state pay",
       "Needs attention",
     ]);
     expect(screen.getAllByRole("button", { name: /^Show values: / })).toHaveLength(3);
@@ -70,9 +76,16 @@ describe("Overview with the full fixture", () => {
       ["Boards collected", "5 of 6"],
       ["Quality checks", "3 of 3 passed"],
       ["New · removed postings", "42 new · 23 removed"],
-      ["Board health", "4 ok · 2 stale"],
+      ["Board health", "4\u00a0ok\u00a0· 2\u00a0stale"],
       ["Next run", "Dec 28, 5:17 AM ET"],
     ]);
+  });
+
+  it("keeps each board state in one piece", () => {
+    const run = { ...fullSnapshot.pipeline!, board_counts: { ok: 203, dead_candidate: 1 } };
+    const health = runRows(run).find(([name]) => name === "Board health")![1];
+    // A line may break only at an ordinary space.
+    expect(health.split(" ")).toEqual(["203\u00a0ok\u00a0·", "1\u00a0dead\u00a0candidate"]);
   });
 
   it("dashes run figures the export does not have", () => {
@@ -136,6 +149,21 @@ describe("Overview with missing data", () => {
     );
     expect(screen.getByText(/no posting states USD pay/)).toBeInTheDocument();
     expect(screen.queryByText("$0")).not.toBeInTheDocument();
+  });
+});
+
+describe("headline evidence", () => {
+  const line = /^Python: \d/;
+
+  it.each([
+    ["skills is missing", without("skills")],
+    [
+      "no row is the headline's skill",
+      { ...fullSnapshot, overview: { ...fullSnapshot.overview!, lead: "Rust is rare." } },
+    ],
+  ])("is hidden when %s", (_, snapshot) => {
+    renderWithSnapshot(<Overview />, { snapshot });
+    expect(screen.queryByText(line)).not.toBeInTheDocument();
   });
 });
 

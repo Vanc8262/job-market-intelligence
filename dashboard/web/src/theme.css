@@ -280,11 +280,16 @@ a:hover {
   color: var(--ink-2);
 }
 
-/* "i Limits" and "Show values": an open panel takes its own full row. */
-.disclosure--open {
+/* "i Limits" and "Show values": the buttons stay together and an open panel takes a full row
+   below all of them. */
+.actions > .disclosure {
+  display: contents;
+}
+
+.actions > .disclosure > .disclosure-panel {
+  order: 1;
   flex-basis: 100%;
   min-width: 0;
-  max-width: 100%;
 }
 
 .disclosure-panel {

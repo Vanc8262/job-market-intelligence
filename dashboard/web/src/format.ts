@@ -151,6 +151,15 @@ export function age(value: Maybe<string>, now: Date): string {
   return `${digits(whole)} ${whole === 1 ? "hour" : "hours"}`;
 }
 
+/**
+ * A skill name for a chart row or table. Only a lower-case word of 4+ letters or a lower-case
+ * phrase gets a capital: "dbt", "iOS" and "SQL" keep their own spelling.
+ */
+export function skillLabel(skill: string): string {
+  const plain = /^[a-z]{4,}$/.test(skill) || (skill.includes(" ") && skill === skill.toLowerCase());
+  return plain ? skill.charAt(0).toUpperCase() + skill.slice(1) : skill;
+}
+
 /** "data_science" -> "Data science"; the unmatched family is "Not classified". */
 export function familyLabel(family: Maybe<string>): string {
   if (!family) return DASH;

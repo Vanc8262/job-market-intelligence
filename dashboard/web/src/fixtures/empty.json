@@ -33,7 +33,8 @@
     ],
     "overview.where_pay": [
       "The pay figure uses only postings that state pay, so it is not the market's median.",
-      "A posting with several locations or no stated workplace type may not be placed as the employer meant."
+      "A posting with several locations may not be placed as the employer meant.",
+      "Postings that do not state a workplace count as onsite, shown as Onsite or not stated."
     ],
     "skills.top": [
       "Skills are matched from a fixed vocabulary, so a skill outside it is not counted.",
@@ -52,7 +53,8 @@
     ],
     "locations_pay.salary": [
       "Only postings that state pay are counted; most do not, so this is not the market's median.",
-      "Figures use the midpoint of the stated range, not the pay anyone was offered."
+      "Figures use the midpoint of the stated range, not the pay anyone was offered.",
+      "In workplace shares, postings that do not state a workplace count as onsite."
     ],
     "pipeline.status": [
       "Green means the run and its checks passed, not that every posting was read correctly.",

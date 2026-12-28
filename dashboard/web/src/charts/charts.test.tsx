@@ -312,3 +312,13 @@ describe("values beside a chart", () => {
     expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["10.0%", "7"]);
   });
 });
+
+describe("skill names in the heat table", () => {
+  const rows = [{ skill: "machine learning", cells: [] }];
+
+  it("start with a capital in chart rows and in the values", () => {
+    render(<HeatTable skills={rows} families={["security"]} />);
+    expect(screen.getByRole("rowheader", { name: "Machine learning" })).toBeInTheDocument();
+    expect(heatValues(rows, ["security"]).rows[0]![0]).toBe("Machine learning · Security");
+  });
+});

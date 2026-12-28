@@ -1,4 +1,4 @@
-import { count, DASH, familyLabel, interval, intervalFigures, share, wholePercent } from "../format";
+import { count, DASH, familyLabel, interval, intervalFigures, share, skillLabel, wholePercent } from "../format";
 import type { Cell } from "../components/ShowValues";
 import type { SkillByFamily } from "../snapshot";
 import { NoRows } from "./chartParts";
@@ -38,7 +38,7 @@ export function heatValues(
       families.map((family): Cell[] => {
         const cell = cellOf(row, family);
         return [
-          `${row.skill} · ${familyLabel(family)}`,
+          `${skillLabel(row.skill)} · ${familyLabel(family)}`,
           share(cell?.interval.mean),
           interval(cell?.interval),
           cell?.skill_postings ?? null,
@@ -83,7 +83,7 @@ export function HeatTable({
           <tbody>
             {skills.map((row) => (
               <tr key={row.skill}>
-                <th scope="row">{row.skill}</th>
+                <th scope="row">{skillLabel(row.skill)}</th>
                 {families.map((family) => {
                   const estimate = cellOf(row, family)?.interval;
                   return estimate ? (

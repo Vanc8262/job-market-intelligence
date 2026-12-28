@@ -27,8 +27,19 @@ describe("skillSpreadTitle", () => {
       skill("machine learning", { data_science: 0.72, it_support: 0.05 }),
     ];
     expect(skillSpreadTitle(skills, families)).toBe(
-      "Machine learning ranges from 5% of IT support roles to 72% of data science roles",
+      "Machine learning ranges from 5% of IT support roles to 72% of data science roles among the families shown",
     );
+  });
+
+  it("passes over a skill named like the family where it peaks", () => {
+    const shown = ["data_science", "machine_learning"];
+    const own = skill("machine learning", { data_science: 0.1, machine_learning: 0.9 });
+    const sql = skill("SQL", { data_science: 0.5, machine_learning: 0.2 });
+    expect(skillSpreadTitle([own, sql], shown)).toMatch(/^SQL ranges from 20%/);
+    expect(skillSpreadTitle([own], shown)).toBe("Skill shares by role family");
+    // Named like a family where it does not peak: it still says something.
+    const elsewhere = skill("machine learning", { data_science: 0.9, machine_learning: 0.1 });
+    expect(skillSpreadTitle([elsewhere], shown)).toMatch(/^Machine learning ranges/);
   });
 
   it("gives a tie to the skill and the family listed first", () => {
@@ -43,7 +54,9 @@ describe("skillSpreadTitle", () => {
 
   it("handles one family and nothing at all", () => {
     const skills = [skill("SQL", { data_science: 0.5, it_support: 0.1 })];
-    expect(skillSpreadTitle(skills, ["data_science"])).toBe("SQL is in 50% of data science roles");
+    expect(skillSpreadTitle(skills, ["data_science"])).toBe(
+      "SQL is in 50% of data science roles, among the families shown",
+    );
     expect(skillSpreadTitle([], families)).toBe("Skill shares by role family");
     expect(skillSpreadTitle(skills, [])).toBe("Skill shares by role family");
   });
@@ -65,14 +78,15 @@ describe("largestFamilyTitle", () => {
 });
 
 describe("wherePayTitle", () => {
-  it("names the most common stated workplace, with ties and none", () => {
-    expect(wherePayTitle([group("onsite", 50), group("unknown", 60)], 0.2)).toBe(
-      "Onsite is the most common workplace, at 50%; 20% of postings state pay",
+  it("says what is marked remote or hybrid, never that onsite was stated", () => {
+    const rows = [group("Onsite or not stated", 67), group("remote", 19), group("hybrid", 14)];
+    expect(wherePayTitle(rows, 0.12)).toBe(
+      "33% of postings are marked remote or hybrid; 12% state pay",
     );
-    expect(wherePayTitle([group("onsite", 40), group("hybrid", 40)], 0.2)).toBe(
-      "Onsite and hybrid are the most common workplaces, at 40% each; 20% of postings state pay",
+    expect(wherePayTitle([group("Onsite or not stated", 100)], 0.2)).toBe(
+      "0% of postings are marked remote or hybrid; 20% state pay",
     );
-    expect(wherePayTitle([], null)).toBe("No workplace type is stated; — of postings state pay");
+    expect(wherePayTitle([], null)).toBe("No workplace type is listed; — state pay");
   });
 
   it("states the share without pay as the complement", () => {
