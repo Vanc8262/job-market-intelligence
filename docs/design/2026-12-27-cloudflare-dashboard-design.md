@@ -13,6 +13,8 @@ screen"):
   on the Zero Trust Free plan the Access login page only takes a name, logo, header, footer and
   colours; fully custom HTML login pages need Pay-as-you-go or Enterprise
   ([changelog 2026-10-27](https://developers.cloudflare.com/changelog/post/2026-10-27-access-custom-pages/)).
+- **Workers with static assets** for hosting (Van, 2026-12-28), with the Pages fallback only if
+  a section 6 rule cannot be met on Workers (checked in build plan Task 13).
 - **Home answers six questions**: (1) which skills are in demand, (2) how skill demand differs
   by role family, (3) which roles are hiring, (4) where the roles are and what they pay,
   (5) whether today's data is healthy, (6) where the project stands.
@@ -256,6 +258,5 @@ To be added to `docs/testing-and-verification.md` in the PRs that build them:
 
 ## 10. Open questions for Van
 
-1. Workers (recommended) or Pages (proven in SpaceX)?
-2. A custom domain, or the free `*.workers.dev` address?
-3. Anyone besides you who should get a login now?
+1. A custom domain, or the free `*.workers.dev` address?
+2. Anyone besides you who should get a login now?
