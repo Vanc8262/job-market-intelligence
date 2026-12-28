@@ -28,8 +28,8 @@ export function Seniority() {
     >
       <p className="note">
         Levels come from words in the job title, not from the duties: a title with “manager” can
-        count as Manager when the role manages no one, and an engineer or analyst title with no
-        other level word counts as Mid. {NO_LEVEL} is not a level: the title has no level word.
+        count as Manager when the role manages no one, and an engineer, analyst, developer or
+        scientist title with no other level word counts as Mid. {NO_LEVEL} is not a level: the title has no level word.
       </p>
       <RankBars rows={rows} highlight={NO_LEVEL} label="Seniority by share of market postings" />
     </Section>

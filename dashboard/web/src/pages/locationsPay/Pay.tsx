@@ -31,18 +31,10 @@ function Figures({ data }: { data: LocationsPay }) {
               <dt>Average</dt>
               <dd className="num">{money(usd.average)}</dd>
             </div>
-            <div>
-              <dt>Lowest stated minimum</dt>
-              <dd className="num">{money(usd.minimum)}</dd>
-            </div>
-            <div>
-              <dt>Highest stated maximum</dt>
-              <dd className="num">{money(usd.maximum)}</dd>
-            </div>
           </dl>
           <p className="note">
-            US dollars only, from {count(usd.postings)} postings. The lowest and highest are single
-            postings' amounts as read, not checked.
+            US dollars only, from {count(usd.postings)} postings. Amounts are as read from the
+            postings, not checked.
           </p>
         </>
       )}
@@ -54,16 +46,14 @@ function Figures({ data }: { data: LocationsPay }) {
           tabIndex={0}
         >
           <table className="values">
-            <caption>Other currencies, not converted</caption>
+            <caption>Other currencies, not converted or checked</caption>
             <thead>
               <tr>
-                {["Currency", "Postings", "Median", "Lowest minimum", "Highest maximum"].map(
-                  (name) => (
-                    <th key={name} scope="col">
-                      {name}
-                    </th>
-                  ),
-                )}
+                {["Currency", "Postings", "Median"].map((name) => (
+                  <th key={name} scope="col">
+                    {name}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -72,8 +62,6 @@ function Figures({ data }: { data: LocationsPay }) {
                   <th scope="row">{row.currency}</th>
                   <td>{count(row.postings)}</td>
                   <td>{money(row.median, row.currency)}</td>
-                  <td>{money(row.minimum, row.currency)}</td>
-                  <td>{money(row.maximum, row.currency)}</td>
                 </tr>
               ))}
             </tbody>

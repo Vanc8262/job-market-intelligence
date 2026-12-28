@@ -26,8 +26,8 @@ export function Workplace() {
       }
     >
       <p className="note">
-        Remote and hybrid are postings marked so by the source or in the location text. {ONSITE}: a
-        location with neither mark.
+        Remote and hybrid are postings marked so by the source or in the location text. {ONSITE}: marked
+        onsite, or a location with neither mark.
       </p>
       <StackedBar parts={parts} label="Workplace types" />
     </Section>

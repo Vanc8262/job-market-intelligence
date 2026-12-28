@@ -12,14 +12,28 @@ const KINDS = {
   city: { label: "Cities", question: "Which cities?", values: "City" },
 } as const;
 
-/** The listed names in order, then the postings with none, marked. */
+const DRAWN = 12;
+
+/** The names the chart warns about only when both are listed. */
+function splitNames(rows: CountShare[]): boolean {
+  return ["California", "CA"].every((name) => rows.some((row) => row.label === name));
+}
+
+/**
+ * The listed names, then the postings with none, marked. The chart draws the largest names;
+ * "Show values" has every listed one.
+ */
 function PlaceList({ kind, rows }: { kind: "region" | "city"; rows: CountShare[] }) {
   const { label, values } = KINDS[kind];
   const missing = missingPlace(kind);
-  const listed = [
-    ...rows.filter((row) => row.label !== "Unknown"),
-    ...rows.filter((row) => row.label === "Unknown").map((row) => ({ ...row, label: missing })),
-  ];
+  const named = rows
+    .filter((row) => row.label !== "Unknown")
+    .sort((a, b) => b.postings - a.postings);
+  const none = rows
+    .filter((row) => row.label === "Unknown")
+    .map((row) => ({ ...row, label: missing }));
+  const listed = [...named, ...none];
+  const drawn = [...named.slice(0, DRAWN), ...none];
   return (
     <Section
       label={label}
@@ -27,10 +41,15 @@ function PlaceList({ kind, rows }: { kind: "region" | "city"; rows: CountShare[]
       actions={<ShowValues {...rankValues(listed, `Market postings by ${kind}`, values)} />}
     >
       <p className="note">
-        The {count(rows.length)} largest groups by postings. Names are as read from each posting, so
-        one place can appear under more than one name.
+        {named.length > DRAWN
+          ? `The chart draws the ${DRAWN} largest of the ${count(named.length)} names listed; ` +
+            "Show values has them all. "
+          : `${count(named.length)} names listed, by postings. `}
+        Names are as read from each posting, so one place can appear under more than one name and a
+        row can understate its place.
+        {splitNames(rows) && " California and CA are counted apart."}
       </p>
-      <RankBars rows={listed} highlight={missing} label={`${label} by share of market postings`} />
+      <RankBars rows={drawn} highlight={missing} label={`${label} by share of market postings`} />
     </Section>
   );
 }

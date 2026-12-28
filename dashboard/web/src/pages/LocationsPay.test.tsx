@@ -12,7 +12,7 @@ const withData = (part: Partial<typeof data>, issues: string[] = []): Snapshot =
   issues,
   locations_pay: { ...data, ...part },
 });
-const ISSUE = "Pay by employer is not shown: Gold mixes currencies per employer.";
+const ISSUE = "Pay by employer is not shown: the stored figures mix currencies.";
 const list = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem");
 
 describe("Locations & pay with the full fixture", () => {
@@ -45,10 +45,46 @@ describe("Locations & pay with the full fixture", () => {
 
   it("lists other currencies apart and unconverted", () => {
     renderWithSnapshot(<LocationsPay />);
-    const other = screen.getByRole("table", { name: "Other currencies, not converted" });
+    const other = screen.getByRole("table", { name: "Other currencies, not converted or checked" });
     expect(within(other).getAllByRole("row")[1]).toHaveTextContent(
-      "CAD20CAD 130,000CAD 90,000CAD 190,000",
+      "CAD20CAD 130,000",
     );
+    expect(document.body).not.toHaveTextContent(/62,000|340,000.*Average|Lowest stated/);
+    expect(screen.getByText(/^US dollars only/)).toHaveTextContent("not checked");
+  });
+
+  it("draws the twelve largest names and keeps every one in the values", async () => {
+    const regions = [
+      ...Array.from({ length: 14 }, (_, i) => ({
+        label: `Region ${i + 1}`,
+        postings: 100 - i,
+        share: (100 - i) / 1000,
+      })),
+      { label: "Unknown", postings: 5, share: 0.005 },
+    ];
+    renderWithSnapshot(<LocationsPay />, { snapshot: withData({ regions }) });
+    const rows = list("Regions by share of market postings");
+    expect(rows).toHaveLength(13);
+    expect(rows.at(-1)).toHaveTextContent("No region recorded");
+    expect(screen.queryByText(/counted apart/)).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show values: Market postings by region" }),
+    );
+    const table = screen.getByRole("table", { name: "Market postings by region" });
+    expect(within(table).getAllByRole("row")).toHaveLength(16);
+  });
+
+  it("says California and CA are counted apart only when both are listed", () => {
+    const row = { label: "California", postings: 10, share: 0.01 };
+    const { unmount } = renderWithSnapshot(<LocationsPay />, {
+      snapshot: withData({ regions: [row] }),
+    });
+    expect(screen.queryByText(/California and CA/)).not.toBeInTheDocument();
+    unmount();
+    renderWithSnapshot(<LocationsPay />, {
+      snapshot: withData({ regions: [row, { ...row, label: "CA" }] }),
+    });
+    expect(screen.getByText(/California and CA are counted apart/)).toBeInTheDocument();
   });
 
   it("marks postings with no place and puts them last", () => {
