@@ -28,6 +28,13 @@ export function share(value: Maybe<number>): string {
   return isNumber(value) ? `${digits(value * 100, 1)}%` : DASH;
 }
 
+/** A share with a second decimal where one would round a partial share to 0.0% or 100.0%. */
+export function fineShare(value: Maybe<number>): string {
+  if (!isNumber(value)) return DASH;
+  const edge = (value > 0 && value < 0.001) || (value > 0.999 && value < 1);
+  return edge ? `${digits(value * 100, 2)}%` : share(value);
+}
+
 export function wholePercent(value: Maybe<number>): string {
   return isNumber(value) ? `${digits(value * 100, 0)}%` : DASH;
 }

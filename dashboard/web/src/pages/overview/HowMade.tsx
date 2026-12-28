@@ -7,6 +7,7 @@ import { count, DASH, dateTime } from "../../format";
 import type { Pipeline } from "../../snapshot";
 import { useSnapshot } from "../../snapshotContext";
 import { headerStatus } from "../../status";
+import "../facts.css";
 
 const NBSP = "\u00a0";
 const STATES = ["ok", "stale", "suspicious", "dead_candidate", "dead"];

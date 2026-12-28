@@ -52,6 +52,7 @@ describe("routes", () => {
       "/roles": "is the largest named family",
       "/employers": "has the most postings",
       "/locations-pay": "marked remote or hybrid",
+      "/pipeline": "Needs attention",
     };
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       findings[route.path] ?? route.question,
