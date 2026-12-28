@@ -1,0 +1,36 @@
+/* Ranked list */
+.rank-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.rank-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rank-track,
+.rank-bar {
+  display: block;
+  height: 6px;
+}
+
+.rank-track {
+  margin-top: 4px;
+}
+
+.rank-bar {
+  background: var(--ink);
+}
+
+.rank-row--marked,
+.rank-row--marked .chart-interval {
+  color: var(--wait-text);
+}
+
+.rank-row--marked .rank-bar {
+  background: repeating-linear-gradient(90deg, var(--wait-mark) 0 4px, transparent 4px 7px);
+}

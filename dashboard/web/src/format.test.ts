@@ -30,6 +30,16 @@ describe("formatters", () => {
     expect(format.date("2026-12-27T02:00:00Z")).toBe("Dec 26, 2026");
   });
 
+  it("give run lengths and short days", () => {
+    expect(format.duration("2026-12-27T10:17:00Z", "2026-12-27T11:20:00Z")).toBe("63 min");
+    expect(format.duration("2026-12-27T11:20:00Z", "2026-12-27T10:17:00Z")).toBe("—");
+    expect(format.duration(null, "2026-12-27T10:17:00Z")).toBe("—");
+    expect(format.shortDate("2026-12-27T02:00:00Z")).toBe("Dec 26");
+    expect(format.shortDate(null)).toBeNull();
+    expect(format.intervalFigures({ low: 0.208, high: 0.216 })).toBe("20.8–21.6");
+    expect(format.intervalFigures(null)).toBe("—");
+  });
+
   it("count the hours since a moment", () => {
     const now = new Date("2026-12-28T13:30:00Z");
     expect(format.ageHours("2026-12-27T11:30:00Z", now)).toBe(26);

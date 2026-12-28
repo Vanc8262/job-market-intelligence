@@ -32,10 +32,16 @@ export function wholePercent(value: Maybe<number>): string {
   return isNumber(value) ? `${digits(value * 100, 0)}%` : DASH;
 }
 
+/** The bounds of a credible interval of shares, without the unit: "20.8–21.6". */
+export function intervalFigures(value: Maybe<{ low: number; high: number }>): string {
+  if (!value || !isNumber(value.low) || !isNumber(value.high)) return DASH;
+  return `${digits(value.low * 100, 1)}–${digits(value.high * 100, 1)}`;
+}
+
 /** A credible interval of shares: "20.8–21.6%". */
 export function interval(value: Maybe<{ low: number; high: number }>): string {
-  if (!value || !isNumber(value.low) || !isNumber(value.high)) return DASH;
-  return `${digits(value.low * 100, 1)}–${digits(value.high * 100, 1)}%`;
+  const figures = intervalFigures(value);
+  return figures === DASH ? DASH : `${figures}%`;
 }
 
 function withCurrency(value: number, text: string, currency: string): string {
@@ -94,6 +100,28 @@ export function date(value: Maybe<string>): string {
     day: "numeric",
     year: "numeric",
   });
+}
+
+/** "Dec 27": the New York day of a moment, or null when unknown. */
+export function shortDate(value: Maybe<string>): string | null {
+  const parsed = parse(value);
+  return parsed
+    ? parsed.toLocaleDateString("en-US", { timeZone: TIME_ZONE, month: "short", day: "numeric" })
+    : null;
+}
+
+/** Minutes from one moment to a later one, or null when either is unknown or they disagree. */
+export function minutesBetween(start: Maybe<string>, end: Maybe<string>): number | null {
+  const from = parse(start);
+  const to = parse(end);
+  if (!from || !to || to < from) return null;
+  return (to.getTime() - from.getTime()) / 60_000;
+}
+
+/** "63 min". */
+export function duration(start: Maybe<string>, end: Maybe<string>): string {
+  const minutes = minutesBetween(start, end);
+  return minutes === null ? DASH : `${digits(Math.round(minutes))} min`;
 }
 
 /** Hours from a moment until `now`, or null when the moment is unknown. */
