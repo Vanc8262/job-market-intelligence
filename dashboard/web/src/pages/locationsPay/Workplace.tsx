@@ -1,4 +1,5 @@
 import { StackedBar, stackedValues } from "../../charts/StackedBar";
+import { Limits } from "../../components/Limits";
 import { NotAvailable } from "../../components/NotAvailable";
 import { Section } from "../../components/Section";
 import { ShowValues } from "../../components/ShowValues";
@@ -22,7 +23,10 @@ export function Workplace() {
       label={LABEL}
       title={workplaceTitle(data.workplace)}
       actions={
-        <ShowValues {...stackedValues(parts, "Market postings by workplace", "Workplace")} />
+        <>
+          <ShowValues {...stackedValues(parts, "Market postings by workplace", "Workplace")} />
+          <Limits place="locations_pay.places" about="workplace" />
+        </>
       }
     >
       <p className="note">

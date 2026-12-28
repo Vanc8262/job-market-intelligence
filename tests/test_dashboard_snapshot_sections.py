@@ -118,7 +118,7 @@ def test_employers_and_locations_mapping(tmp_path: Path, config: Config) -> None
     )
     pay = sections.build_locations_pay(gold, config, NOW)
     assert [row.label for row in pay.workplace] == ["Onsite or not stated", "remote", "hybrid"]
-    for place in ("overview.where_pay", "locations_pay.salary"):
+    for place in ("overview.where_pay", "locations_pay.places"):
         assert any("count as onsite" in note for note in config.dashboard.limits[place])
     assert (pay.postings_with_salary, pay.postings_without_salary) == (124, 876)
     assert pay.currencies[0].median == 180000.0

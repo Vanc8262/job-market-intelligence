@@ -92,7 +92,7 @@ describe("Overview with the full fixture", () => {
       ["Quality checks", "2 of 2 passed"],
       ["New · removed postings", "42 new · 23 removed"],
       ["Board health", "4\u00a0ok\u00a0· 2\u00a0stale"],
-      ["Next run", "Dec 28, 5:17 AM ET"],
+      ["Next scheduled collection, when built", "Dec 28, 5:17 AM ET"],
     ]);
   });
 

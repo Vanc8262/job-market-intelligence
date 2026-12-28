@@ -45,13 +45,18 @@ limits:
     - "Overlapping intervals mean the data does not show a clear difference between families."
   roles.families:
     - "Not classified is titles that match no family rule yet; Part E labels will measure family accuracy."
+  roles.seniority:
+    - "Levels come from words in the job title; an engineer, analyst, developer or scientist title with no other level word counts as Mid."
+    - "A title with “manager”, such as product manager, can count as Manager when the role manages no one."
   employers.list:
     - "Only employers whose boards JMIP collects appear, so this does not rank who hires most."
     - "More open postings can mean a larger board or slower hiring, not more hiring."
+  locations_pay.places:
+    - "In workplace shares, postings that do not state a workplace count as onsite."
+    - "Region and city names are as read from each posting, so one place can be split across names and a row can understate it."
   locations_pay.salary:
     - "Only postings that state pay are counted; most do not, so this is not the market's median."
     - "Figures use the midpoint of the stated range, not the pay anyone was offered."
-    - "In workplace shares, postings that do not state a workplace count as onsite."
   pipeline.status:
     - "Green means the run and its checks passed, not that every posting was read correctly."
     - "A board can answer successfully and still be missing postings."

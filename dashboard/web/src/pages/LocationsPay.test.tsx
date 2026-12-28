@@ -37,7 +37,9 @@ describe("Locations & pay with the full fixture", () => {
         name: "The median of 180 postings that state USD pay is $165,000 a year",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "i Limits: pay" })).toBeInTheDocument();
+    for (const about of ["workplace", "regions and cities", "pay"]) {
+      expect(screen.getByRole("button", { name: `i Limits: ${about}` })).toBeInTheDocument();
+    }
     expect(screen.getAllByRole("button", { name: /^Show values: / })).toHaveLength(3);
     expect(document.body).not.toHaveTextContent(/stated onsite/i);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -51,6 +53,28 @@ describe("Locations & pay with the full fixture", () => {
     );
     expect(document.body).not.toHaveTextContent(/62,000|340,000.*Average|Lowest stated/);
     expect(screen.getByText(/^US dollars only/)).toHaveTextContent("not checked");
+  });
+
+  it("puts the workplace default and split names behind their limits", async () => {
+    renderWithSnapshot(<LocationsPay />);
+    await userEvent.click(screen.getByRole("button", { name: "i Limits: workplace" }));
+    expect(screen.getByText(/do not state a workplace count as onsite/)).toBeVisible();
+    expect(screen.getByText(/one place can be split across names/)).toBeVisible();
+  });
+
+  it("says amounts are treated as yearly", () => {
+    renderWithSnapshot(<LocationsPay />);
+    expect(screen.getByText(/treated as yearly; some may be hourly or misread/)).toBeVisible();
+  });
+
+  it("gives no median for a currency with one posting", () => {
+    const one = { ...data.currencies[0]!, currency: "CHF", postings: 1, median: 123456 };
+    renderWithSnapshot(<LocationsPay />, {
+      snapshot: withData({ currencies: [...data.currencies, one] }),
+    });
+    const other = screen.getByRole("table", { name: "Other currencies, not converted or checked" });
+    expect(within(other).getAllByRole("row")[2]).toHaveTextContent("CHF1— one posting");
+    expect(document.body).not.toHaveTextContent("123,456");
   });
 
   it("draws the twelve largest names and keeps every one in the values", async () => {

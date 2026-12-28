@@ -7,6 +7,7 @@ import { count, DASH, dateTime } from "../../format";
 import type { Pipeline } from "../../snapshot";
 import { useSnapshot } from "../../snapshotContext";
 import { headerStatus } from "../../status";
+import { useNow } from "../../useNow";
 import { fromEarlierRun } from "../pipeline/sentences";
 import "../facts.css";
 
@@ -45,14 +46,15 @@ export function runRows(run: Pipeline): [string, string][] {
         : `${count(discovered)} new · ${count(removed)} removed`,
     ],
     ["Board health", health.length > 0 ? health.join(`${NBSP}· `) : DASH],
-    ["Next run", dateTime(run.next_run_at)],
+    ["Next scheduled collection, when built", dateTime(run.next_run_at)],
   ];
 }
 
 /** The status in words with every reason (the header shows only the words), then the run. */
-export function HowMade({ now = new Date() }: { now?: Date }) {
+export function HowMade({ now }: { now?: Date }) {
+  const clock = useNow();
   const snapshot = useSnapshot();
-  const status = headerStatus(snapshot, now);
+  const status = headerStatus(snapshot, now ?? clock);
   const run = snapshot.pipeline;
   return (
     <Section

@@ -10,15 +10,15 @@ const DRAWN: Record<
 > = {
   "/": { charts: 3, tables: 2, panels: 8 },
   "/skills": { charts: 3, tables: 2, panels: 6 },
-  "/roles": { charts: 2, tables: 1, panels: 3 },
+  "/roles": { charts: 2, tables: 1, panels: 4 },
   "/employers": { charts: 0, tables: 1, panels: 1 },
-  "/locations-pay": { charts: 3, tables: 2, panels: 4 },
+  "/locations-pay": { charts: 3, tables: 2, panels: 6 },
   "/pipeline": { charts: 1, tables: 5, panels: 2 },
   "/project": { charts: 0, tables: 0, panels: 0 },
 };
 
 /** The things a chart is made of, each of which must take up room. */
-const MARKS = ".chart-bar, .chart-dot, .rank-bar, .stack-part, .run-bar, td[class^='heat-']";
+const MARKS = ".chart-dot, .rank-bar, .stack-part, .run-bar, td[class^='heat-']";
 
 /** The charts and tables that are empty: a chart without a drawn mark, a table without a row. */
 function emptyRegions(page: Page) {

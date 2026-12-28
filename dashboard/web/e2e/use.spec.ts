@@ -82,6 +82,38 @@ test("a missing snapshot is explained, not a blank page", async ({ page, watch }
   expect(watch.outside).toEqual([]);
 });
 
+for (const { link, path, label } of [
+  { link: "Skills in detail →", path: "skills", label: "Skills" },
+  { link: "Pipeline details →", path: "pipeline", label: "Pipeline" },
+]) {
+  test(`"${link}" opens ${label} at the top, named and focused`, async ({ page, watch }) => {
+    await open(page, "/");
+    await expect(page).toHaveTitle("Overview · JMIP Market Report");
+    await page.getByRole("link", { name: link }).click();
+    await expect(page).toHaveURL(new RegExp(`#/${path}$`));
+    await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
+    await expect(page).toHaveTitle(`${label} · JMIP Market Report`);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.getByRole("main")).toBeFocused();
+    await expect(page.getByRole("main")).toHaveCSS("outline-style", "none");
+    await expectClean(page, watch);
+  });
+}
+
+test("choosing another skill neither scrolls nor moves the focus", async ({ page, watch }) => {
+  await open(page, "/skills");
+  const choice = page.getByRole("combobox", { name: "Skill" });
+  await choice.scrollIntoViewIfNeeded();
+  await choice.focus();
+  const before = await page.evaluate(() => window.scrollY);
+  expect(before).toBeGreaterThan(0);
+  await choice.selectOption("SQL");
+  await expect(page).toHaveURL(/#\/skills\?skill=SQL$/);
+  await expect(choice).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await expectClean(page, watch);
+});
+
 test("the build holds no snapshot", async () => {
   const dist = fileURLToPath(new URL("../dist", import.meta.url));
   const files = (await readdir(dist, { recursive: true, withFileTypes: true }))
@@ -89,8 +121,12 @@ test("the build holds no snapshot", async () => {
     .map((entry) => join(entry.parentPath, entry.name));
   expect(files.length).toBeGreaterThan(0);
   expect(files.filter((file) => file.endsWith(".json"))).toEqual([]);
-  // A fixture bundled into a script would carry its invented employer names.
+  // A source map would publish the source, test names and all.
+  expect(files.filter((file) => file.endsWith(".map"))).toEqual([]);
   for (const file of files) {
-    expect(await readFile(file, "utf8"), file).not.toContain("Example Robotics");
+    const text = await readFile(file, "utf8");
+    // A fixture bundled into a script would carry its invented employer names.
+    expect(text, file).not.toContain("Example Robotics");
+    expect(text, file).not.toContain("sourceMappingURL");
   }
 });

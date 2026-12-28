@@ -1,4 +1,5 @@
 import { RankBars, rankValues } from "../../charts/RankBars";
+import { Limits } from "../../components/Limits";
 import { NotAvailable } from "../../components/NotAvailable";
 import { Section } from "../../components/Section";
 import { ShowValues } from "../../components/ShowValues";
@@ -38,15 +39,19 @@ function PlaceList({ kind, rows }: { kind: "region" | "city"; rows: CountShare[]
     <Section
       label={label}
       title={placeTitle(rows, kind)}
-      actions={<ShowValues {...rankValues(listed, `Market postings by ${kind}`, values)} />}
+      actions={
+        <>
+          <ShowValues {...rankValues(listed, `Market postings by ${kind}`, values)} />
+          {kind === "region" && <Limits place="locations_pay.places" about="regions and cities" />}
+        </>
+      }
     >
       <p className="note">
         {named.length > DRAWN
           ? `The chart draws the ${DRAWN} largest of the ${count(named.length)} names listed; ` +
             "Show values has them all. "
           : `${count(named.length)} names listed, by postings. `}
-        Names are as read from each posting, so one place can appear under more than one name and a
-        row can understate its place.
+        Names are as read from each posting.
         {splitNames(rows) && " California and CA are counted apart."}
       </p>
       <RankBars rows={drawn} highlight={missing} label={`${label} by share of market postings`} />

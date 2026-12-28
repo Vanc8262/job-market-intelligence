@@ -7,6 +7,7 @@ import { count, DASH, dateTime, duration } from "../../format";
 import type { BuildInfo, Pipeline } from "../../snapshot";
 import { useSnapshot } from "../../snapshotContext";
 import { headerStatus } from "../../status";
+import { useNow } from "../../useNow";
 import "../facts.css";
 
 /** The snapshot's own build, not the collection run; only a web address becomes a link. */
@@ -43,9 +44,10 @@ function runRows(run: Pipeline): [string, ReactNode][] {
 }
 
 /** The status in words with every reason, then when the run happened and what built this. */
-export function LatestRun({ now = new Date() }: { now?: Date }) {
+export function LatestRun({ now }: { now?: Date }) {
+  const clock = useNow();
   const snapshot = useSnapshot();
-  const status = headerStatus(snapshot, now);
+  const status = headerStatus(snapshot, now ?? clock);
   const run = snapshot.pipeline;
   return (
     <Section

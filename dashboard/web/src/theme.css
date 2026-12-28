@@ -83,6 +83,11 @@ a:hover {
   outline-offset: 2px;
 }
 
+/* The content takes focus on a page change only; an outline around all of it would mislead. */
+main:focus {
+  outline: none;
+}
+
 .num {
   font-family: var(--mono);
 }

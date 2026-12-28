@@ -1,7 +1,7 @@
 import { Limits } from "../../components/Limits";
 import { NotAvailable } from "../../components/NotAvailable";
 import { Section } from "../../components/Section";
-import { count, money, share } from "../../format";
+import { count, DASH, money, share } from "../../format";
 import type { LocationsPay } from "../../snapshot";
 import { useSnapshot } from "../../snapshotContext";
 import { payTitle } from "./sentences";
@@ -17,8 +17,8 @@ function Figures({ data }: { data: LocationsPay }) {
       <p className="note">
         {share(data.pay_disclosed_share)} of market postings state pay (
         {count(data.postings_with_salary)}); {count(data.postings_without_salary)} state none. A
-        posting's figure is the middle of its stated range, or the one amount it gives, as a yearly
-        amount.
+        posting's figure is the middle of its stated range, or the one amount it gives, treated as
+        yearly; some may be hourly or misread.
       </p>
       {usd && (
         <>
@@ -61,7 +61,10 @@ function Figures({ data }: { data: LocationsPay }) {
                 <tr key={row.currency}>
                   <th scope="row">{row.currency}</th>
                   <td>{count(row.postings)}</td>
-                  <td>{money(row.median, row.currency)}</td>
+                  {/* One amount is not a median. */}
+                  <td>
+                    {row.postings === 1 ? `${DASH} one posting` : money(row.median, row.currency)}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -1,4 +1,5 @@
 import { RankBars, rankValues } from "../../charts/RankBars";
+import { Limits } from "../../components/Limits";
 import { NotAvailable } from "../../components/NotAvailable";
 import { Section } from "../../components/Section";
 import { ShowValues } from "../../components/ShowValues";
@@ -24,12 +25,16 @@ export function Seniority() {
     <Section
       label={LABEL}
       title={seniorityTitle(roles.seniority)}
-      actions={<ShowValues {...rankValues(rows, "Postings by seniority", "Level")} />}
+      actions={
+        <>
+          <ShowValues {...rankValues(rows, "Postings by seniority", "Level")} />
+          <Limits place="roles.seniority" about="seniority" />
+        </>
+      }
     >
       <p className="note">
-        Levels come from words in the job title, not from the duties: a title with “manager” can
-        count as Manager when the role manages no one, and an engineer, analyst, developer or
-        scientist title with no other level word counts as Mid. {NO_LEVEL} is not a level: the title has no level word.
+        Levels come from words in the job title, not from the duties. {NO_LEVEL} is not a level:
+        the title has no level word.
       </p>
       <RankBars rows={rows} highlight={NO_LEVEL} label="Seniority by share of market postings" />
     </Section>
