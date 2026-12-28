@@ -1,0 +1,84 @@
+# Settings of the Cloudflare dashboard's snapshot.json
+# (docs/design/2026-12-27-cloudflare-dashboard-design.md, sections 3 and 4).
+# Changing `limits` changes the committed web fixtures: regenerate them with
+# dashboard.snapshot.fixtures.write_generated_files.
+version: 1
+stale_after_hours: 26          # one daily cycle plus two hours (design section 3)
+collection_time_utc: "10:17"   # collect.yml start, for next_run_at
+# Longest each list in the snapshot may be.
+top_n:
+  skills: 40
+  by_family_skills: 10
+  titles: 40
+  employers: 60
+  regions: 30
+  cities: 30
+  employer_pay: 40
+# The export fails rather than publish a bigger snapshot.json (design section 4).
+max_snapshot_bytes: 1000000
+# Role families shown as heat table columns, in this order.
+heat_families: [data_science, data_engineering, data_analytics, machine_learning,
+  software_engineering, infrastructure, security]
+# A family needs this many postings to be named in the Home lead sentence.
+lead_min_family_postings: 100
+# The "i Limits" notes: what each figure does not tell the reader. The keys must be
+# exactly LIMIT_PLACES in dashboard/snapshot/models.py.
+limits:
+  overview.lead:
+    - "This describes postings open on the boards JMIP collects, not the whole US job market."
+    - "It is one day's picture and says nothing about whether demand is rising or falling."
+  overview.skills_by_family:
+    - "A share counts postings that mention a skill; it does not say the skill is required."
+    - "Families with few postings have wider intervals and are pulled toward the overall share."
+  overview.roles:
+    - "Families come from title rules; titles that match no rule yet are Not classified."
+    - "Open postings are not hires or openings: one posting may fill several seats or none."
+  overview.where_pay:
+    - "The pay figure uses only postings that state pay, so it is not the market's median."
+    - "A posting with several locations or no stated workplace type may not be placed as the employer meant."
+  skills.top:
+    - "Skills are matched from a fixed vocabulary, so a skill outside it is not counted."
+    - "The interval covers sampling uncertainty only, not extraction mistakes or which boards are collected."
+  skills.by_family:
+    - "A posting's family comes from its title, and family accuracy has not been measured yet."
+    - "Overlapping intervals mean the data does not show a clear difference between families."
+  roles.families:
+    - "Not classified is titles that match no family rule yet; Part E labels will measure family accuracy."
+  employers.list:
+    - "Only employers whose boards JMIP collects appear, so this does not rank who hires most."
+    - "More open postings can mean a larger board or slower hiring, not more hiring."
+  locations_pay.salary:
+    - "Only postings that state pay are counted; most do not, so this is not the market's median."
+    - "Figures use the midpoint of the stated range, not the pay anyone was offered."
+  pipeline.status:
+    - "Green means the run and its checks passed, not that every posting was read correctly."
+    - "A board can answer successfully and still be missing postings."
+# Posting labels the first family accuracy estimate needs (Project page).
+labels_target: 500
+# Hand-kept status of phases and parts (Project page).
+project_status:
+  - name: "Census collection, 190+ boards"
+    status: done
+    progress: 1.0
+    note: null
+    date: null
+  - name: "B0–B1 skill shares with intervals"
+    status: done
+    progress: 1.0
+    note: null
+    date: null
+  - name: "Part E posting labels"
+    status: waiting
+    progress: null
+    note: "First family estimate needs about 500 labels"
+    date: null
+  - name: "Part F weekly skill shares"
+    status: not_started
+    progress: null
+    note: null
+    date: null
+  - name: "B2 salary, B4, B5 trends"
+    status: not_started
+    progress: null
+    note: "No rising or falling verdict before B5"
+    date: null

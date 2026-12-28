@@ -1,0 +1,1339 @@
+{
+  "$defs": {
+    "BoardWatch": {
+      "additionalProperties": false,
+      "description": "A board that is not collecting normally.",
+      "properties": {
+        "state": {
+          "enum": [
+            "stale",
+            "suspicious",
+            "dead_candidate",
+            "dead"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target",
+        "state"
+      ],
+      "title": "BoardWatch",
+      "type": "object"
+    },
+    "BuildInfo": {
+      "additionalProperties": false,
+      "description": "The run and commits that produced a snapshot.",
+      "properties": {
+        "data_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Data Commit"
+        },
+        "jmip_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Jmip Commit"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "run_url": {
+          "title": "Run Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "run_url",
+        "jmip_commit",
+        "data_commit"
+      ],
+      "title": "BuildInfo",
+      "type": "object"
+    },
+    "CountShare": {
+      "additionalProperties": false,
+      "description": "One labelled group of postings.",
+      "properties": {
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "postings": {
+          "minimum": 0,
+          "title": "Postings",
+          "type": "integer"
+        },
+        "share": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Share",
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "postings",
+        "share"
+      ],
+      "title": "CountShare",
+      "type": "object"
+    },
+    "CurrencyPay": {
+      "additionalProperties": false,
+      "description": "Stated pay in one currency; currencies are never converted.",
+      "properties": {
+        "average": {
+          "title": "Average",
+          "type": "number"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "maximum": {
+          "title": "Maximum",
+          "type": "number"
+        },
+        "median": {
+          "title": "Median",
+          "type": "number"
+        },
+        "minimum": {
+          "title": "Minimum",
+          "type": "number"
+        },
+        "postings": {
+          "minimum": 0,
+          "title": "Postings",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "currency",
+        "postings",
+        "median",
+        "average",
+        "minimum",
+        "maximum"
+      ],
+      "title": "CurrencyPay",
+      "type": "object"
+    },
+    "EmployerPay": {
+      "additionalProperties": false,
+      "description": "Stated USD pay of one employer.",
+      "properties": {
+        "currency": {
+          "const": "USD",
+          "title": "Currency",
+          "type": "string"
+        },
+        "employer": {
+          "title": "Employer",
+          "type": "string"
+        },
+        "maximum": {
+          "title": "Maximum",
+          "type": "number"
+        },
+        "median": {
+          "title": "Median",
+          "type": "number"
+        },
+        "minimum": {
+          "title": "Minimum",
+          "type": "number"
+        },
+        "postings": {
+          "minimum": 0,
+          "title": "Postings",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "employer",
+        "currency",
+        "postings",
+        "median",
+        "minimum",
+        "maximum"
+      ],
+      "title": "EmployerPay",
+      "type": "object"
+    },
+    "EmployerRow": {
+      "additionalProperties": false,
+      "description": "One market employer.",
+      "properties": {
+        "employer": {
+          "title": "Employer",
+          "type": "string"
+        },
+        "postings": {
+          "minimum": 0,
+          "title": "Postings",
+          "type": "integer"
+        },
+        "remote": {
+          "minimum": 0,
+          "title": "Remote",
+          "type": "integer"
+        },
+        "salary_listed": {
+          "minimum": 0,
+          "title": "Salary Listed",
+          "type": "integer"
+        },
+        "share": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Share",
+          "type": "number"
+        }
+      },
+      "required": [
+        "employer",
+        "postings",
+        "share",
+        "remote",
+        "salary_listed"
+      ],
+      "title": "EmployerRow",
+      "type": "object"
+    },
+    "Employers": {
+      "additionalProperties": false,
+      "description": "Who is hiring.",
+      "properties": {
+        "distinct_employers": {
+          "minimum": 0,
+          "title": "Distinct Employers",
+          "type": "integer"
+        },
+        "employers": {
+          "items": {
+            "$ref": "#/$defs/EmployerRow"
+          },
+          "title": "Employers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "distinct_employers",
+        "employers"
+      ],
+      "title": "Employers",
+      "type": "object"
+    },
+    "FamilyCell": {
+      "additionalProperties": false,
+      "description": "One skill within one role family.",
+      "properties": {
+        "family": {
+          "title": "Family",
+          "type": "string"
+        },
+        "family_postings": {
+          "minimum": 0,
+          "title": "Family Postings",
+          "type": "integer"
+        },
+        "interval": {
+          "$ref": "#/$defs/Interval"
+        },
+        "skill_postings": {
+          "minimum": 0,
+          "title": "Skill Postings",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "family",
+        "family_postings",
+        "skill_postings",
+        "interval"
+      ],
+      "title": "FamilyCell",
+      "type": "object"
+    },
+    "Interval": {
+      "additionalProperties": false,
+      "description": "A posterior mean share and its credible interval.",
+      "properties": {
+        "high": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "High",
+          "type": "number"
+        },
+        "low": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Low",
+          "type": "number"
+        },
+        "mean": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Mean",
+          "type": "number"
+        }
+      },
+      "required": [
+        "mean",
+        "low",
+        "high"
+      ],
+      "title": "Interval",
+      "type": "object"
+    },
+    "LocationsPay": {
+      "additionalProperties": false,
+      "description": "Where the roles are and what they pay.",
+      "properties": {
+        "cities": {
+          "items": {
+            "$ref": "#/$defs/CountShare"
+          },
+          "title": "Cities",
+          "type": "array"
+        },
+        "currencies": {
+          "items": {
+            "$ref": "#/$defs/CurrencyPay"
+          },
+          "title": "Currencies",
+          "type": "array"
+        },
+        "employer_pay": {
+          "items": {
+            "$ref": "#/$defs/EmployerPay"
+          },
+          "title": "Employer Pay",
+          "type": "array"
+        },
+        "pay_disclosed_share": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Pay Disclosed Share",
+          "type": "number"
+        },
+        "postings_with_salary": {
+          "minimum": 0,
+          "title": "Postings With Salary",
+          "type": "integer"
+        },
+        "postings_without_salary": {
+          "minimum": 0,
+          "title": "Postings Without Salary",
+          "type": "integer"
+        },
+        "regions": {
+          "items": {
+            "$ref": "#/$defs/CountShare"
+          },
+          "title": "Regions",
+          "type": "array"
+        },
+        "workplace": {
+          "items": {
+            "$ref": "#/$defs/CountShare"
+          },
+          "title": "Workplace",
+          "type": "array"
+        }
+      },
+      "required": [
+        "workplace",
+        "regions",
+        "cities",
+        "postings_with_salary",
+        "postings_without_salary",
+        "pay_disclosed_share",
+        "currencies",
+        "employer_pay"
+      ],
+      "title": "LocationsPay",
+      "type": "object"
+    },
+    "Overview": {
+      "additionalProperties": false,
+      "description": "Home figures.",
+      "properties": {
+        "distinct_skills": {
+          "minimum": 0,
+          "title": "Distinct Skills",
+          "type": "integer"
+        },
+        "employers": {
+          "minimum": 0,
+          "title": "Employers",
+          "type": "integer"
+        },
+        "lead": {
+          "title": "Lead",
+          "type": "string"
+        },
+        "market_postings": {
+          "minimum": 0,
+          "title": "Market Postings",
+          "type": "integer"
+        },
+        "pay_disclosed_share": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Pay Disclosed Share",
+          "type": "number"
+        },
+        "remote_or_hybrid_share": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Remote Or Hybrid Share",
+          "type": "number"
+        },
+        "usd_median_midpoint": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Usd Median Midpoint"
+        },
+        "usd_postings": {
+          "minimum": 0,
+          "title": "Usd Postings",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "lead",
+        "market_postings",
+        "employers",
+        "distinct_skills",
+        "remote_or_hybrid_share",
+        "usd_median_midpoint",
+        "usd_postings",
+        "pay_disclosed_share"
+      ],
+      "title": "Overview",
+      "type": "object"
+    },
+    "Pipeline": {
+      "additionalProperties": false,
+      "description": "Whether today's data is healthy.",
+      "properties": {
+        "board_counts": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "Board Counts",
+          "type": "object"
+        },
+        "boards_to_watch": {
+          "items": {
+            "$ref": "#/$defs/BoardWatch"
+          },
+          "title": "Boards To Watch",
+          "type": "array"
+        },
+        "decision_basis": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Decision Basis"
+        },
+        "excluded_dead_board": {
+          "minimum": 0,
+          "title": "Excluded Dead Board",
+          "type": "integer"
+        },
+        "excluded_inactive": {
+          "minimum": 0,
+          "title": "Excluded Inactive",
+          "type": "integer"
+        },
+        "excluded_watchlist": {
+          "minimum": 0,
+          "title": "Excluded Watchlist",
+          "type": "integer"
+        },
+        "lifecycle_events": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "Lifecycle Events",
+          "type": "object"
+        },
+        "next_run_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Next Run At"
+        },
+        "quality": {
+          "items": {
+            "$ref": "#/$defs/QualityMetric"
+          },
+          "title": "Quality",
+          "type": "array"
+        },
+        "quality_passed": {
+          "title": "Quality Passed",
+          "type": "boolean"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "run_finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Finished At"
+        },
+        "run_history": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/RunSummary"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run History"
+        },
+        "run_started_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Started At"
+        },
+        "stages": {
+          "items": {
+            "$ref": "#/$defs/Stage"
+          },
+          "title": "Stages",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "green",
+            "amber",
+            "red",
+            "unknown"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "targets_attempted": {
+          "minimum": 0,
+          "title": "Targets Attempted",
+          "type": "integer"
+        },
+        "targets_failed": {
+          "minimum": 0,
+          "title": "Targets Failed",
+          "type": "integer"
+        },
+        "targets_succeeded": {
+          "minimum": 0,
+          "title": "Targets Succeeded",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "status",
+        "reasons",
+        "run_started_at",
+        "run_finished_at",
+        "targets_attempted",
+        "targets_succeeded",
+        "targets_failed",
+        "stages",
+        "quality_passed",
+        "quality",
+        "decision_basis",
+        "run_history",
+        "lifecycle_events",
+        "board_counts",
+        "boards_to_watch",
+        "excluded_watchlist",
+        "excluded_inactive",
+        "excluded_dead_board",
+        "next_run_at"
+      ],
+      "title": "Pipeline",
+      "type": "object"
+    },
+    "Project": {
+      "additionalProperties": false,
+      "description": "Where the work stands.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ProjectItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "labels_done": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Labels Done"
+        },
+        "labels_target": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Labels Target"
+        }
+      },
+      "required": [
+        "items",
+        "labels_done",
+        "labels_target"
+      ],
+      "title": "Project",
+      "type": "object"
+    },
+    "ProjectItem": {
+      "additionalProperties": false,
+      "description": "One phase or part of the project (also an entry of `project_status` in config).",
+      "properties": {
+        "date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Date"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Note"
+        },
+        "progress": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Progress"
+        },
+        "status": {
+          "enum": [
+            "done",
+            "in_progress",
+            "waiting",
+            "not_started"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "status",
+        "progress",
+        "note",
+        "date"
+      ],
+      "title": "ProjectItem",
+      "type": "object"
+    },
+    "QualityMetric": {
+      "additionalProperties": false,
+      "description": "One quality gate metric.",
+      "properties": {
+        "blocking": {
+          "title": "Blocking",
+          "type": "boolean"
+        },
+        "comparison": {
+          "enum": [
+            "minimum",
+            "maximum",
+            "informational"
+          ],
+          "title": "Comparison",
+          "type": "string"
+        },
+        "denominator": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Denominator"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "numerator": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Numerator"
+        },
+        "passed": {
+          "title": "Passed",
+          "type": "boolean"
+        },
+        "threshold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Threshold"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Value"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "enum": [
+                "pass",
+                "fail",
+                "uncertain",
+                "estimate"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Verdict"
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "threshold",
+        "comparison",
+        "blocking",
+        "numerator",
+        "denominator",
+        "passed",
+        "verdict"
+      ],
+      "title": "QualityMetric",
+      "type": "object"
+    },
+    "Roles": {
+      "additionalProperties": false,
+      "description": "Which roles are hiring.",
+      "properties": {
+        "distinct_titles": {
+          "minimum": 0,
+          "title": "Distinct Titles",
+          "type": "integer"
+        },
+        "families": {
+          "items": {
+            "$ref": "#/$defs/CountShare"
+          },
+          "title": "Families",
+          "type": "array"
+        },
+        "seniority": {
+          "items": {
+            "$ref": "#/$defs/CountShare"
+          },
+          "title": "Seniority",
+          "type": "array"
+        },
+        "titles": {
+          "items": {
+            "$ref": "#/$defs/TitleRow"
+          },
+          "title": "Titles",
+          "type": "array"
+        },
+        "unclassified": {
+          "$ref": "#/$defs/CountShare"
+        }
+      },
+      "required": [
+        "families",
+        "unclassified",
+        "seniority",
+        "distinct_titles",
+        "titles"
+      ],
+      "title": "Roles",
+      "type": "object"
+    },
+    "RunSummary": {
+      "additionalProperties": false,
+      "description": "One earlier run of the collection workflow, as GitHub Actions reports it.",
+      "properties": {
+        "conclusion": {
+          "enum": [
+            "success",
+            "failure",
+            "cancelled",
+            "skipped",
+            "unknown"
+          ],
+          "title": "Conclusion",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished At"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Started At"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Url"
+        }
+      },
+      "required": [
+        "run_id",
+        "started_at",
+        "finished_at",
+        "conclusion",
+        "url"
+      ],
+      "title": "RunSummary",
+      "type": "object"
+    },
+    "SkillByFamily": {
+      "additionalProperties": false,
+      "description": "One skill's row of the heat table.",
+      "properties": {
+        "cells": {
+          "items": {
+            "$ref": "#/$defs/FamilyCell"
+          },
+          "title": "Cells",
+          "type": "array"
+        },
+        "skill": {
+          "title": "Skill",
+          "type": "string"
+        }
+      },
+      "required": [
+        "skill",
+        "cells"
+      ],
+      "title": "SkillByFamily",
+      "type": "object"
+    },
+    "SkillShare": {
+      "additionalProperties": false,
+      "description": "One skill's share of market postings.",
+      "properties": {
+        "categories": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Categories",
+          "type": "array"
+        },
+        "explicit": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Explicit"
+        },
+        "inferred": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Inferred"
+        },
+        "interval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Interval"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "postings": {
+          "minimum": 0,
+          "title": "Postings",
+          "type": "integer"
+        },
+        "share": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Share",
+          "type": "number"
+        },
+        "skill": {
+          "title": "Skill",
+          "type": "string"
+        }
+      },
+      "required": [
+        "skill",
+        "postings",
+        "share",
+        "interval",
+        "explicit",
+        "inferred",
+        "categories"
+      ],
+      "title": "SkillShare",
+      "type": "object"
+    },
+    "Skills": {
+      "additionalProperties": false,
+      "description": "Which skills are in demand, and how sure the estimate is.",
+      "properties": {
+        "by_family": {
+          "items": {
+            "$ref": "#/$defs/SkillByFamily"
+          },
+          "title": "By Family",
+          "type": "array"
+        },
+        "categories": {
+          "items": {
+            "$ref": "#/$defs/CountShare"
+          },
+          "title": "Categories",
+          "type": "array"
+        },
+        "coverage_share": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Coverage Share",
+          "type": "number"
+        },
+        "credible_level": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Credible Level",
+          "type": "number"
+        },
+        "distinct_skills": {
+          "minimum": 0,
+          "title": "Distinct Skills",
+          "type": "integer"
+        },
+        "families": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Families",
+          "type": "array"
+        },
+        "market_postings": {
+          "minimum": 0,
+          "title": "Market Postings",
+          "type": "integer"
+        },
+        "model_stage": {
+          "title": "Model Stage",
+          "type": "string"
+        },
+        "model_version": {
+          "title": "Model Version",
+          "type": "string"
+        },
+        "top": {
+          "items": {
+            "$ref": "#/$defs/SkillShare"
+          },
+          "title": "Top",
+          "type": "array"
+        }
+      },
+      "required": [
+        "market_postings",
+        "distinct_skills",
+        "coverage_share",
+        "credible_level",
+        "model_stage",
+        "model_version",
+        "top",
+        "by_family",
+        "families",
+        "categories"
+      ],
+      "title": "Skills",
+      "type": "object"
+    },
+    "Stage": {
+      "additionalProperties": false,
+      "description": "One stage of the latest run.",
+      "properties": {
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished At"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "unknown"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "status",
+        "finished_at",
+        "detail"
+      ],
+      "title": "Stage",
+      "type": "object"
+    },
+    "TitleRow": {
+      "additionalProperties": false,
+      "description": "One normalized title.",
+      "properties": {
+        "postings": {
+          "minimum": 0,
+          "title": "Postings",
+          "type": "integer"
+        },
+        "share": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Share",
+          "type": "number"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "variants": {
+          "minimum": 0,
+          "title": "Variants",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "title",
+        "postings",
+        "share",
+        "variants"
+      ],
+      "title": "TitleRow",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The whole of snapshot.json.",
+  "properties": {
+    "built_at": {
+      "format": "date-time",
+      "title": "Built At",
+      "type": "string"
+    },
+    "built_by": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BuildInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "employers": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Employers"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "gold_generated_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Gold Generated At"
+    },
+    "issues": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Issues",
+      "type": "array"
+    },
+    "limits": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": "Limits",
+      "type": "object"
+    },
+    "locations_pay": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LocationsPay"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "overview": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Overview"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "pipeline": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Pipeline"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "project": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Project"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "roles": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Roles"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "schema_version": {
+      "const": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "skills": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Skills"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "stale_after_hours": {
+      "exclusiveMinimum": 0,
+      "title": "Stale After Hours",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "built_at",
+    "built_by",
+    "gold_generated_at",
+    "stale_after_hours",
+    "issues",
+    "limits",
+    "overview",
+    "skills",
+    "roles",
+    "employers",
+    "locations_pay",
+    "pipeline",
+    "project"
+  ],
+  "title": "Snapshot",
+  "type": "object"
+}

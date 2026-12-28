@@ -18,8 +18,11 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
+    field_validator,
     model_validator,
 )
+
+from dashboard.snapshot.models import LIMIT_PLACES, ProjectItem
 
 TConfigModel = TypeVar("TConfigModel", bound=BaseModel)
 PIPELINE_DATA_FOLDERS = {
@@ -471,6 +474,53 @@ class FeedConfig(BaseModel):
     output_dir: str = Field(default="feed", min_length=1, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
     # Most requirement lines kept per feed line.
     requirement_lines_limit: int = Field(default=40, ge=1, le=200)
+
+
+class DashboardTopN(BaseModel):
+    """Longest each list in the dashboard snapshot may be."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    skills: int = Field(..., ge=1)
+    by_family_skills: int = Field(..., ge=1)
+    titles: int = Field(..., ge=1)
+    employers: int = Field(..., ge=1)
+    regions: int = Field(..., ge=1)
+    cities: int = Field(..., ge=1)
+    employer_pay: int = Field(..., ge=1)
+
+
+class DashboardConfig(BaseModel):
+    """Validated contents of dashboard.yaml: the Cloudflare dashboard's snapshot.json."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(..., ge=1)
+    # A snapshot older than this is out of date (amber).
+    stale_after_hours: int = Field(..., gt=0)
+    # HH:MM start of the daily collection, for the next run time.
+    collection_time_utc: str = Field(..., pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    top_n: DashboardTopN
+    heat_families: list[str] = Field(..., min_length=1)
+    # Fewest postings a family needs to be named in the Home lead sentence.
+    lead_min_family_postings: int = Field(..., ge=1)
+    # Largest snapshot.json the export writes; a bigger one fails the export.
+    max_snapshot_bytes: int = Field(..., gt=0)
+    # Posting labels the first family accuracy estimate needs.
+    labels_target: int = Field(..., ge=1)
+    # "i Limits" sentences for each place in dashboard.snapshot.models.LIMIT_PLACES.
+    limits: dict[str, Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=1)]]
+    # Hand-kept status of phases and parts.
+    project_status: list[ProjectItem] = Field(..., min_length=1)
+
+    @field_validator("limits")
+    @classmethod
+    def _every_place_once(cls, limits: dict[str, list[str]]) -> dict[str, list[str]]:
+        missing = sorted(set(LIMIT_PLACES) - set(limits))
+        extra = sorted(set(limits) - set(LIMIT_PLACES))
+        if missing or extra:
+            raise ValueError(f"limits places missing: {missing}; unknown: {extra}")
+        return limits
 
 
 class BayesianConfig(BaseModel):
@@ -1097,6 +1147,7 @@ class Config:
         self._bayesian: BayesianConfig | None = None
         self._requirements: RequirementsConfig | None = None
         self._feed: FeedConfig | None = None
+        self._dashboard: DashboardConfig | None = None
         self._labels: LabelsConfig | None = None
         self._lifecycle: LifecycleConfig | None = None
         self._companies: GenericYamlConfig | None = None
@@ -1158,6 +1209,15 @@ class Config:
         if self._feed is None:
             self._feed = self._validate(FeedConfig, self._read_yaml("feed.yaml"), "feed.yaml")
         return self._feed
+
+    @property
+    def dashboard(self) -> DashboardConfig:
+        """Return the Cloudflare dashboard snapshot settings (``dashboard.yaml``)."""
+        if self._dashboard is None:
+            self._dashboard = self._validate(
+                DashboardConfig, self._read_yaml("dashboard.yaml"), "dashboard.yaml"
+            )
+        return self._dashboard
 
     @property
     def labels(self) -> LabelsConfig:
@@ -1331,6 +1391,7 @@ class Config:
         self._bayesian = None
         self._requirements = None
         self._feed = None
+        self._dashboard = None
         self._labels = None
         self._lifecycle = None
         self._companies = None

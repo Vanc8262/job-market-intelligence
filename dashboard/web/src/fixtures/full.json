@@ -1,0 +1,525 @@
+{
+  "schema_version": "1",
+  "built_at": "2026-12-27T11:26:13Z",
+  "built_by": {
+    "run_id": "1000000001",
+    "run_url": "https://github.com/example/example/actions/runs/1000000001",
+    "jmip_commit": "0000000",
+    "data_commit": "1111111"
+  },
+  "gold_generated_at": "2026-12-27T11:25:00Z",
+  "stale_after_hours": 26,
+  "issues": [],
+  "limits": {
+    "overview.lead": [
+      "This describes postings open on the boards JMIP collects, not the whole US job market.",
+      "It is one day's picture and says nothing about whether demand is rising or falling."
+    ],
+    "overview.skills_by_family": [
+      "A share counts postings that mention a skill; it does not say the skill is required.",
+      "Families with few postings have wider intervals and are pulled toward the overall share."
+    ],
+    "overview.roles": [
+      "Families come from title rules; titles that match no rule yet are Not classified.",
+      "Open postings are not hires or openings: one posting may fill several seats or none."
+    ],
+    "overview.where_pay": [
+      "The pay figure uses only postings that state pay, so it is not the market's median.",
+      "A posting with several locations or no stated workplace type may not be placed as the employer meant."
+    ],
+    "skills.top": [
+      "Skills are matched from a fixed vocabulary, so a skill outside it is not counted.",
+      "The interval covers sampling uncertainty only, not extraction mistakes or which boards are collected."
+    ],
+    "skills.by_family": [
+      "A posting's family comes from its title, and family accuracy has not been measured yet.",
+      "Overlapping intervals mean the data does not show a clear difference between families."
+    ],
+    "roles.families": [
+      "Not classified is titles that match no family rule yet; Part E labels will measure family accuracy."
+    ],
+    "employers.list": [
+      "Only employers whose boards JMIP collects appear, so this does not rank who hires most.",
+      "More open postings can mean a larger board or slower hiring, not more hiring."
+    ],
+    "locations_pay.salary": [
+      "Only postings that state pay are counted; most do not, so this is not the market's median.",
+      "Figures use the midpoint of the stated range, not the pay anyone was offered."
+    ],
+    "pipeline.status": [
+      "Green means the run and its checks passed, not that every posting was read correctly.",
+      "A board can answer successfully and still be missing postings."
+    ]
+  },
+  "overview": {
+    "lead": "Python is named in 31% of 1,000 market postings from 4 employers.",
+    "market_postings": 1000,
+    "employers": 4,
+    "distinct_skills": 3,
+    "remote_or_hybrid_share": 0.35,
+    "usd_median_midpoint": 165000.0,
+    "usd_postings": 180,
+    "pay_disclosed_share": 0.2
+  },
+  "skills": {
+    "market_postings": 1000,
+    "distinct_skills": 3,
+    "coverage_share": 0.72,
+    "credible_level": 0.9,
+    "model_stage": "B1",
+    "model_version": "1",
+    "top": [
+      {
+        "skill": "Python",
+        "postings": 310,
+        "share": 0.31,
+        "interval": {
+          "mean": 0.31,
+          "low": 0.29,
+          "high": 0.33
+        },
+        "explicit": 280,
+        "inferred": 30,
+        "categories": [
+          "programming"
+        ]
+      },
+      {
+        "skill": "SQL",
+        "postings": 240,
+        "share": 0.24,
+        "interval": {
+          "mean": 0.24,
+          "low": 0.22,
+          "high": 0.26
+        },
+        "explicit": 230,
+        "inferred": 10,
+        "categories": [
+          "data"
+        ]
+      },
+      {
+        "skill": "Kubernetes",
+        "postings": 110,
+        "share": 0.11,
+        "interval": {
+          "mean": 0.11,
+          "low": 0.09,
+          "high": 0.13
+        },
+        "explicit": 90,
+        "inferred": 20,
+        "categories": [
+          "infrastructure"
+        ]
+      }
+    ],
+    "by_family": [
+      {
+        "skill": "Python",
+        "cells": [
+          {
+            "family": "data_science",
+            "family_postings": 120,
+            "skill_postings": 90,
+            "interval": {
+              "mean": 0.75,
+              "low": 0.71,
+              "high": 0.79
+            }
+          },
+          {
+            "family": "software_engineering",
+            "family_postings": 380,
+            "skill_postings": 140,
+            "interval": {
+              "mean": 0.3684,
+              "low": 0.3284,
+              "high": 0.4084
+            }
+          }
+        ]
+      },
+      {
+        "skill": "SQL",
+        "cells": [
+          {
+            "family": "data_science",
+            "family_postings": 120,
+            "skill_postings": 66,
+            "interval": {
+              "mean": 0.55,
+              "low": 0.51,
+              "high": 0.59
+            }
+          },
+          {
+            "family": "software_engineering",
+            "family_postings": 380,
+            "skill_postings": 57,
+            "interval": {
+              "mean": 0.15,
+              "low": 0.11,
+              "high": 0.19
+            }
+          }
+        ]
+      }
+    ],
+    "families": [
+      "data_science",
+      "software_engineering"
+    ],
+    "categories": [
+      {
+        "label": "programming",
+        "postings": 420,
+        "share": 0.42
+      },
+      {
+        "label": "data",
+        "postings": 300,
+        "share": 0.3
+      }
+    ]
+  },
+  "roles": {
+    "families": [
+      {
+        "label": "software_engineering",
+        "postings": 380,
+        "share": 0.38
+      },
+      {
+        "label": "data_science",
+        "postings": 120,
+        "share": 0.12
+      },
+      {
+        "label": "security",
+        "postings": 100,
+        "share": 0.1
+      }
+    ],
+    "unclassified": {
+      "label": "other",
+      "postings": 400,
+      "share": 0.4
+    },
+    "seniority": [
+      {
+        "label": "senior",
+        "postings": 430,
+        "share": 0.43
+      },
+      {
+        "label": "mid",
+        "postings": 420,
+        "share": 0.42
+      },
+      {
+        "label": "entry",
+        "postings": 150,
+        "share": 0.15
+      }
+    ],
+    "distinct_titles": 620,
+    "titles": [
+      {
+        "title": "Software Engineer",
+        "postings": 140,
+        "share": 0.14,
+        "variants": 35
+      },
+      {
+        "title": "Data Scientist",
+        "postings": 60,
+        "share": 0.06,
+        "variants": 12
+      }
+    ]
+  },
+  "employers": {
+    "distinct_employers": 4,
+    "employers": [
+      {
+        "employer": "Example Robotics",
+        "postings": 420,
+        "share": 0.42,
+        "remote": 60,
+        "salary_listed": 110
+      },
+      {
+        "employer": "Sample Analytics",
+        "postings": 300,
+        "share": 0.3,
+        "remote": 60,
+        "salary_listed": 60
+      },
+      {
+        "employer": "Placeholder Health",
+        "postings": 180,
+        "share": 0.18,
+        "remote": 20,
+        "salary_listed": 30
+      },
+      {
+        "employer": "Fictional Grid",
+        "postings": 100,
+        "share": 0.1,
+        "remote": 10,
+        "salary_listed": 0
+      }
+    ]
+  },
+  "locations_pay": {
+    "workplace": [
+      {
+        "label": "onsite",
+        "postings": 500,
+        "share": 0.5
+      },
+      {
+        "label": "hybrid",
+        "postings": 200,
+        "share": 0.2
+      },
+      {
+        "label": "remote",
+        "postings": 150,
+        "share": 0.15
+      },
+      {
+        "label": "unknown",
+        "postings": 150,
+        "share": 0.15
+      }
+    ],
+    "regions": [
+      {
+        "label": "California",
+        "postings": 300,
+        "share": 0.3
+      },
+      {
+        "label": "New York",
+        "postings": 180,
+        "share": 0.18
+      },
+      {
+        "label": "Texas",
+        "postings": 120,
+        "share": 0.12
+      }
+    ],
+    "cities": [
+      {
+        "label": "San Francisco",
+        "postings": 160,
+        "share": 0.16
+      },
+      {
+        "label": "New York",
+        "postings": 150,
+        "share": 0.15
+      },
+      {
+        "label": "Austin",
+        "postings": 80,
+        "share": 0.08
+      }
+    ],
+    "postings_with_salary": 200,
+    "postings_without_salary": 800,
+    "pay_disclosed_share": 0.2,
+    "currencies": [
+      {
+        "currency": "USD",
+        "postings": 180,
+        "median": 165000.0,
+        "average": 171500.0,
+        "minimum": 62000.0,
+        "maximum": 340000.0
+      },
+      {
+        "currency": "CAD",
+        "postings": 20,
+        "median": 130000.0,
+        "average": 134000.0,
+        "minimum": 90000.0,
+        "maximum": 190000.0
+      }
+    ],
+    "employer_pay": [
+      {
+        "employer": "Example Robotics",
+        "currency": "USD",
+        "postings": 110,
+        "median": 172000.0,
+        "minimum": 80000.0,
+        "maximum": 340000.0
+      }
+    ]
+  },
+  "pipeline": {
+    "status": "amber",
+    "reasons": [
+      "1 of 6 boards failed.",
+      "2 boards are stale."
+    ],
+    "run_started_at": "2026-12-27T10:17:00Z",
+    "run_finished_at": "2026-12-27T11:20:00Z",
+    "targets_attempted": 6,
+    "targets_succeeded": 5,
+    "targets_failed": 1,
+    "stages": [
+      {
+        "name": "Collection",
+        "status": "passed",
+        "finished_at": "2026-12-27T11:20:00Z",
+        "detail": "5 of 6 boards collected"
+      },
+      {
+        "name": "Lifecycle",
+        "status": "passed",
+        "finished_at": "2026-12-27T11:20:00Z",
+        "detail": "0 failures"
+      },
+      {
+        "name": "Gold",
+        "status": "passed",
+        "finished_at": "2026-12-27T11:20:00Z",
+        "detail": "1,000 market records, 0 invalid records"
+      },
+      {
+        "name": "Feed",
+        "status": "passed",
+        "finished_at": "2026-12-27T11:20:00Z",
+        "detail": "1,012 postings in the feed"
+      },
+      {
+        "name": "Quality gate",
+        "status": "passed",
+        "finished_at": "2026-12-27T11:20:00Z",
+        "detail": "3 of 3 checks passed"
+      }
+    ],
+    "quality_passed": true,
+    "quality": [
+      {
+        "name": "minimum_records",
+        "value": 1180.0,
+        "threshold": 50.0,
+        "comparison": "minimum",
+        "blocking": true,
+        "numerator": 1180,
+        "denominator": null,
+        "passed": true,
+        "verdict": null
+      },
+      {
+        "name": "skill_coverage",
+        "value": 0.8056,
+        "threshold": 0.5,
+        "comparison": "minimum",
+        "blocking": true,
+        "numerator": 290,
+        "denominator": 360,
+        "passed": true,
+        "verdict": "pass"
+      },
+      {
+        "name": "salary_coverage",
+        "value": 0.2,
+        "threshold": null,
+        "comparison": "informational",
+        "blocking": false,
+        "numerator": 236,
+        "denominator": 1180,
+        "passed": true,
+        "verdict": "estimate"
+      }
+    ],
+    "decision_basis": "rules",
+    "run_history": [
+      {
+        "run_id": "1000000027",
+        "started_at": "2026-12-27T10:17:00Z",
+        "finished_at": "2026-12-27T11:20:00Z",
+        "conclusion": "success",
+        "url": "https://github.com/example/example/actions/runs/1000000027"
+      },
+      {
+        "run_id": "1000000026",
+        "started_at": "2026-12-26T10:17:00Z",
+        "finished_at": "2026-12-26T11:20:00Z",
+        "conclusion": "failure",
+        "url": "https://github.com/example/example/actions/runs/1000000026"
+      }
+    ],
+    "lifecycle_events": {
+      "changed": 17,
+      "discovered": 42,
+      "missing": 20,
+      "reactivated": 4,
+      "removed": 23,
+      "superseded": 1
+    },
+    "board_counts": {
+      "ok": 4,
+      "stale": 2,
+      "suspicious": 0,
+      "dead_candidate": 0,
+      "dead": 0
+    },
+    "boards_to_watch": [
+      {
+        "target": "example-greenhouse",
+        "state": "stale"
+      },
+      {
+        "target": "watchlist#0a1b2c3d",
+        "state": "stale"
+      }
+    ],
+    "excluded_watchlist": 12,
+    "excluded_inactive": 168,
+    "excluded_dead_board": 0,
+    "next_run_at": "2026-12-28T10:17:00Z"
+  },
+  "project": {
+    "items": [
+      {
+        "name": "Example collection",
+        "status": "done",
+        "progress": 1.0,
+        "note": null,
+        "date": "2026-12-16"
+      },
+      {
+        "name": "Example labels",
+        "status": "in_progress",
+        "progress": 0.24,
+        "note": null,
+        "date": null
+      },
+      {
+        "name": "Example review",
+        "status": "waiting",
+        "progress": null,
+        "note": "Waiting for more labels",
+        "date": null
+      },
+      {
+        "name": "Example trends",
+        "status": "not_started",
+        "progress": null,
+        "note": null,
+        "date": null
+      }
+    ],
+    "labels_done": 120,
+    "labels_target": 500
+  }
+}
